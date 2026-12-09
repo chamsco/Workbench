@@ -851,7 +851,7 @@ impl Cauldron {
         };
         let on = self.start.canvas;
         div()
-            .id("nt-mode")
+            .id("nt-view")
             .flex()
             .items_center()
             .gap(px(2.))
@@ -860,11 +860,11 @@ impl Cauldron {
             .bg(c(pal.inset))
             .border_1()
             .border_color(c(pal.line))
-            .child(seg("nt-mode-chat", "message-square", "Chat", !on).on_click(cx.listener(|this, _, _, cx| {
+            .child(seg("nt-view-chat", "message-square", "Chat", !on).on_click(cx.listener(|this, _, _, cx| {
                 this.start.canvas = false;
                 cx.notify();
             })).test_support())
-            .child(seg("nt-mode-canvas", "workflow", "Canvas", on).on_click(cx.listener(|this, _, _, cx| {
+            .child(seg("nt-view-canvas", "workflow", "Canvas", on).on_click(cx.listener(|this, _, _, cx| {
                 this.start.canvas = true;
                 cx.notify();
             })).test_support())
