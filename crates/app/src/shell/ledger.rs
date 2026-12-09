@@ -313,9 +313,11 @@ fn arrive(el: AnyElement, key: &str, play: bool) -> AnyElement {
 
 /// A box's status chip when the step ends: Done (or Failed) drops in from 6px above on the spring,
 /// where Running was, so the box reads as updating itself.
-fn land(chip: Div, key: &str, play: bool) -> AnyElement {
+fn land(chip: Div, key: &str, end: Option<u64>, play: bool) -> AnyElement {
+    // Keyed on the end, so it starts when the step ends: a running tool's open card has the same
+    // place in the tree, and an animation keyed on the step alone would have finished by then.
     chip.relative()
-        .with_animation(SharedString::from(format!("land-{key}")), super::motion::spring(super::motion::BOUNCE), move |d, t| if play { d.top(px(-6. * (1. - t))).opacity((t * 1.5).clamp(0., 1.)) } else { d })
+        .with_animation(SharedString::from(format!("land-{key}-{}", end.unwrap_or(0))), super::motion::spring(super::motion::BOUNCE), move |d, t| if play { d.top(px(-6. * (1. - t))).opacity((t * 1.5).clamp(0., 1.)) } else { d })
         .into_any_element()
 }
 
@@ -344,13 +346,19 @@ fn glow(block: impl IntoElement, key: &str, lit: Hsla, play: bool) -> AnyElement
 }
 
 /// What opens under a box: it grows from nothing on the softer spring and slides down into place,
-/// so the box unfolds instead of snapping open. `cap` is a little past the body's tallest.
-pub(super) fn unfold(body: Div, key: &str, cap: f32, play: bool) -> AnyElement {
+/// so the box unfolds instead of snapping open. `cap` is a little past the body's tallest; None for
+/// a body with no bound (a Thinking/Acting group), which only slides and fades. The clamp is gone
+/// from the last frame on, so nothing stays cut while the window lasts.
+pub(super) fn unfold(body: Div, key: &str, cap: Option<f32>, play: bool) -> AnyElement {
     body.relative()
         .overflow_hidden()
         .with_animation(SharedString::from(format!("unfold-{key}")), super::motion::spring(super::motion::FOLD), move |d, t| {
-            if play {
-                d.max_h(px(cap * t.max(0.))).top(px(-8. * (1. - t))).opacity((t * 1.6).clamp(0., 1.))
+            if play && t < 1. {
+                let d = d.top(px(-8. * (1. - t))).opacity((t * 1.6).clamp(0., 1.));
+                match cap {
+                    Some(cap) => d.max_h(px(cap * t.max(0.))),
+                    None => d,
+                }
             } else {
                 d
             }
@@ -544,7 +552,7 @@ impl Cauldron {
                         .child(div().pr(px(40.)).child(d.clone()))
                         .child(div().absolute().top(px(6.)).right(px(10.)).child(copy_button(format!("step-copy-{key}"), d.clone(), pal, cx)))
                         .test_support(),
-                ), &key, 240., unfolds));
+                ), &key, Some(240.), unfolds));
             }
         }
         col.into_any_element()
@@ -628,6 +636,7 @@ impl Cauldron {
                             .when_some(icon, |d, i| d.child(glyph(i, 10., ink)))
                             .child(word.clone()),
                         key,
+                        end,
                         lands,
                     ))
                     .when_some(fold, |d, open| d.child(div().flex_none().child(glyph(if open { "chevron-down" } else { "chevron-right" }, 10., fg3)))),
@@ -654,7 +663,7 @@ impl Cauldron {
                         )
                         .child(div().flex().justify_end().child(copy_button(format!("tool-copy-{key}"), args.to_string(), pal, cx))),
                     key,
-                    280.,
+                    Some(280.),
                     unfolds,
                 ))
             })
@@ -750,6 +759,7 @@ impl Cauldron {
                             .when_some(icon, |d, i| d.child(glyph(i, 10., ink)))
                             .child(word),
                         key,
+                        end,
                         lands,
                     ))
                     // Stop, while it runs: it ends the whole turn, as the composer's Stop does.
@@ -815,7 +825,7 @@ impl Cauldron {
                         (n, _) => format!("{n} lines"),
                     })
                     .child(div().ml_auto().child(copy_button(format!("shell-copy-{key}"), if out.is_empty() { cmd.to_string() } else { out.to_string() }, pal, cx))),
-                ), key, 340., unfolds))
+                ), key, Some(340.), unfolds))
             })
             .test_support()
             ;

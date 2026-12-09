@@ -250,7 +250,7 @@ impl Cauldron {
                 };
             }
             let unfolds = self.fold_at.get(&key).is_some_and(|&t| now.saturating_sub(t) < 2000);
-            col = col.child(super::ledger::unfold(body, &key, 1200., unfolds));
+            col = col.child(super::ledger::unfold(body, &key, None, unfolds));
         }
         col.into_any_element()
     }
