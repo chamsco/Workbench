@@ -1,15 +1,20 @@
 # One-off tidy-up, run by hand from the Actions tab (or the API).
-# Tags every branch except main, nightly and archive/* as archive/<branch>, so each head
-# stays reachable, then (only when delete=true) deletes the branch. Also tags the
-# last Tauri app state as tauri-final, removes the stale preview releases, and
-# deletes CI artifacts. Run with delete=false first to see the list.
+# Tags every branch except main, nightly, archive/* and branches with an open pull
+# request as archive/<branch>, so each head stays reachable, then (only when
+# delete=true) deletes the branch. Also tags the
+# last Tauri app state as tauri-final; with releases=true it also removes the stale
+# preview releases and CI artifacts. Run with delete=false first to see the list.
 name: Tidy branches and releases
 
 on:
   workflow_dispatch:
     inputs:
       delete:
-        description: "Delete the branches, releases and artifacts (false = tag and list only)"
+        description: "Delete the branches (false = tag and list only)"
+        type: boolean
+        default: false
+      releases:
+        description: "Also delete the old preview releases and every CI artifact"
         type: boolean
         default: false
 
@@ -28,6 +33,8 @@ jobs:
 
       - name: Tag every branch head
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898732+github-actions[bot]@users.noreply.github.com"
@@ -35,9 +42,11 @@ jobs:
           git tag -f -a tauri-final -m "Last state of the Rust Tauri app (Backspace); windows-tauri was built from here" e3d472a2cadf50724007600e1dd13db17b241174
           git push -f origin refs/tags/tauri-final
           : > branches.txt
+          gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100" --jq '.[].head.ref' > open.txt
           for ref in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin); do
             b="${ref#origin/}"
             case "$b" in HEAD|origin|main|nightly|archive/*) continue ;; esac
+            if grep -qxF "$b" open.txt; then echo "kept $b (open pull request)"; continue; fi
             echo "$b" >> branches.txt
             git tag -f "archive/$b" "$ref"
             git push -f origin "refs/tags/archive/$b"
@@ -56,7 +65,7 @@ jobs:
           done < branches.txt
 
       - name: Delete stale releases (tags of rolling releases go too; v0.1.1 keeps its tag)
-        if: inputs.delete
+        if: inputs.delete && inputs.releases
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -65,7 +74,7 @@ jobs:
           gh release delete v0.1.1 --yes || true
 
       - name: Delete CI artifacts
-        if: inputs.delete
+        if: inputs.delete && inputs.releases
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
