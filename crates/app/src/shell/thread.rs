@@ -312,7 +312,10 @@ fn bubble<E: Styled>(d: E, pal: &Palette) -> E {
 
 /// An open stream's box and transcript column: wider than the New stream card, using the room an
 /// open stream has on both sides (Charles, 9 Dec: "a little bit taller and wider").
-const REPLY_W: f32 = 800.0;
+pub(super) const REPLY_W: f32 = 800.0;
+
+/// How far right of a bubble its shadow still shows (`bubble`'s widest layer: 6px over, 48 blur).
+const BUBBLE_SHADOW: f32 = 32.0;
 
 pub(super) fn ctx(plan: bool) -> Ctx {
     Ctx { prefs: Prefs::load(), memory: None, agents: Some(agents()), plan, ask: false }
@@ -710,6 +713,15 @@ impl Cauldron {
             self.diff_since = None;
             self.restore_ask = false;
         }
+        // A stream opens the way it was left: its chat or its canvas (Charles, 24 Nov).
+        if self.open.as_deref() != Some(id.as_str()) {
+            let canvas = self.thread.as_ref().is_some_and(|t| t.view.as_deref() == Some("canvas") && super::boardview::is_coordinator(t));
+            self.board.canvas = canvas;
+            self.board.cfit = None;
+            self.board.tray = false;
+            self.board.lineage = None;
+            self.board.swap = None;
+        }
         self.open = Some(id);
         self.open_since = Some(std::time::Instant::now());
         self.send_error = None;
@@ -739,6 +751,7 @@ impl Cauldron {
                 if this
                     .update(cx, |c, cx| {
                         c.refresh();
+                        c.auto_panel(cx);
                         cx.notify();
                     })
                     .is_err()
@@ -1570,6 +1583,160 @@ impl Cauldron {
             msgs = msgs.child(say.test_support());
         }
 
+        let composer = self.composer_box(t, narrow, tiny, pal, cx);
+
+        // The stage bar: usage on the left. Tokens per thread are not in core, so cost only.
+        let spent = cost(t);
+        let usage = div()
+            .id("usage")
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .pt(px(8.))
+            .px(px(2.))
+            .text_size(px(11.))
+            .text_color(fg3)
+            .font_features(tnum())
+            .aria_label(format!("This stream has cost ${spent:.2}"))
+            .child("This stream")
+            .child(div().font_weight(FontWeight::SEMIBOLD).text_color(fg2).child(format!("${spent:.2}")))
+            .test_support();
+
+        // Where it runs (the board's `.ctx`), now on the right of the shell's header: the branch,
+        // the machine, and a side stream's Send back.
+        let ctx_bar = (!short).then(|| {
+            let item = |id: &'static str, icon: &'static str, text: String| div().id(id).flex().flex_none().items_center().gap(px(5.)).aria_label(text.clone()).child(glyph(icon, 13., fg3)).child(text).test_support();
+            let mut bar = div().id("ctx-bar").flex().flex_none().items_center().gap(px(12.)).text_size(px(11.5)).text_color(fg3);
+            if let Some(b) = t.project.as_deref().and_then(branch) {
+                bar = bar.child(item("ctx-branch", "git-branch", b));
+            }
+            bar = bar.child(item("ctx-machine", "laptop", "This machine".into()));
+            // No Worktree chip: it did nothing (Charles, 21 Nov), and moving an open stream to a new
+            // folder would lose the CLI's session, which it finds by folder.
+            // A side thread hands its work back to its stream, which judges it as its next turn.
+            if t.side_of.is_some() {
+                let sid = t.id.clone();
+                bar = bar.child(
+                    div()
+                        .id("send-back")
+                        .h(px(22.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .rounded(px(radius::TAG))
+                        .text_color(fg2)
+                        .cursor_pointer()
+                        .hover(|d| d.bg(c(pal.hover)))
+                        .aria_label("Send the last reply back to the stream")
+                        .child(glyph("corner-up-left", 12., fg2))
+                        .child("Send back to the stream")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some((_, chats)) = this.core.as_ref() {
+                                if let Err(e) = chats.send_back(&sid, this.mode_ctx()) {
+                                    this.send_error = Some(e.to_string());
+                                }
+                            }
+                            this.refresh();
+                            cx.notify();
+                        }))
+                        .test_support(),
+                );
+            }
+            bar.test_support()
+        });
+        // The shell around the box (Tuff UI's Shell, as on the new stream's card, Charles 9 Dec):
+        // the house button's face and lift, a header "Looking at" the stream's folder, and the
+        // dither in the frame near the pointer. A very short pane keeps the bare box.
+        let composer = if tiny { composer } else { self.reply_shell(t, composer, ctx_bar, short, pal, cx) };
+        let composer = self.reply_trays(t, composer, pal, cx);
+
+        // The stream's map on the thread's left (the board's `.mm`): every message at its place in
+        // the whole stream, scaled to the rail (replies long, yours short). It follows the scroll; a
+        // click or a drag on it scrolls there (Charles, 22 Nov).
+        let (pad_x, pad_y) = (if narrow { 10. } else { 18. }, if short { 8. } else { 14. });
+        let ticks = (map_turns.len() > 1).then(|| self.stream_map(&map_turns, pad_y, pal, cx));
+        // Room on the left for the resting map, the same space on both its sides.
+        let lead = (MAP_GAP * 2. + MAP_W - pad_x).max(0.);
+        // The transcript reads in a centred column as wide as the box (Charles, 9 Dec); the room on
+        // its left is the map's, for scrolling fast.
+        let side = if bw > 0.0 { ((bw - 2. * pad_x - REPLY_W) / 2.).max(0.) } else { 0. };
+        // The bubbles' shadow falls to the right (`bubble`): the list keeps room for it there, else
+        // a pane too narrow for the side margin cut it off hard (Charles, 9 Dec).
+        let msgs = msgs.pl(px(if ticks.is_some() { lead.max(side) } else { side })).pr(px(side.max(BUBBLE_SHADOW))).on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()));
+        div()
+            .id("thread")
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(px(if short { 6. } else { 10. }))
+            .px(px(pad_x))
+            .py(px(pad_y))
+            .child(msgs.test_support())
+            .children(ticks)
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    // A real fade: the transcript dissolves into the card above the box. Not over a
+                    // picture (the Harbour or the user's), where a band of the card's colour would cover it.
+                    .when_live(!self.painting && self.stream_bg.is_none(), |d| {
+                        let bg = super::backdrop::card_bg(false, pal);
+                        d.child(div().id("composer-fade").absolute().left_0().right_0().top(px(-40.)).h(px(40.)).bg(linear_gradient(180., linear_color_stop(bg.opacity(0.), 0.), linear_color_stop(bg, 1.))).test_support())
+                    })
+                    // The plan sits on the box, over where it runs (Charles, 22 Nov).
+                    .children(self.ask_el(t, pal, cx))
+                    .children(self.done_el(t, pal, cx))
+                    .children(self.plan_el(t, pal, cx))
+                    .child(composer.test_support()),
+            )
+            .when_live(!short, |d| d.child(div().flex().items_end().justify_between().gap(px(8.)).child(usage).children(self.usage_badges(pal))))
+            .into_any_element()
+    }
+}
+
+impl Cauldron {
+    /// The model picker and the slash list, rising from the top of the chat box (chat view and
+    /// Canvas alike).
+    pub(super) fn reply_trays(&self, t: &Thread, composer: Stateful<Div>, pal: &'static Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        // The model picker (Charles, 21 Nov: "a top rail on top ... on the chat box"): a tray as
+        // wide as the box, rising from its top edge.
+        let mut composer = composer;
+        if self.start.route_menu == Some(super::subs::PickFor::Thread(t.id.clone())) {
+            // Square on top under the tray, so the two read as one card.
+            composer = composer.rounded_t(px(0.));
+            let tray = self.model_picker(super::subs::PickFor::Thread(t.id.clone()), Some(&t.route), pal, cx);
+            composer = composer.relative().child(
+                deferred(
+                    div()
+                        .id("pick-tray")
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom(relative(1.))
+                        .child(tray)
+                        .test_support()
+                        .with_animation("pick-rise", super::motion::anim(200.), |d, t| d.opacity(t)),
+                )
+                .with_priority(3),
+            );
+        }
+        // The slash list rises over the box like the model picker (slash.rs).
+        if let Some(list) = self.slash_el(pal, cx) {
+            composer = composer.relative().child(deferred(div().id("slash-tray").absolute().left_0().right_0().bottom(relative(1.)).pb(px(6.)).child(list).test_support()).with_priority(3));
+        }
+
+        composer
+    }
+
+    /// The stream's chat box: the editor, its chips and Send or Stop. The chat view sets it under
+    /// the transcript; the Canvas floats it over the bottom (canvasview.rs).
+    #[inline(never)]
+    pub(super) fn composer_box(&self, t: &Thread, narrow: bool, tiny: bool, pal: &'static Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let fg2 = c(pal.fg2);
         let busy = self.busy();
         // ponytail: reads the prefs file on each render so a change in Settings shows; cache it in
         // the shell if renders get frequent.
@@ -1706,137 +1873,8 @@ impl Cauldron {
         if let Some(e) = &self.send_error {
             composer = composer.child(div().id("send-error").text_size(px(12.)).text_color(c(pal.bad)).aria_label(e.clone()).child(e.clone()).test_support());
         }
-        // The stage bar: usage on the left. Tokens per thread are not in core, so cost only.
-        let spent = cost(t);
-        let usage = div()
-            .id("usage")
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .pt(px(8.))
-            .px(px(2.))
-            .text_size(px(11.))
-            .text_color(fg3)
-            .font_features(tnum())
-            .aria_label(format!("This stream has cost ${spent:.2}"))
-            .child("This stream")
-            .child(div().font_weight(FontWeight::SEMIBOLD).text_color(fg2).child(format!("${spent:.2}")))
-            .test_support();
 
-        // Where it runs (the board's `.ctx`), now on the right of the shell's header: the branch,
-        // the machine, and a side stream's Send back.
-        let ctx_bar = (!short).then(|| {
-            let item = |id: &'static str, icon: &'static str, text: String| div().id(id).flex().flex_none().items_center().gap(px(5.)).aria_label(text.clone()).child(glyph(icon, 13., fg3)).child(text).test_support();
-            let mut bar = div().id("ctx-bar").flex().flex_none().items_center().gap(px(12.)).text_size(px(11.5)).text_color(fg3);
-            if let Some(b) = t.project.as_deref().and_then(branch) {
-                bar = bar.child(item("ctx-branch", "git-branch", b));
-            }
-            bar = bar.child(item("ctx-machine", "laptop", "This machine".into()));
-            // No Worktree chip: it did nothing (Charles, 21 Nov), and moving an open stream to a new
-            // folder would lose the CLI's session, which it finds by folder.
-            // A side thread hands its work back to its stream, which judges it as its next turn.
-            if t.side_of.is_some() {
-                let sid = t.id.clone();
-                bar = bar.child(
-                    div()
-                        .id("send-back")
-                        .h(px(22.))
-                        .px(px(8.))
-                        .flex()
-                        .items_center()
-                        .gap(px(5.))
-                        .rounded(px(radius::TAG))
-                        .text_color(fg2)
-                        .cursor_pointer()
-                        .hover(|d| d.bg(c(pal.hover)))
-                        .aria_label("Send the last reply back to the stream")
-                        .child(glyph("corner-up-left", 12., fg2))
-                        .child("Send back to the stream")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some((_, chats)) = this.core.as_ref() {
-                                if let Err(e) = chats.send_back(&sid, this.mode_ctx()) {
-                                    this.send_error = Some(e.to_string());
-                                }
-                            }
-                            this.refresh();
-                            cx.notify();
-                        }))
-                        .test_support(),
-                );
-            }
-            bar.test_support()
-        });
-        // The shell around the box (Tuff UI's Shell, as on the new stream's card, Charles 9 Dec):
-        // the house button's face and lift, a header "Looking at" the stream's folder, and the
-        // dither in the frame near the pointer. A very short pane keeps the bare box.
-        let mut composer = if tiny { composer } else { self.reply_shell(t, composer, ctx_bar, short, pal, cx) };
-        // The model picker (Charles, 21 Nov: "a top rail on top ... on the chat box"): a tray as
-        // wide as the box, rising from its top edge.
-        if self.start.route_menu == Some(super::subs::PickFor::Thread(t.id.clone())) {
-            // Square on top under the tray, so the two read as one card.
-            composer = composer.rounded_t(px(0.));
-            let tray = self.model_picker(super::subs::PickFor::Thread(t.id.clone()), Some(&t.route), pal, cx);
-            composer = composer.relative().child(
-                deferred(
-                    div()
-                        .id("pick-tray")
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .bottom(relative(1.))
-                        .child(tray)
-                        .test_support()
-                        .with_animation("pick-rise", super::motion::anim(200.), |d, t| d.opacity(t)),
-                )
-                .with_priority(3),
-            );
-        }
-        // The slash list rises over the box like the model picker (slash.rs).
-        if let Some(list) = self.slash_el(pal, cx) {
-            composer = composer.relative().child(deferred(div().id("slash-tray").absolute().left_0().right_0().bottom(relative(1.)).pb(px(6.)).child(list).test_support()).with_priority(3));
-        }
-
-        // The stream's map on the thread's left (the board's `.mm`): every message at its place in
-        // the whole stream, scaled to the rail (replies long, yours short). It follows the scroll; a
-        // click or a drag on it scrolls there (Charles, 22 Nov).
-        let (pad_x, pad_y) = (if narrow { 10. } else { 18. }, if short { 8. } else { 14. });
-        let ticks = (map_turns.len() > 1).then(|| self.stream_map(&map_turns, pad_y, pal, cx));
-        // Room on the left for the resting map, the same space on both its sides.
-        let lead = (MAP_GAP * 2. + MAP_W - pad_x).max(0.);
-        // The transcript reads in a centred column as wide as the box (Charles, 9 Dec); the room on
-        // its left is the map's, for scrolling fast.
-        let side = if bw > 0.0 { ((bw - 2. * pad_x - REPLY_W) / 2.).max(0.) } else { 0. };
-        let msgs = msgs.pl(px(if ticks.is_some() { lead.max(side) } else { side })).pr(px(side)).on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()));
-        div()
-            .id("thread")
-            .relative()
-            .size_full()
-            .flex()
-            .flex_col()
-            .gap(px(if short { 6. } else { 10. }))
-            .px(px(pad_x))
-            .py(px(pad_y))
-            .child(msgs.test_support())
-            .children(ticks)
-            .child(
-                div()
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    // A real fade: the transcript dissolves into the card above the box. Not over a
-                    // picture (the Harbour or the user's), where a band of the card's colour would cover it.
-                    .when_live(!self.painting && self.stream_bg.is_none(), |d| {
-                        let bg = super::backdrop::card_bg(false, pal);
-                        d.child(div().id("composer-fade").absolute().left_0().right_0().top(px(-40.)).h(px(40.)).bg(linear_gradient(180., linear_color_stop(bg.opacity(0.), 0.), linear_color_stop(bg, 1.))).test_support())
-                    })
-                    // The plan sits on the box, over where it runs (Charles, 22 Nov).
-                    .children(self.done_el(t, pal, cx))
-                    .children(self.plan_el(t, pal, cx))
-                    .child(composer.test_support()),
-            )
-            .when_live(!short, |d| d.child(div().flex().items_end().justify_between().gap(px(8.)).child(usage).children(self.usage_badges(pal))))
-            .into_any_element()
+        composer
     }
 }
 

@@ -228,12 +228,12 @@ impl Cauldron {
     }
 
     /// The familiar's folder tabs over its stream card and Highlights' tabs over its column, both
-    /// on the line above the card body. `main` is the card, `rail_here` whether the rail is in it.
+    /// on the line above the card body. `main` is the card.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn familiar_strips(&mut self, main: Rect, rail_here: bool, pal: &'static Palette, now: std::time::Instant, reduce: bool, window: &mut Window, cx: &mut Context<Self>) -> FamStrips {
+    pub(crate) fn familiar_strips(&mut self, main: Rect, pal: &'static Palette, now: std::time::Instant, reduce: bool, window: &mut Window, cx: &mut Context<Self>) -> FamStrips {
         let Some(f) = self.familiar.and_then(|i| self.fam_views.get(i)).cloned() else { return FamStrips { strip: div().id("fam-strip"), hl_tabs: div().id("fam-hl-tabs"), corner: radius::PANEL, fade: 1.0 } };
         let (fg, fg3, accent) = (c(pal.fg), c(pal.fg3), c(pal.accent));
-        let body_w = main.w - 2.0 - if rail_here { metric::RAIL_W } else { 0.0 };
+        let body_w = main.w - 2.0;
         let (sx, sw) = stream_span(main.x + 1.0, body_w);
         let sy = main.y + 1.0 + metric::HEAD_H - STRIP_H;
         let measure = |t: &str, weight: FontWeight| {

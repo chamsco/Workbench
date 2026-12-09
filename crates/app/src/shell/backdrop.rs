@@ -93,6 +93,15 @@ pub(crate) fn card_bg(painting: bool, pal: &Palette) -> gpui_kit::Hsla {
     surface(painting, pal.panel, GLASS_CARD)
 }
 
+/// How much of the card's own colour a started stream lays over its picture, on top of the
+/// frost: the picture stays, further back than on the New stream screen.
+pub(crate) const STREAM_FOG: f32 = 0.55;
+
+/// The fog over a started stream's picture.
+pub(crate) fn stream_fog(pal: &Palette) -> gpui_kit::Hsla {
+    super::ca(pal.panel, STREAM_FOG)
+}
+
 /// The frame layer for a theme: the user's picture's when one is set and baked (the frame takes
 /// its theme from the stream card's picture, Charles 20 Nov), else the Harbour painting's.
 pub(crate) fn frame_layer(dark: bool) -> Arc<RenderImage> {

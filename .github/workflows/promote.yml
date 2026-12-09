@@ -1,0 +1,59 @@
+# Promote nightly to main, run by hand from the Actions tab ("Promote nightly").
+# Opens a pull request from nightly into main, or points to the one already open.
+# Merge it with "Create a merge commit" (not squash), so nightly and main keep the
+# same history and the next promotion only carries what is new.
+#
+# A PR opened with the workflow's token does not start other workflows, so the PR
+# shows the Tests run from the last push to nightly (same commit), not a new one.
+name: Promote nightly
+
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: "PR title (optional)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: promote-nightly
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open or find the nightly → main PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TITLE_INPUT: ${{ inputs.title }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ahead=$(gh api "repos/$REPO/compare/main...nightly" --jq .ahead_by)
+          if [ "$ahead" = "0" ]; then
+            echo "nightly has nothing main lacks. Nothing to promote." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          owner="${REPO%%/*}"
+          existing=$(gh api "repos/$REPO/pulls?state=open&head=$owner:nightly&base=main" --jq '.[0].html_url // empty')
+          if [ -n "$existing" ]; then
+            echo "Promotion PR already open: $existing ($ahead commits ahead)" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          title="${TITLE_INPUT:-Promote nightly to main ($(date -u +%Y-%m-%d))}"
+          {
+            echo "Promotes \`nightly\` into \`main\` ($ahead commits)."
+            echo
+            echo "Merge with **Create a merge commit**, not squash, so nightly and main stay in step."
+            echo
+            echo "### Commits"
+            gh api "repos/$REPO/compare/main...nightly" --jq '.commits[] | select(.parents | length == 1) | "- \(.sha[0:7]) \(.commit.message | split("\n")[0])"'
+          } > body.md
+          url=$(gh api "repos/$REPO/pulls" -f head=nightly -f base=main -f title="$title" -F body=@body.md --jq .html_url)
+          echo "Opened $url" | tee -a "$GITHUB_STEP_SUMMARY"

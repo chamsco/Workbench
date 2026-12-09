@@ -418,6 +418,10 @@ pub struct Thread {
     /// `/goal pause`: the goal stays but the stream stops carrying on by itself.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub goal_paused: bool,
+    /// How the stream shows: None for the chat, "canvas" for its Canvas (Charles, 24 Nov: a stream
+    /// starts as either). The last view picked stays with the stream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
     /// Never listed or written to disk: a one-off ask (`dreaming`), or a ghost
     /// chat. `Life::Ghost` turns this on for the whole session.
     #[serde(skip)]
@@ -759,6 +763,11 @@ pub const TODO_BRIEF: &str = "# Your plan\n\nWhen a task takes more than one ste
 /// After a finished task, a few things the user might want next (Charles, 22 Nov): the app shows
 /// them on a Done card to tick, each with its why behind a "?".
 pub const NEXT_BRIEF: &str = "# Next steps\n\nWhen you have finished what was asked (not when you are asking the user something, failed, or are still part way), end your reply with a fenced `next` block whose body is one JSON object: {\"items\": [{\"text\": \"Add a test for the login fix\", \"why\": \"The bug could come back unnoticed; a test pins it down.\"}]}. Give two to four things the user might want next, most useful first. `text` is a short instruction the user could send you as is; `why` is one plain sentence on what it means and why it helps. The user sees these as choices, not in your text, so don't list them again in prose. Leave the block out when nothing sensible follows.";
+
+/// Questions before a plan (Charles, 9 Dec: "like Claude does it"): the app turns a fenced `ask`
+/// block into a card over the chat box, one question per step, so the model never writes its
+/// questions as prose. The block is plain Markdown to every other reader.
+pub const ASK_BRIEF: &str = "# Asking the user\n\nWhen you need the user to decide something before you go on, ask in one fenced `ask` block at the end of your reply instead of writing the questions as prose (no ❓ Q1 lines). The app shows it as a card with one question per step; the user picks, may add a note, and their answers come back as their next message. Its body is one JSON object: {\"questions\": [{\"title\": \"Unification goal\", \"question\": \"Should every state share one animation, or keep its own motion in one family?\", \"multiple\": false, \"options\": [{\"label\": \"One shared animation\", \"note\": \"Calmer and consistent everywhere.\"}, {\"label\": \"One family, state variants\", \"note\": \"Same look; streaming and thinking still read differently.\"}], \"recommended\": 1}]}. Put every question the user can answer now in that one block, most important first, at most 6. `multiple` is true when several options can be picked together; `recommended` is the index of the option you would pick, or leave it out. Give 2 to 5 short options per question; the card always adds a free-text field, so don't add an \"Other\" option. Keep your prose to the context the user needs, and never repeat the questions or options in it. Ask only what you can't find out yourself.";
 
 /// A main stream plans and hands the doing to side streams (Charles, 24 Nov: "like Claude
 /// Projects"). Only in Act mode: a question gets answered, not delegated.
@@ -1207,6 +1216,7 @@ impl Chats {
             members: scope.members,
             goal: scope.goal.filter(|g| !g.trim().is_empty()),
             goal_paused: false,
+            view: None,
             life: scope.life,
             expires_at: None,
             ttl_minutes: if scope.life == Life::Temporal {
@@ -1256,6 +1266,12 @@ impl Chats {
                 t.cli_session = None;
             }
         })
+    }
+
+    /// Sets how the stream shows: None for the chat, Some("canvas") for its Canvas.
+    pub fn set_view(&self, id: &str, view: Option<&str>) -> Result<()> {
+        let view = view.map(str::to_string);
+        self.edit_thread(id, |t| t.view = view)
     }
 
     pub fn pin(&self, id: &str, pinned: bool) -> Result<()> {
@@ -1460,6 +1476,7 @@ impl Chats {
             members: src.members.clone(),
             goal: src.goal.clone(),
             goal_paused: false,
+            view: None,
             life: Life::Keep,
             expires_at: None,
             ttl_minutes: None,
@@ -2164,6 +2181,7 @@ impl Chats {
             members: vec![],
             goal: None,
             goal_paused: false,
+            view: None,
             // Dreaming: a one-off ask, so it is gone the same way a ghost is.
             life: Life::Ghost,
             expires_at: None,
@@ -2909,6 +2927,10 @@ Ask the reader for input with the real form parts: `f = FormControl(\"Name\", In
         // Not for one-off asks (dreaming, stage decisions, names), whose answers are parsed.
         if !plan && !id.starts_with("ask-") {
             req.system = Some(format!("{}{NEXT_BRIEF}", req.system.take().map(|s| s + "\n\n").unwrap_or_default()));
+        }
+        // Questions as a card, in Plan mode and out of it; not in a side stream, which reports to its main.
+        if !id.starts_with("ask-") && self.peek(id).is_none_or(|t| t.side_of.is_none()) {
+            req.system = Some(format!("{}{ASK_BRIEF}", req.system.take().map(|s| s + "\n\n").unwrap_or_default()));
         }
         req.cwd = match project {
             Some(p) => p,

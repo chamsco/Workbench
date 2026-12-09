@@ -1,12 +1,12 @@
 # Runs the Rust test suites (runner, core, cli, colony — the workspace's
-# default members) on every pull request and every push to main. The macOS
+# default members) on every pull request and every push to main or nightly. The macOS
 # workflow only builds the app; this is the one that says whether it works.
 name: Tests
 
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, nightly]
 
 concurrency:
   group: tests-${{ github.ref }}

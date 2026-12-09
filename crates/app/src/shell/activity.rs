@@ -21,7 +21,7 @@ pub(super) enum Shown {
 /// Text that carries something to act on comes out even mid-reply: a plan, a proposed routine or
 /// flow, the Done card's next steps.
 fn surfaces(t: &str) -> bool {
-    ["```todo", "```routine", "```flow", "```next"].iter().any(|f| t.contains(f))
+    ["```todo", "```routine", "```flow", "```next", "```ask"].iter().any(|f| t.contains(f))
 }
 
 /// The reply's parts as drawn. Text after the last step is the answer and shows; text before it

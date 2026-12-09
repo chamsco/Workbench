@@ -702,7 +702,7 @@ mod tests {
             window.render_frame(cx);
             assert_eq!(window.find(("change", 0usize)).label(), Some("src/a.rs +1 −1"));
             assert!(window.try_find("diff").is_some(), "the first file's diff");
-            window.click(("rb", 2usize), cx);
+            super::super::tests::open_panel(window, cx, 4);
         })
         .unwrap();
         settle(cx);
@@ -711,7 +711,7 @@ mod tests {
             assert_eq!(window.find(("git-file", 0usize)).label(), Some("M src/a.rs"));
             assert_eq!(window.find(("git-file", 1usize)).label(), Some("? notes.md"));
             assert_eq!(window.find(("commit", 0usize)).label(), Some("First"));
-            window.click(("rb", 5usize), cx);
+            super::super::tests::open_panel(window, cx, 3);
         })
         .unwrap();
         settle(cx);
@@ -725,13 +725,13 @@ mod tests {
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
             assert_eq!(window.find(("file-row", 1usize)).label(), Some("a.rs"), "the folder opened");
-            window.click(("rb", 4usize), cx);
+            super::super::tests::open_panel(window, cx, 1);
             window.render_frame(cx);
             assert!(window.find("support-empty").label().unwrap().contains("dev server"));
-            window.click(("rb", 3usize), cx);
+            super::super::tests::open_panel(window, cx, 6);
             window.render_frame(cx);
             assert!(window.find("support-placeholder").label().unwrap().starts_with("Trace."));
-            window.click(("rb", 0usize), cx);
+            super::super::tests::open_panel(window, cx, 5);
             window.render_frame(cx);
             assert_eq!(window.find("hl-asks").label(), Some("Messages: 0"));
         })

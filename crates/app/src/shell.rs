@@ -31,10 +31,14 @@ mod crashcard;
 mod slash;
 mod plan;
 mod donecard;
+mod askcard;
 mod effort;
 mod boardview;
+mod canvasmodel;
+mod canvasview;
 mod orbs;
 mod activity;
+mod autopanel;
 mod imageview;
 mod flowview;
 mod chipmenu;
@@ -207,10 +211,10 @@ const NEW_TAB: &str = "New stream";
 
 /// The rail's quick buttons (the board's `.irail`): four, a rule, three, then the terminal, which
 /// docks under the stream rather than opening in the support card.
-const RAIL_TOP: [Panel; 4] = [Panel::Highlights, Panel::Changes, Panel::Git, Panel::Trace];
-const RAIL_MID: [Panel; 3] = [Panel::Browser, Panel::Files, Panel::Simulator];
-/// The support card's + menu; `None` is the terminal (Ctrl+J).
-const SUPPORT_MENU: [Option<Panel>; 6] = [Some(Panel::Browser), None, Some(Panel::Files), Some(Panel::Changes), Some(Panel::Simulator), Some(Panel::History)];
+/// The panels' + menu, the only way in besides a stream opening one (Charles, 9 Dec: no rail, the
+/// panels "only come up when you click on a plus, or when an agent wants to open" one); `None`
+/// is the terminal (Ctrl+J).
+const SUPPORT_MENU: [Option<Panel>; 9] = [Some(Panel::Changes), Some(Panel::Browser), None, Some(Panel::Files), Some(Panel::Git), Some(Panel::Highlights), Some(Panel::Trace), Some(Panel::Simulator), Some(Panel::History)];
 /// Support tabs in view; the rest collapse into "+N".
 const SUPPORT_TABS_SHOWN: usize = 3;
 
@@ -265,6 +269,8 @@ pub(crate) struct Cauldron {
     snooze_open: bool,
     /// The Done card's ticks and open "?" (donecard.rs).
     done_card: donecard::DoneState,
+    /// The question card's step, picks and notes (askcard.rs).
+    ask_card: askcard::AskState,
     /// The open coordinator stream's Board (boardview.rs).
     board: boardview::BoardState,
     /// The Archived shelf at the bottom of the list is open.
@@ -347,6 +353,8 @@ pub(crate) struct Cauldron {
     act_open: std::collections::HashMap<String, bool>,
     /// When each box was last opened (ms), so its body unfolds on the stream's spring.
     fold_at: std::collections::HashMap<String, u64>,
+    /// The side panel opening by itself for the open stream (autopanel.rs).
+    auto: autopanel::AutoPanel,
     /// Redraws 10 times a second while a reply runs, so its timers count and its sweep moves.
     act_tick: Option<gpui_kit::Task<()>>,
     term_input: Option<(Entity<InputState>, Subscription)>,
@@ -525,10 +533,6 @@ impl Cauldron {
     /// A page (Usage, Folders, Agents, Library) is in the card.
     pub(crate) fn paged(&self) -> bool {
         self.usage_page || self.section_page
-    }
-
-    pub(crate) fn rail_on(&self, support_open: bool) -> bool {
-        support_open || (self.settings.is_none() && !self.paged() && (self.open.is_some() || self.familiar.is_some()))
     }
 
     /// The window's first state. Debug builds only: `CAULDRON_FIXTURE_AGENTS=n` opens a thread with
@@ -787,7 +791,7 @@ impl Cauldron {
     }
 
     pub(crate) fn new() -> Self {
-        Cauldron { motion: ShellMotion::default(), section: 0, section_from: 0.0, section_since: None, swap: None, action_since: None, busy_shown: false, open_since: None, bubble_since: None, mine_for: None, mine_n_shown: 0, drawer_last: Some(Panel::Highlights), sidebar_open: true, drawer: None, support_tabs: vec![Panel::Highlights], support_menu: false, support_data: Default::default(), diff_since: None, restore_ask: false, files_open: Default::default(), painting: false, glass: Default::default(), plane: Default::default(), mark_ticker: None, ask_hover: false, ask_open: None, ask_answered: Default::default(), fam_questions: Default::default(), frost: backdrop::FrostLevel::Heavy, stream_bg: None, bg_wipe: None, stream_menu: None, closed_sides: Default::default(), sides_folded: Default::default(), groups_folded: Default::default(), done_open: true, snooze_open: false, done_card: Default::default(), board: Default::default(), archive_open: false, color_target: theme::Target::Sidebar, hex_input: None, theme_mode: String::new(), root_focus: None, plan: false, open_in_menu: false, open_in: thread::OpenIn::Folder, search_open: false, spot: None, sfilter: Default::default(), sfilter_open: false, restart: None, crash: if cfg!(test) { None } else { backspace_core::crash::pending() }, lib_open: Default::default(), indent: false, indent_run: (0.0, None), indent_to: 0.0, sidebar_w: metric::SIDEBAR_W, look_float: false, look_side: false, sidebar_drag: None, support_w: 0.0, support_drag: None, link: None, link_menu: None, link_hover: Default::default(), browser: Default::default(), browser_slot: Default::default(), usage: Default::default(), usage_page: false, section_page: false, pages: Default::default(), usage_hover: false, usage_card_hover: false, settings: None, accounts_file: None, terminal: false, term_blocks: Vec::new(), term_runs: Default::default(), term_cache: Default::default(), act_open: Default::default(), fold_at: Default::default(), act_tick: None, term_input: None, term_note: None, term_scroll: ScrollHandle::new(), panes: Split::default(), layout_since: None, pane_drag: None, pane_content: [panes::Content::Thread, panes::Content::Empty, panes::Content::Empty], pane_focus: Vec::new(), thread_box: std::cell::Cell::new((0.0, 0.0)), transcript_scroll: ScrollHandle::new(), transcript_seen: Default::default(), transcript_fit: Default::default(), paced: Default::default(), pace_behind: Default::default(), unfurls: Default::default(), coordinator: None, familiar: None, fam_views: Vec::new(), fam_live: Vec::new(), fam_watch: Vec::new(), fam_driving: Default::default(), fam_error: None, fam_composer: None, fam_fixture: false, inbox: Vec::new(), inbox_open: false, update: Default::default(), update_open: false, cli_rows: Vec::new(), inbox_toast: None, fam_from: (0.0, 0.0), fam_to: None, fam_since: None, fam_hl: 0, agents: Vec::new(), idle: Vec::new(), active: 0, reveal: false, tab_window: 0, wheel: 0.0, tab_menu: false, tab_slide: Default::default(), tab_focus: None, tip: None, tip_shown: false, tip_warm_until: None, tip_wait: None, tab_first: 0, threads: Threads::Ready(Vec::new()), selected: None, query: String::new(), search: None, list_focus: None, core: None, watch: None, open: None, thread: None, steps: Default::default(), composer: None, send_error: None, start: Default::default(), err_open: Default::default(), side_root: None, sides: Vec::new(), side_win: false, side_input: None, side_ctx: Default::default(), block_hover: None, bar_hover: false, block_menu: None, sel: None, copied: None, ask: false, reply_files: Vec::new(), slash_sel: 0, slash_closed: false, slash_cmds: Default::default(), plan_open: false, plan_flips: 0, chip_menu: None, plan_hover: None, plan_edit: None, autos: Default::default(), agent_open: None, autos_page: false, session_pick: None, image_view: None, map_pick: None, map_hover: false, flow_edit: None }
+        Cauldron { motion: ShellMotion::default(), section: 0, section_from: 0.0, section_since: None, swap: None, action_since: None, busy_shown: false, open_since: None, bubble_since: None, mine_for: None, mine_n_shown: 0, drawer_last: Some(Panel::Highlights), sidebar_open: true, drawer: None, support_tabs: vec![Panel::Highlights], support_menu: false, support_data: Default::default(), diff_since: None, restore_ask: false, files_open: Default::default(), painting: false, glass: Default::default(), plane: Default::default(), mark_ticker: None, ask_hover: false, ask_open: None, ask_answered: Default::default(), fam_questions: Default::default(), frost: backdrop::FrostLevel::Heavy, stream_bg: None, bg_wipe: None, stream_menu: None, closed_sides: Default::default(), sides_folded: Default::default(), groups_folded: Default::default(), done_open: true, snooze_open: false, done_card: Default::default(), ask_card: Default::default(), board: Default::default(), archive_open: false, color_target: theme::Target::Sidebar, hex_input: None, theme_mode: String::new(), root_focus: None, plan: false, open_in_menu: false, open_in: thread::OpenIn::Folder, search_open: false, spot: None, sfilter: Default::default(), sfilter_open: false, restart: None, crash: if cfg!(test) { None } else { backspace_core::crash::pending() }, lib_open: Default::default(), indent: false, indent_run: (0.0, None), indent_to: 0.0, sidebar_w: metric::SIDEBAR_W, look_float: false, look_side: false, sidebar_drag: None, support_w: 0.0, support_drag: None, link: None, link_menu: None, link_hover: Default::default(), browser: Default::default(), browser_slot: Default::default(), usage: Default::default(), usage_page: false, section_page: false, pages: Default::default(), usage_hover: false, usage_card_hover: false, settings: None, accounts_file: None, terminal: false, term_blocks: Vec::new(), term_runs: Default::default(), term_cache: Default::default(), act_open: Default::default(), fold_at: Default::default(), auto: Default::default(), act_tick: None, term_input: None, term_note: None, term_scroll: ScrollHandle::new(), panes: Split::default(), layout_since: None, pane_drag: None, pane_content: [panes::Content::Thread, panes::Content::Empty, panes::Content::Empty], pane_focus: Vec::new(), thread_box: std::cell::Cell::new((0.0, 0.0)), transcript_scroll: ScrollHandle::new(), transcript_seen: Default::default(), transcript_fit: Default::default(), paced: Default::default(), pace_behind: Default::default(), unfurls: Default::default(), coordinator: None, familiar: None, fam_views: Vec::new(), fam_live: Vec::new(), fam_watch: Vec::new(), fam_driving: Default::default(), fam_error: None, fam_composer: None, fam_fixture: false, inbox: Vec::new(), inbox_open: false, update: Default::default(), update_open: false, cli_rows: Vec::new(), inbox_toast: None, fam_from: (0.0, 0.0), fam_to: None, fam_since: None, fam_hl: 0, agents: Vec::new(), idle: Vec::new(), active: 0, reveal: false, tab_window: 0, wheel: 0.0, tab_menu: false, tab_slide: Default::default(), tab_focus: None, tip: None, tip_shown: false, tip_warm_until: None, tip_wait: None, tab_first: 0, threads: Threads::Ready(Vec::new()), selected: None, query: String::new(), search: None, list_focus: None, core: None, watch: None, open: None, thread: None, steps: Default::default(), composer: None, send_error: None, start: Default::default(), err_open: Default::default(), side_root: None, sides: Vec::new(), side_win: false, side_input: None, side_ctx: Default::default(), block_hover: None, bar_hover: false, block_menu: None, sel: None, copied: None, ask: false, reply_files: Vec::new(), slash_sel: 0, slash_closed: false, slash_cmds: Default::default(), plan_open: false, plan_flips: 0, chip_menu: None, plan_hover: None, plan_edit: None, autos: Default::default(), agent_open: None, autos_page: false, session_pick: None, image_view: None, map_pick: None, map_hover: false, flow_edit: None }
     }
 
     /// Opens core off the main thread (the sidebar shows Loading meanwhile), then keeps the thread
@@ -1782,6 +1786,99 @@ impl Cauldron {
             .into_any_element()
     }
 
+    /// The panels' +: a menu of every panel and the terminal. In the card's tab row while the card
+    /// is open, and in the stream header's tools while it is folded, so the panels have one way in
+    /// besides a stream opening one.
+    fn panel_add(&self, id: &'static str, _side: Side, pal: &'static Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (fg2, fg3) = (c(pal.fg2), c(pal.fg3));
+        let mut add = div()
+            .id(id)
+            .relative()
+            .size(px(metric::TAB_H))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(radius::CONTROL))
+            .occlude()
+            .cursor_pointer()
+            .hover(|d| d.bg(c(pal.hover)))
+            .aria_label("Open a panel")
+            .child(glyph("plus", 14., fg3))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.support_menu = !this.support_menu;
+                cx.notify();
+            }));
+        if self.support_menu {
+            // Opens under +, its right edge on the button's, so it stays inside the window.
+            let mut menu = div()
+                .id("support-menu")
+                .absolute()
+                .top(px(metric::TAB_H + 4.0))
+                .right_0()
+                .w(px(220.))
+                .p(px(4.))
+                .flex()
+                .flex_col()
+                .rounded(px(radius::PANEL))
+                .bg(c(pal.raised))
+                .border_1()
+                .border_color(c(pal.line))
+                .shadow(vec![drop(tokens::shadow::MENU)])
+                .text_size(px(12.5))
+                .occlude()
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    this.support_menu = false;
+                    cx.notify();
+                }));
+            for (i, item) in SUPPORT_MENU.into_iter().enumerate() {
+                let (icon, name, key) = match item {
+                    Some(q) => (q.icon(), q.title(), ""),
+                    None => ("terminal", "Terminal", "Ctrl+J"),
+                };
+                let open = match item {
+                    Some(q) => self.drawer == Some(q),
+                    None => self.terminal,
+                };
+                menu = menu.child(
+                    div()
+                        .id(("support-menu-item", i))
+                        .h(px(28.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .px(px(8.))
+                        .rounded(px(radius::CONTROL))
+                        .cursor_pointer()
+                        .hover(|d| d.bg(c(pal.hover)))
+                        .text_color(fg2)
+                        .aria_label(name)
+                        .aria_selected(open)
+                        .child(glyph(icon, 14., fg3))
+                        .child(div().flex_1().child(name))
+                        .child(div().text_size(px(11.)).font_family(MONO).text_color(c(pal.fg4)).child(key))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            // The menu sits inside +, which would open it again.
+                            cx.stop_propagation();
+                            this.support_menu = false;
+                            match item {
+                                Some(q) => {
+                                    if this.drawer != Some(q) {
+                                        this.toggle_panel(q);
+                                    }
+                                }
+                                None => this.terminal = true,
+                            }
+                            cx.notify();
+                        }))
+                        .test_support(),
+                );
+            }
+            add = add.child(deferred(menu.test_support()).with_priority(2));
+        }
+        add
+    }
+
     /// Closes a support tab; closing the last one folds the card.
     fn close_support_tab(&mut self, p: Panel) {
         let Some(i) = self.support_tabs.iter().position(|q| *q == p) else { return };
@@ -1789,64 +1886,6 @@ impl Cauldron {
         if self.drawer == Some(p) {
             self.drawer = self.support_tabs.get(i.min(self.support_tabs.len().saturating_sub(1))).copied();
             self.drawer_last = self.drawer.or(self.support_tabs.first().copied());
-        }
-    }
-
-    /// The quick-button rail: Highlights, Changes, Git, Trace, a rule, Browser, Files, Simulator,
-    /// Terminal and the fold toggle. Kept out of `render` so that function's stack frame stays small.
-    #[inline(never)]
-    fn rail_card(&self, rail: Rect, pal: &'static Palette, accent: Hsla, cx: &mut Context<Self>) -> AnyElement {
-        let rail_button = |this: &Self, id: (&'static str, usize), p: Panel, cx: &mut Context<Self>| {
-            // The mark shows the open panel only, not every panel that has a tab (Charles, 20 Nov).
-            let has_tab = if this.look_float { this.drawer.is_some() && this.support_tabs.contains(&p) } else { this.drawer == Some(p) };
-            this.tipped(id, icon_button(id, p.icon(), p.title(), pal, has_tab), p.title(), Side::Left, pal, cx)
-                .when_live(this.look_float, |d| d.border_1().border_color(if has_tab { c(pal.line_strong) } else { c(pal.line) }).rounded(px(radius::CONTROL)).bg(ca(pal.fg, if has_tab { 0.16 } else { 0.06 })))
-                .when_live(has_tab && !this.look_float, |d| d.child(div().absolute().left(px(-8.)).top(px(9.)).w(px(3.)).h(px(10.)).rounded(px(2.)).bg(accent)))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.toggle_panel(p);
-                    cx.notify();
-                }))
-                .test_support()
-        };
-        // The floating look lifts the rail into a card of its own, so the buttons read against the stream.
-        let mut rr = if self.look_float {
-            div().id("rail-card").flex().flex_col().items_center().gap(px(4.)).py(px(6.)).w(px(metric::RAIL_W - 8.)).rounded(px(radius::PANEL)).bg(backdrop::card_bg(self.painting, pal)).border_1().border_color(c(pal.line_strong)).shadow(lift(Lift::Frame, pal))
-        } else {
-            pane("rail", rail).flex().flex_col().items_center().gap(px(4.)).pt(px(6.)).pb(px(8.)).border_l_1().border_color(c(pal.line))
-        };
-        // The fold toggle sits at the top of the rail, right under the window buttons (Charles,
-        // 22 Nov), and takes the accent while the pane is open so it is easy to find.
-        let open_now = self.drawer.is_some();
-        let fold = if open_now { "Hide support" } else { "Show support" };
-        rr = rr.child(
-            self.tipped("rb-fold", fold_button("rb-fold", fold, pal, open_now), fold, Side::Left, pal, cx)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.fold_support();
-                    cx.notify();
-                }))
-                .test_support(),
-        );
-        rr = rr.child(div().w(px(20.)).h(px(1.)).my(px(4.)).bg(c(pal.line)));
-        for (i, p) in RAIL_TOP.iter().enumerate() {
-            rr = rr.child(rail_button(self, ("rb", i), *p, cx));
-        }
-        rr = rr.child(div().w(px(20.)).h(px(1.)).my(px(4.)).bg(c(pal.line)));
-        for (i, p) in RAIL_MID.iter().enumerate() {
-            rr = rr.child(rail_button(self, ("rb", RAIL_TOP.len() + i), *p, cx));
-        }
-        rr = rr.child(
-            self.tipped("rb-term", icon_button("rb-term", "terminal", "Terminal", pal, self.terminal), "Terminal", Side::Left, pal, cx)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.terminal = !this.terminal;
-                    this.term_scroll.scroll_to_bottom();
-                    cx.notify();
-                }))
-                .test_support(),
-        );
-        if self.look_float {
-            pane("rail", rail).flex().flex_col().items_center().pt(px(6.)).child(rr.test_support()).test_support().into_any_element()
-        } else {
-            rr.test_support().into_any_element()
         }
     }
 
@@ -1984,6 +2023,9 @@ const CLOSE_GAP: f32 = 6.0;
 const CLOSE_W: f32 = 18.0 + CLOSE_GAP + 2.0;
 /// The + after the tabs, as tall as a tab.
 const ADD_W: f32 = metric::TAB_H;
+
+/// The support card's tab row, under the window's row: the tabs and 5px above them.
+const SUPPORT_TAB_ROW: f32 = metric::TAB_H + metric::HEAD_IN - 1.0;
 /// The new stream's bar at the bottom of its card: usage and the stages.
 const STAGE_H: f32 = 32.0;
 /// The pinned coordinator tab is at most this wide.
@@ -2263,6 +2305,17 @@ impl Render for Cauldron {
                 moving = true;
             }
         }
+        // Canvas and Board handing over; a working canvas keeps its pill and lines moving.
+        if let Some((t0, _)) = self.board.swap {
+            if crate::motion::run(now, t0, canvasview::swap_ms()) >= 1.0 {
+                self.board.swap = None;
+            } else {
+                moving = true;
+            }
+        }
+        if self.board.canvas && !self.board.view && self.open.is_some() && self.busy() {
+            moving = true;
+        }
         if self.bg_wipe.as_ref().is_some_and(|(_, t)| t.elapsed().as_millis() < colours::WIPE_MS) {
             moving = true;
         } else {
@@ -2305,6 +2358,7 @@ impl Render for Cauldron {
         }
 
         self.ensure_composer(window, cx);
+        self.ensure_ask_card(window, cx);
         if self.familiar.is_some() {
             self.ensure_fam_composer(window, cx);
         }
@@ -2501,12 +2555,12 @@ impl Render for Cauldron {
         // A coordinator's group (Charles, 22 Nov): Chat | Board takes the tabs' place in the header,
         // on the tools' line, and the tabs drop to a band under it.
         let group = self.board.group && self.open.is_some() && self.familiar.is_none() && self.settings.is_none() && self.agent_open.is_none() && !self.paged();
-        let band_w = s.main.w - 2.0 - if s.support.is_none() && self.rail_on(false) { metric::RAIL_W } else { 0.0 };
+        let band_w = s.main.w - 2.0;
         let tabs_r = if group { Rect::new(s.main.x + 1.0 + metric::HEAD_IN + 4.0, s.main.y + 1.0 + metric::HEAD_H, band_w - 2.0 * (metric::HEAD_IN + 4.0), metric::TAB_H) } else { s.tabs };
         // Where the stream card's tab sits, from the card's left edge, and how wide (tabshape.rs).
         let mut bump: Option<(f32, f32)> = None;
         // A familiar's tabs are its own folder tabs on its stream card (familiar.rs).
-        let fam = self.familiar.is_some().then(|| self.familiar_strips(s.main, s.support.is_none() && self.rail_on(false), pal, now, reduce, window, cx));
+        let fam = self.familiar.is_some().then(|| self.familiar_strips(s.main, pal, now, reduce, window, cx));
         if let Some(anchor_label) = self.coordinator.clone().filter(|_| self.familiar.is_none()) {
             let focus = self.tab_focus.get_or_insert_with(|| cx.focus_handle()).clone();
             let label_w = {
@@ -2822,9 +2876,8 @@ impl Render for Cauldron {
             title_el = Some(abs(Rect::new(s.tabs.x, s.main.y + tabshape::PILL_IN, pill_w, tabshape::PILL_H)).child(pill.size_full()));
         }
         let new_screen = self.open.is_none() && self.active == 0 && self.settings.is_none() && self.familiar.is_none() && !self.paged();
-        let rail_here = s.support.is_none() && self.rail_on(false);
-        // The body under the header, clear of the rail when it is in this card.
-        let body_w = s.main.w - 2.0 - if rail_here { metric::RAIL_W } else { 0.0 };
+        // The body under the header.
+        let body_w = s.main.w - 2.0;
         // On the Windows strip the header's tools sit inside the content, under the tab (20 Nov):
         // the body starts below them, so a message never runs under the buttons (Charles, 21 Nov).
         let tools_band = if s.tools.y > s.main.y + metric::HEAD_H && s.tools.right() <= s.main.right() && self.settings.is_none() && self.familiar.is_none() && !self.paged() {
@@ -2844,6 +2897,7 @@ impl Render for Cauldron {
         let tb = cauldron_chrome::panes::rects(area, sp)[at];
         self.thread_box.set(if split { (tb.w, tb.h - 32.0) } else { (tb.w, tb.h) });
         self.board_prepare();
+        self.canvas_prepare();
         let body = match self.settings {
             Some(page) => self.settings_page(page, pal, cx),
             None if self.usage_page => self.usage_page_body(pal, cx),
@@ -2882,6 +2936,11 @@ impl Render for Cauldron {
                 let plane = if split { None } else { self.plane_under(card_r, under.is_none() && self.settings.is_none() && self.familiar.is_none() && !self.paged(), new_screen, dark, moving, window, cx) };
 
                 let glass = under.is_some();
+                // A stream that has started fogs its picture further (Charles, 9 Dec: "once we go
+                // from new stream to a working stream, I want the background to be less visible"):
+                // the New stream screen keeps the clear picture, every state after it the fog.
+                let fog = (glass && !split && !new_screen && self.open.is_some() && self.settings.is_none() && self.familiar.is_none() && !self.paged())
+                    .then(|| div().id("stream-fog").absolute().left_0().top_0().size_full().rounded(px(radius::PANEL)).bg(backdrop::stream_fog(pal)).test_support());
                 div()
                     .id("card")
                     .size_full()
@@ -2899,6 +2958,7 @@ impl Render for Cauldron {
                     .when_live(!glass && !split, |d| d.bg(backdrop::card_bg(self.painting, pal)))
                     .when_live(!split, |d| d.shadow(lift(Lift::Frame, pal)))
                     .children(under.unwrap_or_default())
+                    .children(fog)
                     .children(plane)
                     .border_1()
                     .border_color(if split { gpui_kit::transparent_black() } else { c(pal.line_strong) })
@@ -2940,6 +3000,8 @@ impl Render for Cauldron {
                     .gap(px(4.))
                     // A familiar has no folder to open.
                     .when_live(self.familiar.is_none(), |d| d.child(self.open_in_button(pal, cx)))
+                    // With the panels folded, their + lives here (no rail since 9 Dec).
+                    .when_live(self.drawer.is_none() || self.look_float, |d| d.child(self.tipped("panel-add", self.panel_add("panel-add", Side::Below, pal, cx), "Open a panel", Side::Below, pal, cx).test_support()))
                     .child(self.layout_button(pal, now, reduce, cx).occlude().test_support())
                     .child(self.tipped("top-term", icon_button("top-term", "panel-bottom", "Terminal", pal, self.terminal), "Terminal", Side::Below, pal, cx).occlude().on_click(cx.listener(|this, _, _, cx| {
                         this.terminal = !this.terminal;
@@ -2969,16 +3031,25 @@ impl Render for Cauldron {
             }
             // A panel's body: absolute so two bodies can cross-fade in the same place.
             let body = |this: &Self, p: Panel, a: f32, cx: &mut Context<Self>| div().absolute().inset_0().opacity(a).child(this.support_body(p, pal, window, cx));
+            // The card's tabs read as browser tabs (Charles, 9 Dec: "like Chrome tabs ... a navigator
+            // tab at the top"): the header is a shade darker, the open tab takes the body's own
+            // fill with rounded top corners and runs into it, the others sit flat on the strip with
+            // a hairline between them.
+            // The tabs sit on the app's frame, not on a card (Charles, 9 Dec, after Vetta): only the
+            // body is a card, and the open tab wears the body's fill and border and runs into it.
+            let tab_fill = backdrop::card_bg(self.painting, pal);
+            // The tabs get a row of their own under the window's row (Charles, 9 Dec: "the tabs
+            // right under it ... I don't mind having that gap on top"): the top row stays empty, a
+            // drag area under the caption buttons, so long tabs never run under them.
             let mut shead = div()
-                .id("support-head")
-                .h(px(metric::HEAD_H))
+                .id("support-tabs")
+                .h(px(SUPPORT_TAB_ROW))
                 .flex_none()
                 .flex()
-                .items_center()
-                .gap(px(TAB_GAP))
+                .items_end()
+                .gap(px(2.))
                 .pl(px(metric::HEAD_IN - 1.0))
-                .pr(px(metric::HEAD_PR + s.notch.map_or_else(|| s.caps.map_or(0.0, |cp| cp.rect.w - 4.0), |n| n.w)))
-                .window_control_area(WindowControlArea::Drag);
+                .pr(px(metric::HEAD_IN - 1.0));
             // The open tab stays in view: when it is past the first three it takes the third place.
             let open_at = self.support_tabs.iter().position(|q| Some(*q) == self.drawer);
             // The floating look shows every open panel as a card, so the header carries no tabs.
@@ -2986,25 +3057,32 @@ impl Render for Cauldron {
             if let Some(i) = open_at.filter(|i| !self.look_float && *i >= SUPPORT_TABS_SHOWN) {
                 shown[SUPPORT_TABS_SHOWN - 1] = self.support_tabs[i];
             }
-            for q in shown.iter().copied() {
+            let on_at = shown.iter().position(|q| self.drawer == Some(*q));
+            for (k, q) in shown.iter().copied().enumerate() {
                 let i = self.support_tabs.iter().position(|t| *t == q).unwrap_or(0);
                 let on = self.drawer == Some(q);
+                // A hairline between two flat tabs, none beside the open one.
+                let rule = k > 0 && on_at != Some(k) && on_at != Some(k - 1);
                 shead = shead.child(
                     // Tabs give way before the + does: with the Windows notch reserved on the
                     // right, three long tabs and "+N" would push + under the caption buttons.
                     div()
                         .id(("st", i))
+                        .relative()
                         .h(px(metric::TAB_H))
                         .flex_shrink_1()
                         .min_w(px(TAB_PAD * 2.0 + 13.0))
+                        .max_w(px(180.))
                         .overflow_hidden()
                         .flex()
                         .items_center()
                         .gap(px(CLOSE_GAP))
-                        .px(px(TAB_PAD))
+                        .pl(px(TAB_PAD + 2.0))
+                        .pr(px(TAB_PAD - 2.0))
                         .rounded(px(radius::CONTROL))
-                        .when_live(on, |d| d.button_face(pal).shadow(lift(Lift::Button, pal)))
-                        .when_live(!on, |d| d.hover(|d| d.bg(c(pal.hover))))
+                        .when_live(on, |d| d.rounded_b(px(0.)).bg(tab_fill))
+                        .when_live(!on, |d| d.mb(px(4.)).hover(|d| d.bg(ca(pal.fg, 0.05))))
+                        .when_live(rule, |d| d.child(div().absolute().left_0().top(px(8.)).bottom(px(8.)).w(px(1.)).bg(c(pal.line))))
                         .occlude()
                         .cursor_pointer()
                         .aria_selected(on)
@@ -3013,28 +3091,28 @@ impl Render for Cauldron {
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(if on { fg } else { fg3 })
                         .child(glyph(q.icon(), 13., if on { fg2 } else { fg3 }))
-                        .child(div().min_w(px(0.)).truncate().child(q.title()))
-                        .when_live(on, |d| {
-                            d.child(
-                                div()
-                                    .id(("st-close", i))
-                                    .size(px(16.))
-                                    .flex_none()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(radius::TAG))
-                                    .hover(|d| d.bg(ca(pal.fg, 0.08)))
-                                    .aria_label("Close tab")
-                                    .child(glyph("x", 12., fg3))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.close_support_tab(q);
-                                        cx.notify();
-                                    }))
-                                    .test_support(),
-                            )
-                        })
+                        .child(div().flex_1().min_w(px(0.)).truncate().child(q.title()))
+                        // Every tab can be closed, as a browser's; the open one always shows its x.
+                        .child(
+                            div()
+                                .id(("st-close", i))
+                                .size(px(16.))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(radius::TAG))
+                                .hover(|d| d.bg(ca(pal.fg, 0.08)))
+                                .when_live(!on, |d| d.opacity(0.6))
+                                .aria_label("Close tab")
+                                .child(glyph("x", 12., fg3))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.close_support_tab(q);
+                                    cx.notify();
+                                }))
+                                .test_support(),
+                        )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if this.drawer != Some(q) {
                                 this.toggle_panel(q);
@@ -3071,91 +3149,23 @@ impl Render for Cauldron {
                 );
             }
             if self.look_float {
-                shead = shead.child(div().flex_1().pl(px(4.)).text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(fg3).child("Cards"));
+                shead = shead.child(div().flex_1().pl(px(4.)).mb(px(9.)).text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(fg3).child("Cards"));
             }
-            let mut add = div()
-                .id("support-add")
-                .relative()
-                .size(px(metric::TAB_H))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(radius::CONTROL))
-                .occlude()
-                .cursor_pointer()
-                .hover(|d| d.bg(c(pal.hover)))
-                .aria_label("Add to the support card")
-                .child(glyph("plus", 14., fg3))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.support_menu = !this.support_menu;
-                    cx.notify();
-                }));
-            if self.support_menu {
-                // Opens under +, its right edge on the button's, so it stays inside the card.
-                let mut menu = div()
-                    .id("support-menu")
-                    .absolute()
-                    .top(px(metric::TAB_H + 4.0))
-                    .right_0()
-                    .w(px(220.))
-                    .p(px(4.))
-                    .flex()
-                    .flex_col()
-                    .rounded(px(radius::PANEL))
-                    .bg(c(pal.raised))
-                    .border_1()
-                    .border_color(c(pal.line))
-                    .shadow(vec![drop(tokens::shadow::MENU)])
-                    .text_size(px(12.5))
+            shead = shead.child(self.panel_add("support-add", Side::Below, pal, cx).test_support());
+            // Hides the card and keeps its tabs for next time; on the right, as a browser's tab strip
+            // ends in its own controls.
+            shead = shead.child(div().flex_1());
+            shead = shead.child(
+                self.tipped("support-fold", fold_button("support-fold", "Hide panels", pal, true), "Hide panels", Side::Below, pal, cx)
                     .occlude()
-                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                        this.support_menu = false;
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.fold_support();
                         cx.notify();
-                    }));
-                for (i, item) in SUPPORT_MENU.into_iter().enumerate() {
-                    let (icon, name, key) = match item {
-                        Some(q) => (q.icon(), q.title(), ""),
-                        None => ("terminal", "Terminal", "Ctrl+J"),
-                    };
-                    menu = menu.child(
-                        div()
-                            .id(("support-menu-item", i))
-                            .h(px(28.))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .px(px(8.))
-                            .rounded(px(radius::CONTROL))
-                            .cursor_pointer()
-                            .hover(|d| d.bg(c(pal.hover)))
-                            .text_color(fg2)
-                            .aria_label(name)
-                            .child(glyph(icon, 14., fg3))
-                            .child(div().flex_1().child(name))
-                            .child(div().text_size(px(11.)).font_family(MONO).text_color(c(pal.fg4)).child(key))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                // The menu sits inside +, which would open it again.
-                                cx.stop_propagation();
-                                this.support_menu = false;
-                                match item {
-                                    Some(q) => {
-                                        if this.drawer != Some(q) {
-                                            this.toggle_panel(q);
-                                        }
-                                    }
-                                    None => this.terminal = true,
-                                }
-                                cx.notify();
-                            }))
-                            .test_support(),
-                    );
-                }
-                add = add.child(deferred(menu.test_support()).with_priority(2));
-            }
-            shead = shead.child(add.test_support());
+                    }))
+                    .test_support(),
+            );
             // Both bodies share one box under the header, so the outgoing one cross-fades in place.
-            let mut bodies = div().relative().w(px(r.w - 2.0 - metric::RAIL_W)).flex_1().min_h_0().child(body(self, p, swap.map_or(1.0, |(_, k)| k), cx));
+            let mut bodies = div().relative().w(px(r.w - 2.0)).flex_1().min_h_0().child(body(self, p, swap.map_or(1.0, |(_, k)| k), cx));
             if let Some((a, k)) = swap {
                 bodies = bodies.child(body(self, a, 1.0 - k, cx));
             }
@@ -3163,24 +3173,40 @@ impl Render for Cauldron {
                 // The floating look: the header is a card of its own and the body below it is
                 // separate cards on the frame (Highlights) or one card (the other panels).
                 let face = || div().rounded(px(radius::PANEL)).bg(backdrop::card_bg(self.painting, pal)).border_1().border_color(c(pal.line_strong)).shadow(lift(Lift::Frame, pal));
-                let below = self.floating_stack(r.w - metric::RAIL_W - metric::GAP, pal, window, cx);
+                let below = self.floating_stack(r.w - metric::GAP, pal, window, cx);
                 // No header card: the cards start under the top row, on the stream's own card.
                 let _ = shead;
                 pane("support", r).opacity(dp.alpha).flex().flex_col().pt(px(metric::HEAD_H + 6.)).child(below)
             } else {
+                // The frame's glass crop is cut for the whole rect; the body card is shorter, so it
+                // takes the card's own fill, which the open tab matches.
+                let _ = (under, glass);
+                let head_h = metric::HEAD_H + SUPPORT_TAB_ROW;
                 pane("support", r)
                     .opacity(dp.alpha)
                     .flex()
                     .flex_col()
-                    .overflow_hidden()
-                    .rounded(px(radius::PANEL))
-                    .when_live(!glass, |d| d.bg(backdrop::card_bg(self.painting, pal)))
-                    .shadow(lift(Lift::Frame, pal))
-                    .children(under.unwrap_or_default())
-                    .border_1()
-                    .border_color(c(pal.line_strong))
-                    .child(shead.test_support())
-                    .child(bodies)
+                    .child(div().id("support-top").h(px(head_h)).flex_none().window_control_area(WindowControlArea::Drag))
+                    .child(
+                        div()
+                            .id("support-body")
+                            .flex_1()
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .overflow_hidden()
+                            .rounded(px(radius::PANEL))
+                            .bg(tab_fill)
+                            // Stood on the frame, not sunk into it: a sunk top edge would darken the
+                            // body under the open tab, which must read as one piece with it.
+                            .shadow(lift(Lift::Card, pal))
+                            // No border: the fill is see-through, so a border under the open tab
+                            // would show through it and cut the two apart.
+                            .child(bodies)
+                            .test_support(),
+                    )
+                    // The tabs over the body's top edge, the open one flush with it.
+                    .child(div().id("support-head").absolute().left_0().right_0().top(px(metric::HEAD_H)).child(shead.test_support()).test_support())
             };
             root = root.child(d.test_support());
             // The card's left edge drags its width, in the gap before it (Charles, 23 Nov).
@@ -3202,13 +3228,6 @@ impl Render for Cauldron {
                     }))
                     .test_support(),
             );
-        }
-
-        // ---- the quick-button rail, inside the rightmost card's right edge (the board's `.irail`):
-        // Highlights, Changes, Git, Trace, a rule, Browser, Files, Simulator, Terminal; the fold
-        // toggle at the bottom. A short accent mark shows a panel that has a tab.
-        if self.rail_on(s.support.is_some()) {
-            root = root.child(self.rail_card(s.rail, pal, accent, cx));
         }
 
         // ---- Windows: the top strip across the window (Charles, 20 Nov, option B). A drag area,
@@ -3567,7 +3586,6 @@ mod tests {
                 assert_rect(window, "main", s.main, state);
                 assert_rect(window, "sbtn-slot", s.sidebar_button, state);
                 assert_rect(window, "tools", s.tools, state);
-                assert_rect(window, "rail", s.rail, state);
                 for (id, r) in [("sidebar", s.sidebar), ("support", s.support), ("terminal", s.dock), ("caps", s.caps), ("newb-slot", s.new_button)] {
                     match r.map(|p| p.rect) {
                         Some(r) => assert_rect(window, id, r, state),
@@ -3600,47 +3618,49 @@ mod tests {
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
             assert!(window.try_find("support").is_none(), "folded by default (the board's first frame)");
-            let (rail, main) = (rect(window, "rail"), rect(window, "main"));
-            assert!(rail.right() < main.right() && rail.x > main.x, "folded: the rail is in the stream card");
-            window.click(("rb", 1usize), cx);
+            assert!(window.try_find("rail").is_none() && window.try_find(("rb", 1usize)).is_none(), "no plugin rail: panels come from a +");
+            let (add, main) = (rect(window, "panel-add"), rect(window, "main"));
+            assert!(add.right() < main.right() && add.x > main.x, "folded: the + is in the stream card's header");
+            open_panel(window, cx, 0);
         })
         .unwrap();
         rest(cx);
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
             let sup = rect(window, "support");
-            let rail = rect(window, "rail");
-            assert!(rail.x > sup.x && rail.right() < sup.right(), "open: the rail is in the support card");
-            assert_eq!(window.find(("st", 1usize)).label(), Some("Changes"), "the rail added a Changes tab");
+            let add = rect(window, "support-add");
+            assert!(add.x > sup.x && add.right() < sup.right() && add.y < sup.y + 48.0, "open: the + sits in the card's tab row");
+            assert!(window.try_find("panel-add").is_none(), "and the header's + steps aside");
+            assert_eq!(window.find(("st", 1usize)).label(), Some("Changes"), "the + added a Changes tab");
             assert_eq!(window.find(("st", 1usize)).selected(), Some(true), "and opened it");
             assert_eq!(window.find(("st", 0usize)).selected(), Some(false), "Highlights stays as a tab");
-            for i in [2usize, 3, 4] {
-                window.click(("rb", i), cx);
+            for i in [4usize, 6, 1] {
+                open_panel(window, cx, i);
             }
             assert_eq!(window.find("support-more").label(), Some("+2"), "five tabs: three in view, +2");
             assert_eq!(window.find(("st", 4usize)).selected(), Some(true), "the open tab stays in view");
             window.click("support-add", cx);
-            assert_eq!(window.find(("support-menu-item", 5usize)).label(), Some("History"));
-            assert_eq!(window.find(("support-menu-item", 1usize)).label(), Some("Terminal"));
-            window.click(("support-menu-item", 5usize), cx);
+            assert_eq!(window.find(("support-menu-item", 8usize)).label(), Some("History"));
+            assert_eq!(window.find(("support-menu-item", 2usize)).label(), Some("Terminal"));
+            window.click(("support-menu-item", 8usize), cx);
             window.render_frame(cx);
             assert!(window.try_find("support-menu").is_none(), "the menu closes");
             assert_eq!(window.find(("st", 5usize)).label(), Some("History"));
-            window.click(("rb", 1usize), cx);
-            window.click(("rb", 1usize), cx);
+            window.click("support-fold", cx);
         })
         .unwrap();
         rest(cx);
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
-            assert!(window.try_find("support").is_none(), "the open tab's rail button folds the card");
-            window.click("rb-fold", cx);
+            assert!(window.try_find("support").is_none(), "the fold button folds the card");
+            window.click("panel-add", cx);
+            window.click(("support-menu-item", 0usize), cx);
         })
         .unwrap();
         rest(cx);
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
-            assert_eq!(window.find(("st", 1usize)).selected(), Some(true), "the fold button opens it on its last tab");
+            assert_eq!(window.find(("st", 1usize)).selected(), Some(true), "the header's + reopens the card on that panel");
         })
         .unwrap();
         handle
@@ -3665,12 +3685,8 @@ mod tests {
         let ms = std::time::Duration::from_millis;
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
-            let named: [(ElementId, &str); 8] = [
+            let named: [(ElementId, &str); 4] = [
                 (("fn", 2usize).into(), "Library"),
-                (("rb", 0usize).into(), "Highlights"),
-                (("rb", 1usize).into(), "Changes"),
-                ("rb-term".into(), "Terminal"),
-                ("rb-fold".into(), "Show support"),
                 ("sbtn".into(), "Hide sidebar"),
                 ("top-term".into(), "Terminal"),
                 ("settings".into(), "Settings"),
@@ -3678,7 +3694,7 @@ mod tests {
             for (id, label) in named {
                 assert_eq!(window.find(id.clone()).label(), Some(label), "{id:?}");
             }
-            window.hover(("rb", 1usize), cx);
+            window.hover("panel-add", cx);
         })
         .unwrap();
         cx.executor().advance_clock(ms(300));
@@ -3690,13 +3706,16 @@ mod tests {
         cx.executor().advance_clock(ms(300));
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
-            assert_eq!(window.find("tooltip").label(), Some("Changes"));
-            let (tip, btn) = (rect(window, "tooltip"), rect(window, ("rb", 1usize)));
-            assert!((tip.right() - (btn.x - 8.0)).abs() < 0.5, "right-rail tip sits 8px left of its button: {tip:?} {btn:?}");
-            assert!((tip.y + tip.h / 2.0 - (btn.y + btn.h / 2.0)).abs() < 0.5, "and centred on it: {tip:?} {btn:?}");
-            window.hover(("rb", 0usize), cx);
+            assert_eq!(window.find("tooltip").label(), Some("Open a panel"));
+            let (tip, btn) = (rect(window, "tooltip"), rect(window, "panel-add"));
+            assert!((tip.y - (btn.bottom() + 8.0)).abs() < 1.5, "the + tip sits 8px under its button: {tip:?} {btn:?}");
+            window.hover("top-term", cx);
+        })
+        .unwrap();
+        cx.executor().advance_clock(ms(600));
+        cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
-            assert_eq!(window.find("tooltip").label(), Some("Highlights"), "a neighbour's tip shows at once");
+            assert_eq!(window.find("tooltip").label(), Some("Terminal"), "the next button gets its own tip");
         })
         .unwrap();
         cx.executor().advance_clock(ms(1000));
@@ -3708,6 +3727,14 @@ mod tests {
             assert!((tip.x - (btn.right() + 8.0)).abs() < 1.5, "left-side tip sits 8px right of its button: {tip:?} {btn:?}");
         })
         .unwrap();
+    }
+
+    /// Opens a panel the way a person does now: the + in the card's tab row, or the + in the stream
+    /// header while the card is folded, then the panel's row in its menu (`SUPPORT_MENU` order).
+    pub(crate) fn open_panel(window: &mut Window, cx: &mut gpui_kit::App, item: usize) {
+        let add = if window.try_find("support-add").is_some() { "support-add" } else { "panel-add" };
+        window.click(add, cx);
+        window.click(("support-menu-item", item), cx);
     }
 
     pub(super) fn rect(window: &Window, id: impl Into<ElementId>) -> Rect {
