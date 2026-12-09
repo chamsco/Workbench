@@ -524,7 +524,8 @@ impl Cauldron {
         let mut col = div()
             .flex()
             .flex_col()
-            .when(live, |d| d.rounded(px(radius::INSET)).overflow_hidden().bg(super::well_fill(false, pal, 1.0)).border_1().border_color(c(pal.line_strong)).shadow(super::lift(super::Lift::Well, pal)))
+            // The same face as the finished cards (surface::block): the house button's.
+            .when(live, |d| d.rounded(px(radius::INSET)).overflow_hidden().button_face(pal).shadow(super::lift(super::Lift::Button, pal)))
             .child(row.test_support());
         let unfolds = fresh(self.fold_at.get(&key).copied(), now);
         if open && live {

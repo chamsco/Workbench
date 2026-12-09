@@ -27,6 +27,10 @@ the motion and the auto-opening work panel. This session did the motion; the wor
   output or reasoning unfold inside the same box under a hairline, not as a second card under it
   (`tool_args`, `shell_body`, shared with the finished cards). `tool_block`/`shell_block` now take
   `open: bool`; they are only drawn for finished steps.
+- **Step boxes wear the button's face** (Charles, 10:57 Paris: "the same effect" as the buttons):
+  `surface::block` and the live card use `button_face` and `Lift::Button` instead of the well
+  (Direction B's "containers in" no longer holds for the stream's boxes). Links that use the block
+  change with it.
 
 **Session, 26 Nov 2026: ADE parity audit, state stress test, one copy per channel.** Charles:
 bring the app up to other ADEs' standard, write a parity doc and a plan, stress-test every feature
