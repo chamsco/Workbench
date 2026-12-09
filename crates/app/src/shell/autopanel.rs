@@ -117,16 +117,17 @@ impl Cauldron {
             Want::Preview(u) => {
                 if self.drawer.is_none() || self.drawer == Some(Panel::Browser) {
                     self.open_link(super::links::Link::Url(u), true, cx);
-                } else {
+                } else if self.drawer != Some(Panel::Files) {
                     // The tab waits on the page, so a click on it shows the server just started.
-                    // The link is shared with the Files tab, so a file shown there now is kept.
-                    if self.drawer != Some(Panel::Files) {
-                        self.link = Some(super::links::Link::Url(u));
-                    }
+                    self.link = Some(super::links::Link::Url(u));
                     if !self.support_tabs.contains(&Panel::Browser) {
                         self.support_tabs.push(Panel::Browser);
                     }
                 }
+                // Over the Files tab nothing changes: it and the Browser share one link, so the
+                // page would replace the file on screen. The reply's "App running" card still
+                // opens it.
+
             }
         }
     }
