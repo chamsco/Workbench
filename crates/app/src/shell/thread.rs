@@ -312,7 +312,7 @@ fn bubble<E: Styled>(d: E, pal: &Palette) -> E {
 
 /// An open stream's box and transcript column: wider than the New stream card, using the room an
 /// open stream has on both sides (Charles, 9 Dec: "a little bit taller and wider").
-const REPLY_W: f32 = 800.0;
+pub(super) const REPLY_W: f32 = 800.0;
 
 /// How far right of a bubble its shadow still shows (`bubble`'s widest layer: 6px over, 48 blur).
 const BUBBLE_SHADOW: f32 = 32.0;
@@ -1688,6 +1688,7 @@ impl Cauldron {
                         d.child(div().id("composer-fade").absolute().left_0().right_0().top(px(-40.)).h(px(40.)).bg(linear_gradient(180., linear_color_stop(bg.opacity(0.), 0.), linear_color_stop(bg, 1.))).test_support())
                     })
                     // The plan sits on the box, over where it runs (Charles, 22 Nov).
+                    .children(self.ask_el(t, pal, cx))
                     .children(self.done_el(t, pal, cx))
                     .children(self.plan_el(t, pal, cx))
                     .child(composer.test_support()),

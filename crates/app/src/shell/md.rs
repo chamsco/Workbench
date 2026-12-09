@@ -326,6 +326,23 @@ impl Cauldron {
                     .into_any_element(),
                 // What might come next shows on the Done card over the box (donecard.rs).
                 Block::Code(lang, _) if lang == "next" => div().into_any_element(),
+                // Questions show as a card over the box (askcard.rs); here, one line says it asked.
+                Block::Code(lang, body) if lang == "ask" => {
+                    let n = super::askcard::parse_body(&body).map_or(0, |q| q.len());
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(px(12.))
+                        .text_color(fg3)
+                        .child(glyph("circle-question-mark", 13., fg3))
+                        .child(match n {
+                            0 => "Asking…".to_string(),
+                            1 => "Asked a question".to_string(),
+                            n => format!("Asked {n} questions"),
+                        })
+                        .into_any_element()
+                }
                 // A job on a clock a familiar proposes: a card with Add (automations.rs).
                 Block::Code(lang, body) if lang == "routine" => self.routine_card(&body, i, pal, cx),
                 // A change to the flow the Learn step proposes: a card with Apply (flowview.rs).
