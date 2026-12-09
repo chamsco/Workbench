@@ -464,18 +464,17 @@ impl Cauldron {
                 this.block_menu = if this.block_menu.as_deref() == Some(k3.as_str()) { None } else { Some(k3.clone()) };
                 cx.notify();
             })));
-        wrap = wrap.child(bar);
+        let mut bar = bar;
         if menu {
             let item = |id: &str, icon: &'static str, label: &'static str| {
                 div().id(SharedString::from(format!("{id}-{bk}"))).h(px(28.)).px(px(8.)).flex().items_center().gap(px(8.)).rounded(px(radius::TAG)).text_size(px(12.5)).text_color(fg).cursor_pointer().hover(|d| d.bg(c(pal.hover))).aria_label(label).child(glyph(icon, 13., fg2)).child(label)
             };
             let (fq, mid, mid2, mid3) = (raw.clone(), msg_id.clone(), msg_id.clone(), msg_id);
-            wrap = wrap.child(
-                div()
+            // Under the bar, from its left edge, drawn above the stream so the column does not clip
+            // it, and pushed back inside the window near its edges. Hung from the right of a short
+            // block, it used to run past the column's left edge and lose the start of each label.
+            let list = div()
                     .id(SharedString::from(format!("blk-menu-{bk}")))
-                    .absolute()
-                    .top(px(28.))
-                    .right(px(4.))
                     .w(px(220.))
                     .p(px(4.))
                     .flex()
@@ -500,10 +499,10 @@ impl Cauldron {
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(m.text.clone()));
                         }
                         cx.notify();
-                    }))),
-            );
+                    })));
+            bar = bar.child(div().absolute().top(px(30.)).left_0().child(deferred(gpui::anchored().snap_to_window_with_margin(px(8.)).child(list)).with_priority(2)));
         }
-        wrap.into_any_element()
+        wrap.child(bar).into_any_element()
     }
 
     /// Puts `text` in the composer as a quote, with the caret after it.
