@@ -164,7 +164,8 @@ impl Cauldron {
     /// The folder a new stream works in: the one picked by hand, else the recent folder the ask
     /// names (`auto_folder`). None is a fresh folder in the Cauldron workspace.
     pub(super) fn start_folder(&self, text: &str) -> Option<String> {
-        if self.start.folder_forced || self.start.folder.is_some() {
+        // A connected machine is sent only the text, so nothing is picked for it here.
+        if self.start.folder_forced || self.start.folder.is_some() || self.start.machine > 0 {
             return self.start.folder.clone();
         }
         auto_folder(text, &Prefs::load().projects)
@@ -202,7 +203,7 @@ impl Cauldron {
             let st = st.clone();
             let text = st.read(cx).value().trim().to_string();
             self.start.note = None;
-            let Some(folder) = self.start.folder.clone() else {
+            let Some(folder) = self.start_folder(&text) else {
                 self.start.error = Some("A familiar works in a folder: pick one first.".into());
                 cx.notify();
                 return;
@@ -715,7 +716,7 @@ impl Cauldron {
             // S1: say plainly what a familiar does on this machine before it does it.
             // The probe runs once per process and is cached.
             let backend = backspace_core::sandbox::Backend::probe();
-            let warn = if self.start.folder.is_none() {
+            let warn = if shown.is_none() {
                 "A familiar works in a folder: pick one below.".to_string()
             } else if backend.isolates() {
                 format!("A familiar's agents and Verify run in the {} sandbox: they write only to their worktree. It never merges.", backend.label())
