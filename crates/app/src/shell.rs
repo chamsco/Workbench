@@ -2043,6 +2043,9 @@ const CLOSE_W: f32 = 18.0 + CLOSE_GAP + 2.0;
 /// The + after the tabs, as tall as a tab.
 const ADD_W: f32 = metric::TAB_H;
 
+/// Half the Chat | Canvas | Board switch's width and a gap: the group's tabs end left of it.
+const VIEW_SWITCH_HALF: f32 = 136.0;
+
 /// The support card's tab row, under the window's row: the tabs and 5px above them.
 const SUPPORT_TAB_ROW: f32 = metric::TAB_H + metric::HEAD_IN - 1.0;
 /// The new stream's bar at the bottom of its card: usage and the stages.
@@ -2571,11 +2574,11 @@ impl Render for Cauldron {
         // within an equal share of the room (TAB_MIN to TAB_MAX); when TAB_MIN no longer fits, arrows appear beside +
         // and the row shows a window of 72px tabs. No figures (Charles, 13 Nov).
         let mut tab_row = None;
-        // A coordinator's group (Charles, 22 Nov): Chat | Board takes the tabs' place in the header,
-        // on the tools' line, and the tabs drop to a band under it.
+        // A coordinator's group (Charles, 22 Nov): Chat | Canvas | Board sits centred in the header.
+        // The tabs stay on that same line, left of it (Charles, 9 Dec, after Vetta): no band under
+        // the header, which read as a tab inside another pane.
         let group = self.board.group && self.open.is_some() && self.familiar.is_none() && self.settings.is_none() && self.agent_open.is_none() && !self.paged();
-        let band_w = s.main.w - 2.0;
-        let tabs_r = if group { Rect::new(s.main.x + 1.0 + metric::HEAD_IN + 4.0, s.main.y + 1.0 + metric::HEAD_H, band_w - 2.0 * (metric::HEAD_IN + 4.0), metric::TAB_H) } else { s.tabs };
+        let tabs_r = if group { Rect::new(s.tabs.x, s.tabs.y, (s.main.x + s.main.w / 2.0 - VIEW_SWITCH_HALF - s.tabs.x).clamp(TAB_MIN + ADD_W, s.tabs.w.max(TAB_MIN + ADD_W)), s.tabs.h) } else { s.tabs };
         // Where the stream card's tab sits, from the card's left edge, and how wide (tabshape.rs).
         let mut bump: Option<(f32, f32)> = None;
         // A familiar's tabs are its own folder tabs on its stream card (familiar.rs).
@@ -2903,7 +2906,7 @@ impl Render for Cauldron {
             (s.tools.bottom() + metric::HEAD_IN - (s.main.y + 1.0 + metric::HEAD_H)).max(0.0).ceil()
         } else {
             0.0
-        } + if group { metric::TAB_H + 6.0 } else { 0.0 };
+        };
         let body_h = s.main.h - 2.0 - metric::HEAD_H - tools_band - if new_screen { STAGE_H } else { 0.0 };
         // Split (direction B): under the head the card holds up to four panes;
         // a shape that no longer fits steps back.

@@ -2245,12 +2245,13 @@ pub(super) mod tests {
             window.render_frame(cx);
             assert!(window.try_find("nt-box").is_some(), "no thread open: the New thread screen");
             window.click(("thread", 0usize), cx);
-            // A coordinator (Charles, 22 Nov): Chat | Board in the card's header, the stream's tab
-            // in a band right under it.
+            // A coordinator: Chat | Canvas | Board centred in the card's header, the stream's tab on
+            // the same line left of it, no band under the header (Charles, 9 Dec).
             assert_eq!(window.find(("tab", 0usize)).label(), Some("Get M3 through review"));
             let (tab, head, sw) = (super::super::tests::rect(window, ("tab", 0usize)), super::super::tests::rect(window, "card-head"), super::super::tests::rect(window, "view-switch"));
             assert!(sw.y >= head.y && sw.bottom() <= head.bottom(), "Chat | Board sits in the card header");
-            assert!(tab.x >= head.x && tab.right() <= head.right() && tab.y >= head.bottom(), "the title tab sits under the header");
+            assert!(tab.x >= head.x && tab.y >= head.y && tab.bottom() <= head.bottom(), "the title tab sits in the header");
+            assert!(tab.right() <= sw.x, "left of the switch, not under it");
             // The stream's status mark sits inside its tab, left of the title (Charles, 21 Nov).
             let mk = super::super::tests::rect(window, ("tab-mark", 0usize));
             assert!(mk.x >= tab.x && mk.right() <= tab.right() && mk.y >= tab.y && mk.bottom() <= tab.bottom(), "the mark is inside the tab");
