@@ -218,12 +218,25 @@ impl Cauldron {
             .aria_expanded(open)
             // The orb says what kind of work it is; once done the line needs no mark (Claude).
             .when(running, |d| d.child(div().size(px(16.)).flex_none().child(super::orbs::orb(if busy.is_none() && wait.is_some() { Orb::Listening } else { orb_for(busy) }, 16., now, still, dark(pal)))))
-            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(if running { super::ledger::shimmer(&label, now, fg3, fg, still).into_any_element() } else { label.clone().into_any_element() }))
+            // While it runs, each new step's words swap in from below on the stream's spring (Tuff UI's
+            // Thinking loader), so the line reads as one status updating itself.
+            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(if running {
+                div()
+                    .relative()
+                    .child(super::ledger::shimmer(&label, now, fg3, fg, still))
+                    .with_animation(SharedString::from(format!("{key}-says-{label}")), super::motion::spring(super::motion::BOUNCE), |d, t| d.top(px(8. * (1. - t))).opacity((t * 1.8).clamp(0., 1.)))
+                    .into_any_element()
+            } else {
+                label.clone().into_any_element()
+            }))
             .when_some(time, |d, t| d.child(div().flex_none().font_family(MONO).font_features(tnum()).text_size(px(11.5)).opacity(0.8).child(t)))
             .child(div().flex_none().child(glyph(if open { "chevron-down" } else { "chevron-right" }, 11., fg3)))
             .on_click(cx.listener(move |this, _, _, cx| {
                 let was = this.act_open.get(&k).copied().unwrap_or(false);
                 this.act_open.insert(k.clone(), !was);
+                if !was {
+                    this.fold_at.insert(k.clone(), super::ledger::now_ms());
+                }
                 cx.notify();
             }));
         let mut col = div().id(SharedString::from(key.clone())).flex().flex_col().gap(px(6.)).child(head.test_support());
@@ -236,7 +249,8 @@ impl Cauldron {
                     Part::Text(t) => body.child(div().text_color(fg2).child(self.md_sized(t, &format!("{key}-aside-{j}"), None, (13., 20.), pal, cx))),
                 };
             }
-            col = col.child(body);
+            let unfolds = self.fold_at.get(&key).is_some_and(|&t| now.saturating_sub(t) < 2000);
+            col = col.child(super::ledger::unfold(body, &key, 1200., unfolds));
         }
         col.into_any_element()
     }

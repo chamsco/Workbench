@@ -238,8 +238,8 @@ pub(super) struct Paced {
     pub marks: Vec<(usize, u64)>,
 }
 
-/// How long a chunk of words takes to fade in.
-const FADE_MS: u64 = 260;
+/// How long a chunk of words takes to fade in (260 before 9 Dec; a little slower, as the boxes are).
+const FADE_MS: u64 = 340;
 /// A lone word waits this long for a second before it shows alone.
 const LONE_WORD_MS: u64 = 320;
 

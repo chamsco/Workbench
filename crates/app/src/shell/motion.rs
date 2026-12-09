@@ -42,6 +42,22 @@ pub(crate) fn anim(ms: f32) -> gpui_kit::Animation {
     gpui_kit::Animation::new(std::time::Duration::from_secs_f32(ms * slow() / 1000.0)).with_easing(ease)
 }
 
+/// The stream's spring (Charles, 9 Dec: like Tuff UI's coding agent, "with bouncier animation ...
+/// and maybe a little bit slower"). Tuff enters in 200ms on a curve that never overshoots; this
+/// peaks at about 220ms, overshoots by about a tenth and settles by about half a second. Mass 1,
+/// so the damping ratio is 18.4 / (2 * sqrt(280)) = 0.55.
+pub(crate) const BOUNCE: gpui_kit::SpringConfig = gpui_kit::SpringConfig::new(280.0, 18.4, 1.0);
+/// What opens under a box (arguments, output): the same spring, a little softer and slower, so a
+/// tall body does not wobble (damping ratio 0.6).
+pub(crate) const FOLD: gpui_kit::SpringConfig = gpui_kit::SpringConfig::new(200.0, 17.0, 1.0);
+
+/// A GPUI animation from 0 to 1 on `spring`, running until it settles. The value overshoots 1
+/// before it lands; reduced motion lands on 1 at once (GPUI's `Animation`).
+pub(crate) fn spring(spring: gpui_kit::SpringConfig) -> gpui_kit::Animation {
+    let (d, ease) = gpui_kit::sampled_easing(spring, 0.002);
+    gpui_kit::Animation::new(d.mul_f32(slow())).with_easing(ease)
+}
+
 /// Item `i` of a menu: fades in STAGGER after the one before, all done by MENU.
 pub(crate) fn staggered(i: usize) -> gpui_kit::Animation {
     let (s, e) = stagger(i, MENU);
@@ -114,5 +130,20 @@ impl Slide {
         let from_y = self.from.and_then(rel).map_or(y, |f| f.0);
         let el = div().absolute().left(x).w(size.width).h(size.height).rounded(px(radius)).bg(fill);
         Some(el.with_animation(("slide", self.moves), anim(INDICATOR), move |d, t| d.top(from_y + (y - from_y) * t)).into_any_element())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Charles (9 Dec): the stream's boxes move like Tuff UI's, "with bouncier animation" and "a
+    /// little bit slower". Tuff enters in 200ms and never overshoots, so the spring must pass its
+    /// mark and come back, a little (not a wobble), and still be done inside a second.
+    #[test]
+    fn the_box_spring_overshoots_a_little_and_lands_later_than_tuff() {
+        let (took, at) = gpui_kit::sampled_easing(super::BOUNCE, 0.002);
+        let peak = (1..200).map(|i| at(i as f32 / 200.0)).fold(0.0f32, f32::max);
+        assert!(peak > 1.03 && peak < 1.2, "peak {peak}");
+        assert!(took.as_millis() > 200 && took.as_millis() < 1000, "took {took:?}");
+        assert_eq!(at(1.0), 1.0);
     }
 }

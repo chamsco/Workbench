@@ -289,9 +289,82 @@ pub(super) fn shimmer(text: &str, now: u64, grey: Hsla, ink: Hsla, still: bool) 
     StyledText::new(text.to_string()).with_highlights(hl)
 }
 
+/// How long after a box arrives, lands or opens it still plays that move. A provider sends steps in
+/// bursts, so a box can be drawn a moment after its own time; past this it is history (an opened
+/// old stream, a message scrolled back into view) and is drawn at rest.
+const FRESH_MS: u64 = 2000;
+
+fn fresh(at: Option<u64>, now: u64) -> bool {
+    at.is_some_and(|t| now.saturating_sub(t) < FRESH_MS)
+}
+
+/// A box arriving in the transcript (Charles, 9 Dec: Tuff UI's coding agent, bouncier and a little
+/// slower): it rises the last 10px and fades in on the stream's spring, overshooting its place a
+/// little before it settles. Relative offsets, so the boxes under it do not move.
+fn arrive(el: AnyElement, key: &str, play: bool) -> AnyElement {
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .child(el)
+        .with_animation(SharedString::from(format!("arrive-{key}")), super::motion::spring(super::motion::BOUNCE), move |d, t| if play { d.top(px(10. * (1. - t))).opacity((t * 1.8).clamp(0., 1.)) } else { d })
+        .into_any_element()
+}
+
+/// A box's status chip when the step ends: Done (or Failed) drops in from 6px above on the spring,
+/// where Running was, so the box reads as updating itself.
+fn land(chip: Div, key: &str, play: bool) -> AnyElement {
+    chip.relative()
+        .with_animation(SharedString::from(format!("land-{key}")), super::motion::spring(super::motion::BOUNCE), move |d, t| if play { d.top(px(-6. * (1. - t))).opacity((t * 1.5).clamp(0., 1.)) } else { d })
+        .into_any_element()
+}
+
+/// The edge of a box that just ended lights up and fades back to its hairline: the box's own
+/// feedback that the step is over. A ring laid over the block (inside its 4px margins), so the
+/// block keeps its own type for the tests' hooks.
+fn glow(block: impl IntoElement, key: &str, lit: Hsla, play: bool) -> AnyElement {
+    div()
+        .relative()
+        .child(block)
+        .when(play, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top(px(4.))
+                    .bottom(px(4.))
+                    .left_0()
+                    .right_0()
+                    .rounded(px(radius::INSET))
+                    .border_1()
+                    .border_color(lit)
+                    .with_animation(SharedString::from(format!("glow-{key}")), super::motion::spring(super::motion::FOLD), |d, t| d.opacity((1. - t).clamp(0., 1.))),
+            )
+        })
+        .into_any_element()
+}
+
+/// What opens under a box: it grows from nothing on the softer spring and slides down into place,
+/// so the box unfolds instead of snapping open. `cap` is a little past the body's tallest.
+pub(super) fn unfold(body: Div, key: &str, cap: f32, play: bool) -> AnyElement {
+    body.relative()
+        .overflow_hidden()
+        .with_animation(SharedString::from(format!("unfold-{key}")), super::motion::spring(super::motion::FOLD), move |d, t| {
+            if play {
+                d.max_h(px(cap * t.max(0.))).top(px(-8. * (1. - t))).opacity((t * 1.6).clamp(0., 1.))
+            } else {
+                d
+            }
+        })
+        .into_any_element()
+}
+
 impl Cauldron {
     /// One step's line, and under it, when open, its detail. `live` is whether it is running now.
     pub(super) fn step_el(&self, s: &Step, live: bool, now: u64, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+        arrive(self.step_body(s, live, now, pal, cx), &s.key, fresh(Some(s.start), now))
+    }
+
+    fn step_body(&self, s: &Step, live: bool, now: u64, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         // A finished command is its terminal card, shut (a failure opens on what it printed).
         if let (false, Some((cmd, out))) = (live, &s.shell) {
             let open = self.act_open.get(&s.key).copied().unwrap_or(s.error);
@@ -435,6 +508,9 @@ impl Cauldron {
                     // The first click flips what it showed: a running step was open, a finished one shut.
                     let was = cur.unwrap_or(live && is_cmd);
                     this.act_open.insert(k.clone(), !was);
+                    if !was {
+                        this.fold_at.insert(k.clone(), now_ms());
+                    }
                     cx.notify();
                 }))
             });
@@ -446,7 +522,8 @@ impl Cauldron {
                 col = col.child(self.tool_block(&key, if live { &s.live } else { &s.done }, args, live, s.error, s.start, s.end, s.tries, None, pal, cx));
             } else if let Some(d) = &s.detail {
                 let code = d.starts_with("$ ");
-                col = col.child(
+                let unfolds = fresh(self.fold_at.get(&key).copied(), now);
+                col = col.child(unfold(div().child(
                     div()
                         .id(format!("step-detail-{key}"))
                         .ml(px(24.))
@@ -467,7 +544,7 @@ impl Cauldron {
                         .child(div().pr(px(40.)).child(d.clone()))
                         .child(div().absolute().top(px(6.)).right(px(10.)).child(copy_button(format!("step-copy-{key}"), d.clone(), pal, cx)))
                         .test_support(),
-                );
+                ), &key, 240., unfolds));
             }
         }
         col.into_any_element()
@@ -501,7 +578,12 @@ impl Cauldron {
         let gist = serde_json::from_str::<serde_json::Value>(args).ok().and_then(|v| v.as_object().map(|o| o.values().filter_map(|x| x.as_str().map(str::to_string).or_else(|| (x.is_number() || x.is_boolean()).then(|| x.to_string()))).take(2).collect::<Vec<_>>().join(" · "))).filter(|g| !g.is_empty());
         let hair = c(pal.line);
         let k = key.to_string();
-        super::surface::block(pal)
+        // A finished box that just ended lands its status and lights its edge; a body just opened unfolds.
+        let now = now_ms();
+        let lands = !live && fold.is_some() && fresh(end, now);
+        let unfolds = fresh(self.fold_at.get(key).copied(), now);
+        let lit = if error { c(pal.bad) } else { ca(pal.fg, 0.45) };
+        let block = super::surface::block(pal)
             .id(format!("tool-{key}"))
             .when(fold.is_none(), |d| d.ml(px(24.)))
             .my(px(4.))
@@ -520,13 +602,16 @@ impl Cauldron {
                     .when_some(fold, |d, open| {
                         d.cursor_pointer().hover(|d| d.bg(c(pal.hover))).on_click(cx.listener(move |this, _, _, cx| {
                             this.act_open.insert(k.clone(), !open);
+                            if !open {
+                                this.fold_at.insert(k.clone(), now_ms());
+                            }
                             cx.notify();
                         }))
                     })
                     .child(glyph("wrench", 12., fg3))
                     .child(div().flex_none().text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(fg).child(title.to_string()))
                     .child(div().min_w_0().flex_1().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(MONO).text_size(px(11.)).text_color(fg3).children(gist))
-                    .child(
+                    .child(land(
                         div()
                             .flex_none()
                             .h(px(18.))
@@ -542,11 +627,13 @@ impl Cauldron {
                             .text_color(ink)
                             .when_some(icon, |d, i| d.child(glyph(i, 10., ink)))
                             .child(word.clone()),
-                    )
+                        key,
+                        lands,
+                    ))
                     .when_some(fold, |d, open| d.child(div().flex_none().child(glyph(if open { "chevron-down" } else { "chevron-right" }, 10., fg3)))),
             )
             .when(shown, |d| {
-                d.child(
+                d.child(unfold(
                     div()
                         .px(px(10.))
                         .py(px(8.))
@@ -566,10 +653,14 @@ impl Cauldron {
                                 .child(args.to_string()),
                         )
                         .child(div().flex().justify_end().child(copy_button(format!("tool-copy-{key}"), args.to_string(), pal, cx))),
-                )
+                    key,
+                    280.,
+                    unfolds,
+                ))
             })
             .test_support()
-            .into_any_element()
+            ;
+        glow(block, key, lit, lands)
     }
 
     /// An opened command (Tuff UI's shell block): `$ command` and its state, what it printed, and
@@ -606,7 +697,12 @@ impl Cauldron {
         let n = out.lines().count();
         let hair = c(pal.line);
         let k = key.to_string();
-        super::surface::block(pal)
+        // A finished box that just ended lands its status and lights its edge; a body just opened unfolds.
+        let now = now_ms();
+        let lands = !live && fold.is_some() && fresh(end, now);
+        let unfolds = fresh(self.fold_at.get(key).copied(), now);
+        let lit = if error { c(pal.bad) } else { ca(pal.fg, 0.45) };
+        let block = super::surface::block(pal)
             .id(format!("shell-{key}"))
             .when(fold.is_none(), |d| d.ml(px(24.)))
             .my(px(4.))
@@ -625,6 +721,9 @@ impl Cauldron {
                     .when_some(fold, |d, open| {
                         d.cursor_pointer().hover(|d| d.bg(c(pal.hover))).on_click(cx.listener(move |this, _, _, cx| {
                             this.act_open.insert(k.clone(), !open);
+                            if !open {
+                                this.fold_at.insert(k.clone(), now_ms());
+                            }
                             cx.notify();
                         }))
                     })
@@ -634,7 +733,7 @@ impl Cauldron {
                     .when_some(hash, |d, h| {
                         d.child(div().flex_none().h(px(18.)).px(px(6.)).flex().items_center().gap(px(4.)).rounded(px(radius::TAG)).border_1().border_color(hair).font_family(MONO).text_size(px(10.5)).text_color(c(pal.fg2)).child(glyph("git-commit-horizontal", 11., c(pal.fg2))).child(h))
                     })
-                    .child(
+                    .child(land(
                         div()
                             .flex_none()
                             .h(px(18.))
@@ -650,7 +749,9 @@ impl Cauldron {
                             .font_features(tnum())
                             .when_some(icon, |d, i| d.child(glyph(i, 10., ink)))
                             .child(word),
-                    )
+                        key,
+                        lands,
+                    ))
                     // Stop, while it runs: it ends the whole turn, as the composer's Stop does.
                     .when_live(live, |d| {
                         d.child(
@@ -682,7 +783,9 @@ impl Cauldron {
                     })
                     .when_some(fold, |d, open| d.child(div().flex_none().child(glyph(if open { "chevron-down" } else { "chevron-right" }, 10., fg3)))),
             )
-            .when(shown && !out.is_empty(), |d| {
+            .when(shown, |d| {
+                let mut body = div().flex().flex_col();
+                if !out.is_empty() {
                 // The CLIs give one stream, so errors are told apart by how the line starts.
                 let mut lines = div().id(format!("shell-out-{key}")).max_h(px(280.)).overflow_y_scroll().px(px(10.)).py(px(8.)).font_family(MONO).text_size(px(11.5)).line_height(px(17.)).text_color(fg3);
                 for l in out.lines().take(1000) {
@@ -693,9 +796,9 @@ impl Cauldron {
                     };
                     lines = lines.child(div().min_h(px(17.)).whitespace_nowrap().when_some(ink, |d, k| d.text_color(k)).child(l.to_string()));
                 }
-                d.child(lines)
-            })
-            .when(shown, |d| d.child(
+                body = body.child(lines);
+                }
+                d.child(unfold(body.child(
                 div()
                     .flex()
                     .items_center()
@@ -712,9 +815,11 @@ impl Cauldron {
                         (n, _) => format!("{n} lines"),
                     })
                     .child(div().ml_auto().child(copy_button(format!("shell-copy-{key}"), if out.is_empty() { cmd.to_string() } else { out.to_string() }, pal, cx))),
-            ))
+                ), key, 340., unfolds))
+            })
             .test_support()
-            .into_any_element()
+            ;
+        glow(block, key, lit, lands)
     }
 }
 
