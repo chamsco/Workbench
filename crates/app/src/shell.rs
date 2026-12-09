@@ -2929,6 +2929,11 @@ impl Render for Cauldron {
                 let plane = if split { None } else { self.plane_under(card_r, under.is_none() && self.settings.is_none() && self.familiar.is_none() && !self.paged(), new_screen, dark, moving, window, cx) };
 
                 let glass = under.is_some();
+                // A stream that has started fogs its picture further (Charles, 9 Dec: "once we go
+                // from new stream to a working stream, I want the background to be less visible"):
+                // the New stream screen keeps the clear picture, every state after it the fog.
+                let fog = (glass && !split && !new_screen && self.open.is_some() && self.settings.is_none() && self.familiar.is_none() && !self.paged())
+                    .then(|| div().id("stream-fog").absolute().left_0().top_0().size_full().rounded(px(radius::PANEL)).bg(backdrop::stream_fog(pal)).test_support());
                 div()
                     .id("card")
                     .size_full()
@@ -2946,6 +2951,7 @@ impl Render for Cauldron {
                     .when_live(!glass && !split, |d| d.bg(backdrop::card_bg(self.painting, pal)))
                     .when_live(!split, |d| d.shadow(lift(Lift::Frame, pal)))
                     .children(under.unwrap_or_default())
+                    .children(fog)
                     .children(plane)
                     .border_1()
                     .border_color(if split { gpui_kit::transparent_black() } else { c(pal.line_strong) })
@@ -3023,19 +3029,18 @@ impl Render for Cauldron {
             // fill with rounded top corners and runs into it, the others sit flat on the strip with
             // a hairline between them.
             let tab_fill = ca(pal.fg, 0.08);
+            // The tabs get a row of their own under the window's row (Charles, 9 Dec: "the tabs
+            // right under it ... I don't mind having that gap on top"): the top row stays empty, a
+            // drag area under the caption buttons, so long tabs never run under them.
             let mut shead = div()
-                .id("support-head")
-                .h(px(metric::HEAD_H))
+                .id("support-tabs")
+                .h(px(metric::TAB_H + 2.0 * (metric::HEAD_IN - 1.0)))
                 .flex_none()
                 .flex()
-                // No strip of its own (Charles, 9 Dec): the tabs sit on the card in the same row as
-                // the stream's tabs, the sidebar's buttons and the window's, 6px down, 28 tall.
-                .items_start()
-                .pt(px(metric::HEAD_IN - 1.0))
+                .items_center()
                 .gap(px(2.))
                 .pl(px(metric::HEAD_IN - 1.0))
-                .pr(px(metric::HEAD_PR + s.notch.map_or_else(|| s.caps.map_or(0.0, |cp| cp.rect.w - 4.0), |n| n.w)))
-                .window_control_area(WindowControlArea::Drag);
+                .pr(px(metric::HEAD_IN - 1.0));
             // The open tab stays in view: when it is past the first three it takes the third place.
             let open_at = self.support_tabs.iter().position(|q| Some(*q) == self.drawer);
             // The floating look shows every open panel as a card, so the header carries no tabs.
@@ -3175,7 +3180,16 @@ impl Render for Cauldron {
                     .children(under.unwrap_or_default())
                     .border_1()
                     .border_color(c(pal.line_strong))
-                    .child(shead.test_support())
+                    .child(
+                        div()
+                            .id("support-head")
+                            .flex_none()
+                            .flex()
+                            .flex_col()
+                            .child(div().id("support-top").h(px(metric::HEAD_H)).flex_none().window_control_area(WindowControlArea::Drag))
+                            .child(shead.test_support())
+                            .test_support(),
+                    )
                     .child(bodies)
             };
             root = root.child(d.test_support());

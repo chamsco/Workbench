@@ -314,6 +314,9 @@ fn bubble<E: Styled>(d: E, pal: &Palette) -> E {
 /// open stream has on both sides (Charles, 9 Dec: "a little bit taller and wider").
 const REPLY_W: f32 = 800.0;
 
+/// How far right of a bubble its shadow still shows (`bubble`'s widest layer: 6px over, 48 blur).
+const BUBBLE_SHADOW: f32 = 32.0;
+
 pub(super) fn ctx(plan: bool) -> Ctx {
     Ctx { prefs: Prefs::load(), memory: None, agents: Some(agents()), plan, ask: false }
 }
@@ -1658,7 +1661,9 @@ impl Cauldron {
         // The transcript reads in a centred column as wide as the box (Charles, 9 Dec); the room on
         // its left is the map's, for scrolling fast.
         let side = if bw > 0.0 { ((bw - 2. * pad_x - REPLY_W) / 2.).max(0.) } else { 0. };
-        let msgs = msgs.pl(px(if ticks.is_some() { lead.max(side) } else { side })).pr(px(side)).on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()));
+        // The bubbles' shadow falls to the right (`bubble`): the list keeps room for it there, else
+        // a pane too narrow for the side margin cut it off hard (Charles, 9 Dec).
+        let msgs = msgs.pl(px(if ticks.is_some() { lead.max(side) } else { side })).pr(px(side.max(BUBBLE_SHADOW))).on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()));
         div()
             .id("thread")
             .relative()
