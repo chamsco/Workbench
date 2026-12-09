@@ -77,6 +77,8 @@ pub(crate) struct Start {
     pub(crate) effort_open: bool,
     pub(crate) glide: super::effort::Glide,
     pub(crate) effort_track: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    /// The model picker footer's compact slider, its own bounds.
+    pub(crate) pick_effort_track: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     /// The drawer under the panel: its height glides both ways on one curve.
     drawer: std::rc::Rc<std::cell::Cell<Drawer>>,
 }

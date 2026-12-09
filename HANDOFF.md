@@ -24,6 +24,9 @@ and white below Max (Max stays violet), and everything it draws is clipped to th
 the drawer shows the stream's picker (`picker_body`, wide: CLI tabs, search, list by CLI, Reasoning
 and Access); the old columns tray (`picker_columns`, `COLS_H`, `STACK_OPEN_H`) is gone. The drawer's
 height glides both ways on one 260 ms curve (`Drawer` in newthread.rs, manual so it can fold too).
+Round 6: the picker footer's Reasoning row is the same slider, compact (`effort_track_el` in
+effort.rs, shared with the drawer's effort panel; its own bounds cell `pick_effort_track`), so the
+stream tray, the drawer and Settings' side picker all get it. Access stays a segmented control.
 Shots: `docs/screenshots/new-thread-card/`.
 
 **Session, 26 Nov 2026: ADE parity audit, state stress test, one copy per channel.** Charles:

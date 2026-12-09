@@ -71,9 +71,9 @@ fn frac(level: f32, n: usize) -> f32 {
     level / (n - 1) as f32
 }
 
-/// The knob's centre x on a track `tw` wide.
-fn knob_x(level: f32, n: usize, tw: f32) -> f32 {
-    KNOB_W / 2.0 + frac(level, n) * (tw - KNOB_W)
+/// The knob's centre x on a track `tw` wide, for a knob `kw` wide.
+fn knob_x(level: f32, n: usize, tw: f32, kw: f32) -> f32 {
+    kw / 2.0 + frac(level, n) * (tw - kw)
 }
 
 /// Black and white below Max (Charles, 9 Dec); Max keeps the galaxy's colour.
@@ -84,16 +84,17 @@ const BURST: [Rgb; 5] = [Rgb(0x5b, 0x3c, 0xf0), Rgb(0x67, 0xe8, 0xf9), Rgb(0xff,
 
 /// The track: the fill and its pixels up to the knob, and at Max the galaxy around it. `lvl` is
 /// the eased level; `heat` 0..1 is how hard the chosen level is (Auto and Low calm, Max wild).
-fn paint_track(window: &mut Window, b: Bounds<Pixels>, lvl: f32, n: usize, heat: f32, top: f32, burst: Option<f32>, secs: f32) {
+#[allow(clippy::too_many_arguments)]
+fn paint_track(window: &mut Window, b: Bounds<Pixels>, kw: f32, lvl: f32, n: usize, heat: f32, top: f32, burst: Option<f32>, secs: f32) {
     let (x0, y0) = (f32::from(b.left()), f32::from(b.top()));
     let (tw, th) = (f32::from(b.size.width), f32::from(b.size.height));
-    let kx = x0 + knob_x(lvl, n, tw);
+    let kx = x0 + knob_x(lvl, n, tw, kw);
     let ky = y0 + th / 2.0;
     let q = |x: f32, y: f32, s: f32, col: Rgb, a: f32| fill(Bounds::new(point(px(x), px(y)), size(px(s), px(s))), ca(col, a.clamp(0.0, 1.0)));
     // 1. The fill, grey turning violet at Max, up to the knob's far edge.
     let mix = |a: Rgb, b: Rgb, t: f32| Rgb((a.0 as f32 + (b.0 as f32 - a.0 as f32) * t) as u8, (a.1 as f32 + (b.1 as f32 - a.1 as f32) * t) as u8, (a.2 as f32 + (b.2 as f32 - a.2 as f32) * t) as u8);
     let (l0, l1) = (mix(Rgb(0x26, 0x26, 0x28), Rgb(0x1c, 0x18, 0x46), top), mix(Rgb(0x6a, 0x6a, 0x6e), Rgb(0x3b, 0x2b, 0xb0), top));
-    let fw = (kx + KNOB_W / 2.0 - x0).max(0.0);
+    let fw = (kx + kw / 2.0 - x0).max(0.0);
     window.paint_quad(fill(Bounds::new(point(px(x0), px(y0)), size(px(fw), px(th))), linear_gradient(90., linear_color_stop(ca(l0, 0.85), 0.), linear_color_stop(ca(l1, 0.85), 1.))).corner_radii(px(9.)));
     // 2. Pixels: denser, brighter and faster with the level.
     let pitch = 4.0;
@@ -184,76 +185,8 @@ impl Cauldron {
         let help = super::chipmenu::EFFORT_HELP;
         let n = help.len();
         let now = super::thread::EFFORTS.iter().position(|e| *e == Prefs::load().cli_effort.as_deref()).unwrap_or(0);
-        let g = self.start.glide;
-        let lvl = shown(&g, now);
         let is_top = now == n - 1;
-        // How hard the chosen level is: Auto sits calm like Low.
-        let heat = (now.max(1) - 1) as f32 / (n - 2) as f32;
-        let top = if is_top { g.top_at.map_or(1.0, |t| (t.elapsed().as_secs_f32() / 0.16).min(1.0)) } else { 0.0 };
-        let burst = g.top_at.filter(|_| is_top).map(|t| t.elapsed().as_secs_f32() / 0.65);
-        let secs = g.born.elapsed().as_secs_f32();
-        let track_at = self.start.effort_track.clone();
-        let track = div()
-            .id("effort-track")
-            .relative()
-            .h(px(TRACK_H))
-            .rounded(px(9.))
-            .bg(ca(pal.fg, 0.06))
-            // Everything the slider draws stays inside it (Charles, 9 Dec).
-            .overflow_hidden()
-            .cursor_pointer()
-            .aria_label("Effort")
-            .aria_description(help[now].0)
-            .child(
-                canvas(
-                    move |b, _, _| {
-                        track_at.set(Some(b));
-                        b
-                    },
-                    move |b, _, window, _| {
-                        paint_track(window, b, lvl, n, heat, top, burst, secs);
-                        // Always moving while open: the pixels shimmer, faster with the level.
-                        window.request_animation_frame();
-                    },
-                )
-                .absolute()
-                .inset_0(),
-            )
-            // The stops, then the knob riding the eased level.
-            .children((0..n).map(|i| {
-                let f = frac(i as f32, n);
-                div().absolute().top(px(TRACK_H / 2. - 2.)).left(relative(f)).ml(px(KNOB_W * (0.5 - f) - 2.)).size(px(4.)).rounded_full().bg(ca(pal.fg, if i as f32 <= lvl { 0.0 } else { 0.25 }))
-            }))
-            // The knob: the house button's face and lift, the track's full height, a grip on it.
-            .child({
-                let f = frac(lvl, n);
-                let grip = |d: Div| d.w(px(1.)).h(px(12.)).rounded_full().bg(ca(pal.fg, 0.35));
-                div()
-                    .id("effort-knob")
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left(relative(f))
-                    .ml(px(-KNOB_W * f))
-                    .w(px(KNOB_W))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(3.))
-                    .rounded(px(8.))
-                    .button_face(pal)
-                    .shadow(super::lift(super::Lift::Button, pal))
-                    .when(is_top, |d| d.border_1().border_color(ca(Rgb::hex(0xa0_8a_f7), 0.8)))
-                    .child(grip(div()))
-                    .child(grip(div()))
-            })
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.effort_at(e.position.x, n, cx)))
-            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
-                if e.pressed_button == Some(MouseButton::Left) {
-                    this.effort_at(e.position.x, n, cx);
-                }
-            }))
-            .test_support();
+        let track = self.effort_track_el("effort-track", TRACK_H, KNOB_W, self.start.effort_track.clone(), pal, cx);
         let lvl_col = if is_top { c(Rgb::hex(0x8f_d3_ff)) } else { fg };
         let head = div()
             .flex()
@@ -310,11 +243,96 @@ impl Cauldron {
             .into_any_element()
     }
 
+    /// The track itself, `th` tall with a knob `kw` wide: the panel's big one and the picker
+    /// footer's compact one share it (Charles, 9 Dec). `cell` holds its bounds for presses.
+    pub(super) fn effort_track_el(&self, id: &'static str, th: f32, kw: f32, cell: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>, pal: &'static Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let help = super::chipmenu::EFFORT_HELP;
+        let n = help.len();
+        let now = super::thread::EFFORTS.iter().position(|e| *e == Prefs::load().cli_effort.as_deref()).unwrap_or(0);
+        let g = self.start.glide;
+        let lvl = shown(&g, now);
+        let is_top = now == n - 1;
+        // How hard the chosen level is: Auto sits calm like Low.
+        let heat = (now.max(1) - 1) as f32 / (n - 2) as f32;
+        let top = if is_top { g.top_at.map_or(1.0, |t| (t.elapsed().as_secs_f32() / 0.16).min(1.0)) } else { 0.0 };
+        let burst = g.top_at.filter(|_| is_top).map(|t| t.elapsed().as_secs_f32() / 0.65);
+        let secs = g.born.elapsed().as_secs_f32();
+        let track_at = cell.clone();
+        div()
+            .id(id)
+            .relative()
+            .flex_none()
+            .h(px(th))
+            .rounded(px(if th > 26. { 9. } else { 7. }))
+            .bg(ca(pal.fg, 0.06))
+            // Everything the slider draws stays inside it (Charles, 9 Dec).
+            .overflow_hidden()
+            .cursor_pointer()
+            .aria_label("Effort")
+            .aria_description(help[now].0)
+            .child(
+                canvas(
+                    move |b, _, _| {
+                        track_at.set(Some(b));
+                        b
+                    },
+                    move |b, _, window, _| {
+                        paint_track(window, b, kw, lvl, n, heat, top, burst, secs);
+                        // Always moving while open: the pixels shimmer, faster with the level.
+                        window.request_animation_frame();
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
+            // The stops, then the knob riding the eased level.
+            .children((0..n).map(|i| {
+                let f = frac(i as f32, n);
+                div().absolute().top(px(th / 2. - 2.)).left(relative(f)).ml(px(kw * (0.5 - f) - 2.)).size(px(4.)).rounded_full().bg(ca(pal.fg, if i as f32 <= lvl { 0.0 } else { 0.25 }))
+            }))
+            // The knob: the house button's face and lift, the track's full height, a grip on it.
+            .child({
+                let f = frac(lvl, n);
+                let grip = |d: Div| d.w(px(1.)).h(px(th * 0.36)).rounded_full().bg(ca(pal.fg, 0.35));
+                div()
+                    .id(SharedString::from(format!("{id}-knob")))
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(relative(f))
+                    .ml(px(-kw * f))
+                    .w(px(kw))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(3.))
+                    .rounded(px(if th > 26. { 8. } else { 6. }))
+                    .button_face(pal)
+                    .shadow(super::lift(super::Lift::Button, pal))
+                    .when(is_top, |d| d.border_1().border_color(ca(Rgb::hex(0xa0_8a_f7), 0.8)))
+                    .child(grip(div()))
+                    .child(grip(div()))
+            })
+            .on_mouse_down(MouseButton::Left, {
+                let cell = cell.clone();
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.effort_at(&cell, kw, e.position.x, n, cx)
+                })
+            })
+            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+                if e.pressed_button == Some(MouseButton::Left) {
+                    this.effort_at(&cell, kw, e.position.x, n, cx);
+                }
+            }))
+            .test_support()
+    }
+
     /// A press or drag at window x on the track: the nearest level.
-    fn effort_at(&mut self, x: Pixels, n: usize, cx: &mut Context<Self>) {
-        let Some(b) = self.start.effort_track.get() else { return };
-        let run = (f32::from(b.size.width) - KNOB_W).max(1.0);
-        let u = (f32::from(x) - f32::from(b.left()) - KNOB_W / 2.0) / run;
+    fn effort_at(&mut self, cell: &std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>, kw: f32, x: Pixels, n: usize, cx: &mut Context<Self>) {
+        let Some(b) = cell.get() else { return };
+        let run = (f32::from(b.size.width) - kw).max(1.0);
+        let u = (f32::from(x) - f32::from(b.left()) - kw / 2.0) / run;
         let i = (u * (n - 1) as f32).round().clamp(0.0, (n - 1) as f32) as usize;
         self.set_effort(i, cx);
     }

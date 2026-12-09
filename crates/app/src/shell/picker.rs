@@ -331,6 +331,7 @@ impl Cauldron {
                         .id((id, k))
                         .flex_1()
                         .h(px(20.))
+                        .px(px(8.))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -356,17 +357,6 @@ impl Cauldron {
             }
             row
         };
-        let cap = |v: &str| {
-            let mut ch = v.chars();
-            ch.next().map(|f| format!("{}{}", f.to_uppercase(), ch.as_str())).unwrap_or_default()
-        };
-        let effort_opts = EFFORTS
-            .iter()
-            .map(|e| {
-                let val = e.map(str::to_string);
-                (e.map_or_else(|| "Auto".to_string(), cap), p.cli_effort.as_deref() == *e, Box::new(move |p: &mut Prefs| p.cli_effort = val.clone()) as Box<dyn Fn(&mut Prefs)>)
-            })
-            .collect();
         let trust_opts = TRUST
             .iter()
             .map(|(k, l)| {
@@ -388,12 +378,24 @@ impl Cauldron {
             .border_t_1()
             .border_color(c(pal.line))
             .child(if cur.as_deref().is_none_or(takes_effort) {
-                div().flex().flex_1().items_center().gap(px(8.)).child(label("Reasoning")).child(seg("pick-effort", effort_opts, cx))
+                // The effort slider, compact (Charles, 9 Dec: "the same effort slider"): the
+                // track and its knob, then the level's name.
+                let now = EFFORTS.iter().position(|e| *e == p.cli_effort.as_deref()).unwrap_or(0);
+                let name = super::chipmenu::EFFORT_HELP[now].0;
+                let top = now == EFFORTS.len() - 1;
+                div()
+                    .flex()
+                    .flex_1()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(label("Reasoning"))
+                    .child(div().flex_1().min_w(px(96.)).child(self.effort_track_el("pick-effort", 22., 18., self.start.pick_effort_track.clone(), pal, cx)))
+                    .child(div().id("pick-effort-level").w(px(48.)).flex_none().text_size(px(11.5)).text_color(if top { c(Rgb::hex(0x8f_d3_ff)) } else { fg }).aria_label(name).child(name).test_support())
             } else {
                 div().flex().flex_1().items_center().gap(px(8.)).h(px(24.)).child(label("Reasoning")).child(div().text_size(px(11.5)).text_color(fg3).child(format!("Set per model in {cur_name}'s own config")))
             })
             .child(
-                div().flex().flex_1().items_center().gap(px(8.)).child(label("Access")).child(seg("pick-trust", trust_opts, cx)).child(
+                div().flex().flex_none().items_center().gap(px(8.)).child(label("Access")).child(seg("pick-trust", trust_opts, cx)).child(
                     div()
                         .id("route-manage")
                         .size(px(24.))
