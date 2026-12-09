@@ -71,6 +71,12 @@ pub(crate) struct Start {
     /// The front card's bounds as last laid out, and whether the pointer was near it on the last
     /// move: the dotted edge follows the pointer only while it is close (`dot_edge`).
     glow: std::rc::Rc<std::cell::Cell<(Option<Bounds<Pixels>>, bool)>>,
+    /// The same for an open stream's shell around its chat box.
+    pub(crate) reply_glow: std::rc::Rc<std::cell::Cell<(Option<Bounds<Pixels>>, bool)>>,
+    /// The open stream's "Looking at" menu is open.
+    pub(crate) reply_folder_menu: bool,
+    /// Open streams whose folder was picked by hand in the header: no more auto-picking.
+    pub(crate) reply_forced: std::collections::HashSet<String>,
     /// The folder was picked by hand (Cauldron workspace included): no more auto-picking it.
     pub(crate) folder_forced: bool,
     /// The dropped card shows the effort slider rather than the model picker.
@@ -134,8 +140,9 @@ const PLACEHOLDER: &str = "Describe a task, a bug or an idea…";
 pub(super) const PLAN_PLACEHOLDER: &str = "Describe what to plan. Nothing is edited until you approve the plan.";
 pub(super) const REPLY_PLACEHOLDER: &str = "Reply, @ for files, / for commands";
 pub(super) const REPLY_PLAN_PLACEHOLDER: &str = "Ask for a plan. Nothing is edited until you approve it.";
-/// The box's width (the board's `.box`).
-const BOX_W: f32 = 880.0;
+/// The shell's width, the new stream's and an open stream's alike (Charles, 9 Dec: 880 was "way
+/// too wide").
+pub(super) const BOX_W: f32 = 680.0;
 
 pub(super) fn mime(name: &str) -> &'static str {
     match name.rsplit('.').next().map(str::to_ascii_lowercase).as_deref() {
@@ -480,40 +487,7 @@ impl Cauldron {
         // The card (Charles, 9 Dec, after a reference shot): a header with the mode's status and
         // where it runs, the editor in large type, then one bar with +, the mode, the model and
         // effort, and on the right Ask first, voice and Send.
-        let mode = if self.plan { 1 } else if self.ask { 0 } else { 2 };
-        let mode_btn = div()
-            .id("nt-mode")
-            .relative()
-            .h(px(28.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(6.))
-            .pl(px(9.))
-            .pr(px(7.))
-            .rounded(px(radius::CONTROL + 2.))
-            .border_1()
-            .border_color(c(pal.line_strong))
-            .bg(ca(pal.fg, 0.04))
-            .text_size(px(13.))
-            .text_color(fg)
-            .cursor_pointer()
-            .hover(|d| d.bg(ca(pal.fg, 0.08)))
-            .aria_label(MODES[mode].0)
-            .aria_description(MODES[mode].1)
-            .aria_expanded(self.chip_menu == Some("nt-mode"))
-            .child(glyph(MODES[mode].2, 14., fg2))
-            .child(MODES[mode].0)
-            .child(glyph("chevron-down", 13., fg3))
-            .on_click(cx.listener(|this, _, _, cx| {
-                cx.stop_propagation();
-                this.start.plus_menu = false;
-                this.start.folder_menu = false;
-                this.start.menu = false;
-                this.toggle_chip_menu("nt-mode", cx);
-            }))
-            .when(self.chip_menu == Some("nt-mode"), |d| d.child(deferred(div().absolute().bottom(px(34.)).left_0().child(self.mode_menu(mode, pal, cx))).with_priority(3)))
-            .test_support();
+        let mode_btn = self.mode_pill("nt-mode", pal, cx);
         let effort_dd = dd("nt-effort")
             .relative()
             .h(px(28.))
@@ -603,7 +577,7 @@ impl Cauldron {
                 this.start.plus_menu = false;
                 cx.notify();
             }))
-            .when(self.start.folder_menu, |d| d.child(deferred(div().absolute().top(px(30.)).left_0().child(self.folder_menu(pal, cx))).with_priority(2)))
+            .when(self.start.folder_menu, |d| d.child(deferred(div().absolute().top(px(30.)).left_0().child(self.folder_menu(None, pal, cx))).with_priority(2)))
             .test_support();
         let head = div()
             .id("nt-head")
@@ -872,6 +846,47 @@ impl Cauldron {
             .into_any_element()
     }
 
+    /// The mode pill (Ask / Plan / Act) with its menu, on the new stream's card and on an open
+    /// stream's box alike: it sets the same `ask` / `plan`.
+    pub(super) fn mode_pill(&self, id: &'static str, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+        let (fg, fg2, fg3) = (c(pal.fg), c(pal.fg2), c(pal.fg3));
+        let mode = if self.plan { 1 } else if self.ask { 0 } else { 2 };
+        div()
+            .id(id)
+            .relative()
+            .h(px(28.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.))
+            .pl(px(9.))
+            .pr(px(7.))
+            .rounded(px(radius::CONTROL + 2.))
+            .border_1()
+            .border_color(c(pal.line_strong))
+            .bg(ca(pal.fg, 0.04))
+            .text_size(px(13.))
+            .text_color(fg)
+            .cursor_pointer()
+            .hover(|d| d.bg(ca(pal.fg, 0.08)))
+            .aria_label(MODES[mode].0)
+            .aria_description(MODES[mode].1)
+            .aria_expanded(self.chip_menu == Some(id))
+            .child(glyph(MODES[mode].2, 14., fg2))
+            .child(MODES[mode].0)
+            .child(glyph("chevron-down", 13., fg3))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.start.plus_menu = false;
+                this.start.folder_menu = false;
+                this.start.menu = false;
+                this.toggle_chip_menu(id, cx);
+            }))
+            .when(self.chip_menu == Some(id), |d| d.child(deferred(div().absolute().bottom(px(34.)).left_0().child(self.mode_menu(mode, pal, cx))).with_priority(3)))
+            .test_support()
+            .into_any_element()
+    }
+
     /// The trust chip (the board's "Ask first"): what the coding CLIs may do without asking.
     /// A click steps to the next of the three and saves it.
     #[inline(never)]
@@ -901,48 +916,6 @@ impl Cauldron {
             .into_any_element()
     }
 
-    /// Ask · Plan · Act (Charles, 22 Nov, after Tuff UI): one segmented control for what a send
-    /// may do. Ask answers only, Plan proposes first and edits nothing, Act edits and runs.
-    /// Plan keeps the id `id` so its old tests and shortcuts still find it.
-    #[inline(never)]
-    pub(super) fn plan_chip(&self, id: &'static str, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
-        let now = if self.plan { 1 } else if self.ask { 0 } else { 2 };
-        let modes = MODES;
-        let mut seg = div().id(SharedString::from(format!("{id}-modes"))).h(px(24.)).p(px(2.)).flex().items_center().gap(px(2.)).rounded(px(radius::CONTROL)).bg(ca(pal.fg, 0.05)).aria_label(modes[now].1);
-        for (k, (label, what, _)) in modes.iter().enumerate() {
-            let on = k == now;
-            let seg_id: SharedString = if k == 1 { id.into() } else { format!("{id}-{}", label.to_lowercase()).into() };
-            seg = seg.child(
-                div()
-                    .id(seg_id)
-                    .h(px(20.))
-                    .px(px(8.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(radius::TAG))
-                    .text_size(px(12.))
-                    .text_color(if on { c(pal.fg) } else { c(pal.fg3) })
-                    // Ask in blue, Plan in yellow, Act on white (Charles, 22 Nov).
-                    .when(on && k == 2, |d| d.bg(c(pal.raised)).shadow(super::lift(super::Lift::Button, pal)))
-                    .when(on && k < 2, |d| {
-                        let hue = if k == 0 { Rgb::hex(0x4f8df5) } else { Rgb::hex(0xe8b227) };
-                        d.bg(ca(hue, 0.26)).border_1().border_color(ca(hue, 0.75)).text_color(c(pal.fg))
-                    })
-                    .when(!on, |d| d.cursor_pointer().hover(|d| d.text_color(c(pal.fg))))
-                    .aria_label(*label)
-                    .aria_selected(on)
-                    .aria_description(*what)
-                    .child(*label)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.ask = k == 0;
-                        this.set_plan(k == 1, window, cx);
-                    }))
-                    .test_support(),
-            );
-        }
-        div().flex().items_center().gap(px(8.)).child(seg).child(div().text_size(px(11.5)).text_color(c(pal.fg3)).child(modes[now].1)).into_any_element()
-    }
-
     /// Plan mode on or off, with both editors' placeholders saying what it means.
     pub(super) fn set_plan(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.plan = on;
@@ -956,7 +929,9 @@ impl Cauldron {
     }
 
     /// The folder menu: No folder, then the recent project folders from prefs.
-    pub(super) fn folder_menu(&self, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+    /// `stream`: the open stream's header uses the same menu, and a pick points that stream at
+    /// the folder (`set_project`) instead of the new stream's card.
+    pub(super) fn folder_menu(&self, stream: Option<(String, Option<String>)>, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let (fg, fg2, fg3) = (c(pal.fg), c(pal.fg2), c(pal.fg3));
         let mut menu = div()
             .id("folder-menu")
@@ -971,11 +946,13 @@ impl Cauldron {
             .occlude()
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.start.folder_menu = false;
+                this.start.reply_folder_menu = false;
                 cx.notify();
             }));
         let items = std::iter::once(None).chain(Prefs::load().projects.into_iter().map(Some));
         for (i, p) in items.enumerate() {
-            let on = self.start.folder == p;
+            let on = stream.as_ref().map_or(self.start.folder == p, |(_, now)| *now == p);
+            let sid = stream.as_ref().map(|(id, _)| id.clone());
             let name = p.as_deref().map_or_else(|| "Cauldron workspace".to_string(), |p| p.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(p).to_string());
             menu = menu.child(
                 div()
@@ -996,14 +973,24 @@ impl Cauldron {
                     .child(div().flex_1().min_w_0().truncate().child(name))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.start.folder = p.clone();
-                        this.start.folder_forced = true;
                         this.start.folder_menu = false;
+                        this.start.reply_folder_menu = false;
+                        match &sid {
+                            Some(id) => {
+                                this.start.reply_forced.insert(id.clone());
+                                this.point_stream_at(id, p.clone());
+                            }
+                            None => {
+                                this.start.folder = p.clone();
+                                this.start.folder_forced = true;
+                            }
+                        }
                         cx.notify();
                     }))
                     .test_support(),
             );
         }
+        let stream_menu = stream.is_some();
         menu = menu.child(div().h(px(1.)).my(px(4.)).bg(c(pal.line))).child(
             div()
                 .id("folder-choose")
@@ -1019,9 +1006,14 @@ impl Cauldron {
                 .aria_label("Choose folder")
                 .child(glyph("plus", 13., fg3))
                 .child("Choose folder…")
-                .on_click(cx.listener(|this, _, window, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    this.pick_folder(window, cx);
+                    if stream_menu {
+                        this.start.reply_folder_menu = false;
+                        this.pick_stream_folder(window, cx);
+                    } else {
+                        this.pick_folder(window, cx);
+                    }
                 }))
                 .test_support(),
         );
@@ -1248,10 +1240,10 @@ pub(super) fn auto_folder(ask: &str, recent: &[String]) -> Option<String> {
 }
 
 /// The new-stream card's corner radius (the reference card is rounder than the shell's 10).
-const CARD_R: f32 = 22.0;
+pub(super) const CARD_R: f32 = 22.0;
 
 /// The panel's radius inside the shell (Tuff: rounded-2xl in a 22px shell with 6px padding).
-const PANEL_R: f32 = 16.0;
+pub(super) const PANEL_R: f32 = 16.0;
 
 /// The card's mode, as the pill and its menu name them: label, what it means, icon. The order
 /// matches `self.ask` / `self.plan`: 0 Ask, 1 Plan, 2 Act.
@@ -1271,14 +1263,14 @@ fn card_fill(pal: &Palette) -> Hsla {
 }
 
 /// Whether `p` is close enough to the card `b` for its edge to light.
-fn near_card(b: Bounds<Pixels>, p: Point<Pixels>) -> bool {
+pub(super) fn near_card(b: Bounds<Pixels>, p: Point<Pixels>) -> bool {
     let (x, y) = (f32::from(p.x), f32::from(p.y));
     let (l, t, r, bt) = (f32::from(b.left()), f32::from(b.top()), f32::from(b.right()), f32::from(b.bottom()));
     x > l - GLOW_R && x < r + GLOW_R && y > t - GLOW_R && y < bt + GLOW_R
 }
 
 /// The header's mark: a 3x3 grid of filled squares, as in the reference.
-fn grid_mark(col: Hsla) -> impl IntoElement {
+pub(super) fn grid_mark(col: Hsla) -> impl IntoElement {
     let cell = || div().size(px(3.5)).rounded(px(0.5)).bg(col);
     let row = move || div().flex().gap(px(1.5)).child(cell()).child(cell()).child(cell());
     div().flex_none().flex().flex_col().gap(px(1.5)).child(row()).child(row()).child(row())
@@ -1296,7 +1288,7 @@ fn cell_noise(i: i32, j: i32) -> f32 {
 /// The dither (Charles, 9 Dec, after a reference shot): near the pointer the shell's border turns
 /// into a run of dots, with a field of finer dots across the shell's frame, fading with distance.
 /// Signed distance of a rounded rectangle; dots sit on a 4px grid so they read as a pattern.
-fn dot_edge(window: &mut Window, b: Bounds<Pixels>, m: Point<Pixels>, ink: Rgb) {
+pub(super) fn dot_edge(window: &mut Window, b: Bounds<Pixels>, m: Point<Pixels>, ink: Rgb) {
     let (l, t) = (f32::from(b.left()), f32::from(b.top()));
     let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
     let (mx, my) = (f32::from(m.x) - l, f32::from(m.y) - t);

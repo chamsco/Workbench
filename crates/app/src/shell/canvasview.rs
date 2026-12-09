@@ -238,6 +238,7 @@ impl Cauldron {
             .border_color(edge)
             .bg(linear_gradient(180., linear_color_stop(top, 0.), linear_color_stop(bot, 1.)))
             .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.28), offset: point(px(0.), px(10.)), blur_radius: px(30.), spread_radius: px(-6.), inset: false }]);
+        let composer = self.reply_trays(t, composer, pal, cx);
         let float = div().id("canvas-composer").absolute().left_0().right_0().bottom(px(18.)).flex().justify_center().px(px(16.)).child(div().w_full().max_w(px(680.)).child(composer.test_support())).test_support();
         let _ = fg2;
 
