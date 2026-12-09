@@ -700,8 +700,10 @@ impl Cauldron {
                     .child(div().flex_1().min_h_0().child(if effort_view { self.effort_panel(pal, cx) } else { self.picker_columns(super::subs::PickFor::New, route.as_ref(), pal, cx).into_any_element() }))
                     .test_support()
                     // Out from under the box: its top starts tucked behind it and the card unfolds.
-                    .with_animation(if effort_view { "nt-card-drop-effort" } else { "nt-card-drop" }, super::motion::anim(260.), move |d, t| d.pt(px(tuck * (1.0 - t))).h(px(tuck + (tray_h - tuck) * t)));
-                let spacer = div().id("nt-card-room").flex_none().with_animation(if effort_view { "nt-card-room-effort" } else { "nt-card-room" }, super::motion::anim(260.), move |d, t| d.h(px((gap + tray_h) * t)));
+                    // One id for both views, so switching picker and slider only resizes the card
+                    // (the content fades in) and the box above never jumps.
+                    .with_animation("nt-card-drop", super::motion::anim(260.), move |d, t| d.pt(px(tuck * (1.0 - t))).h(px(tuck + (tray_h - tuck) * t)));
+                let spacer = div().id("nt-card-room").flex_none().with_animation("nt-card-room", super::motion::anim(260.), move |d, t| d.h(px((gap + tray_h) * t)));
                 nt_stack.flex_col().child(mid).child(front).child(spacer)
             } else {
                 nt_stack.flex_col().child(front)
