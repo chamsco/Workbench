@@ -376,13 +376,13 @@ impl Cauldron {
         // A finished command is its terminal card, shut (a failure opens on what it printed).
         if let (false, Some((cmd, out))) = (live, &s.shell) {
             let open = self.act_open.get(&s.key).copied().unwrap_or(s.error);
-            return self.shell_block(&s.key, cmd, out, false, s.error, s.start, s.end, Some(open), s.tries, pal, cx);
+            return self.shell_block(&s.key, cmd, out, false, s.error, s.start, s.end, open, s.tries, pal, cx);
         }
         // A finished tool call is one card: its header is the line, the arguments open under it
         // (Charles, 23 Nov: "just the top of the card ... when you expand it, the arguments").
         if let (false, Some(args), None) = (live, &s.args, &s.detail) {
             let open = self.act_open.get(&s.key).copied().unwrap_or(false);
-            return self.tool_block(&s.key, &s.done, args, false, s.error, s.start, s.end, s.tries, Some(open), pal, cx);
+            return self.tool_block(&s.key, &s.done, args, false, s.error, s.start, s.end, s.tries, open, pal, cx);
         }
         let (fg, fg3) = (c(pal.fg), c(pal.fg3));
         let still = cx.reduce_motion();
@@ -456,14 +456,9 @@ impl Cauldron {
             // The live card (board "Stream tool blocks" A): the step running now is a card with
             // its clock and a Stop for the stream.
             .when(live, |d| {
-                d.h(px(40.))
+                d.h(px(38.))
                     .pl(px(8.))
                     .pr(px(6.))
-                    .rounded(px(radius::INSET))
-                    .bg(super::well_fill(false, pal, 1.0))
-                    .border_1()
-                    .border_color(c(pal.line_strong))
-                    .shadow(super::lift(super::Lift::Well, pal))
                     .text_color(c(pal.fg2))
                     .child(div().ml_auto().flex_none().font_family(MONO).font_features(tnum()).text_size(px(11.5)).text_color(fg3).child(clock(now.saturating_sub(s.start))))
                     .child(
@@ -522,15 +517,44 @@ impl Cauldron {
                     cx.notify();
                 }))
             });
-        let mut col = div().flex().flex_col().child(row.test_support());
-        if open {
-            if let Some((cmd, out)) = &s.shell {
-                col = col.child(self.shell_block(&key, cmd, out, live, s.error, s.start, s.end, None, s.tries, pal, cx));
+        // The step running now is one surface (Charles, 9 Dec: "the same line, just open up like
+        // a surface, and inside we have the elements"): its line is the header, and what it
+        // opens on (arguments, output, reasoning) unfolds inside the same box under a hairline,
+        // the way a finished tool's card does, not as a second card under it.
+        let mut col = div()
+            .flex()
+            .flex_col()
+            .when(live, |d| d.rounded(px(radius::INSET)).overflow_hidden().bg(super::well_fill(false, pal, 1.0)).border_1().border_color(c(pal.line_strong)).shadow(super::lift(super::Lift::Well, pal)))
+            .child(row.test_support());
+        let unfolds = fresh(self.fold_at.get(&key).copied(), now);
+        if open && live {
+            let inner: Option<Div> = if let Some((cmd, out)) = &s.shell {
+                Some(self.shell_body(&key, cmd, out, true, pal, cx))
             } else if let (Some(args), None) = (&s.args, &s.detail) {
-                col = col.child(self.tool_block(&key, if live { &s.live } else { &s.done }, args, live, s.error, s.start, s.end, s.tries, None, pal, cx));
-            } else if let Some(d) = &s.detail {
+                Some(self.tool_args(&key, args, pal, cx))
+            } else {
+                s.detail.as_ref().map(|d| {
+                    div()
+                        .id(format!("step-detail-{key}"))
+                        .px(px(12.))
+                        .py(px(8.))
+                        .max_h(px(220.))
+                        .overflow_y_scroll()
+                        .text_size(px(12.))
+                        .line_height(px(17.))
+                        .text_color(c(pal.fg2))
+                        .when(d.starts_with("$ "), |d| d.font_family(MONO))
+                        .child(d.clone())
+                        .test_support()
+                })
+                .map(|el| div().child(el))
+            };
+            if let Some(inner) = inner {
+                col = col.child(unfold(inner.border_t_1().border_color(c(pal.line)), &key, Some(340.), unfolds));
+            }
+        } else if open {
+            if let Some(d) = &s.detail {
                 let code = d.starts_with("$ ");
-                let unfolds = fresh(self.fold_at.get(&key).copied(), now);
                 col = col.child(unfold(div().child(
                     div()
                         .id(format!("step-detail-{key}"))
@@ -559,14 +583,13 @@ impl Cauldron {
     }
 
     /// A tool call as one card (Tuff UI's tool call block, compact): a 30px header with the tool,
-    /// its status and time, and a chevron; the arguments open under it. `fold` is Some(open) for a
-    /// finished call, which stands as its own card and opens on a click; None under a running
-    /// step's line, where it is always open. A step cannot be re-run on its own (the CLI owns the
+    /// its status and time, and a chevron; the arguments open under it on a click (`open`). A
+    /// running call is the step's live card instead (`step_body`). A step cannot be re-run on its own (the CLI owns the
     /// call), so there is no Retry here.
     #[allow(clippy::too_many_arguments)]
-    fn tool_block(&self, key: &str, title: &str, args: &str, live: bool, error: bool, start: u64, end: Option<u64>, tries: usize, fold: Option<bool>, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn tool_block(&self, key: &str, title: &str, args: &str, live: bool, error: bool, start: u64, end: Option<u64>, tries: usize, open: bool, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let (fg, fg3) = (c(pal.fg), c(pal.fg3));
-        let shown = fold != Some(false);
+        let shown = open;
         let (word, icon, ink, fill) = if live {
             ("Running", None, c(pal.fg2), c(pal.selected))
         } else if error {
@@ -588,12 +611,11 @@ impl Cauldron {
         let k = key.to_string();
         // A finished box that just ended lands its status and lights its edge; a body just opened unfolds.
         let now = now_ms();
-        let lands = !live && fold.is_some() && fresh(end, now);
+        let lands = !live && fresh(end, now);
         let unfolds = fresh(self.fold_at.get(key).copied(), now);
         let lit = if error { c(pal.bad) } else { ca(pal.fg, 0.45) };
         let block = super::surface::block(pal)
             .id(format!("tool-{key}"))
-            .when(fold.is_none(), |d| d.ml(px(24.)))
             .my(px(4.))
             .overflow_hidden()
             .text_size(px(12.))
@@ -607,7 +629,7 @@ impl Cauldron {
                     .h(px(30.))
                     .px(px(10.))
                     .when(shown, |d| d.border_b_1().border_color(hair))
-                    .when_some(fold, |d, open| {
+                    .map(|d| {
                         d.cursor_pointer().hover(|d| d.bg(c(pal.hover))).on_click(cx.listener(move |this, _, _, cx| {
                             this.act_open.insert(k.clone(), !open);
                             if !open {
@@ -639,33 +661,10 @@ impl Cauldron {
                         end,
                         lands,
                     ))
-                    .when_some(fold, |d, open| d.child(div().flex_none().child(glyph(if open { "chevron-down" } else { "chevron-right" }, 10., fg3)))),
+                    .map(|d| d.child(div().flex_none().child(glyph(if open { "chevron-down" } else { "chevron-right" }, 10., fg3)))),
             )
             .when(shown, |d| {
-                d.child(unfold(
-                    div()
-                        .px(px(10.))
-                        .py(px(8.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(6.))
-                        .child(div().text_size(px(10.5)).text_color(fg3).child("Arguments"))
-                        .child(
-                            super::surface::inset(pal)
-                                .id(format!("tool-args-{key}"))
-                                .max_h(px(180.))
-                                .overflow_y_scroll()
-                                .font_family(MONO)
-                                .text_size(px(11.5))
-                                .line_height(px(17.))
-                                .text_color(c(pal.fg2))
-                                .child(args.to_string()),
-                        )
-                        .child(div().flex().justify_end().child(copy_button(format!("tool-copy-{key}"), args.to_string(), pal, cx))),
-                    key,
-                    Some(280.),
-                    unfolds,
-                ))
+                d.child(unfold(self.tool_args(key, args, pal, cx), key, Some(280.), unfolds))
             })
             .test_support()
             ;
@@ -675,12 +674,12 @@ impl Cauldron {
     /// An opened command (Tuff UI's shell block): `$ command` and its state, what it printed, and
     /// a foot with the line count and Copy.
     /// A command as Tuff UI's terminal output: `$ cmd`, its status and time, then what it printed.
-    /// `fold` is Some(open) for a finished command, which stands as its own card (no "Ran" line)
-    /// and opens on a click; None under a running step's line.
+    /// A finished command stands as its own card (no "Ran" line) and opens on a click (`open`); a
+    /// running one is the step's live card instead (`step_body`).
     #[allow(clippy::too_many_arguments)]
-    fn shell_block(&self, key: &str, cmd: &str, out: &str, live: bool, error: bool, start: u64, end: Option<u64>, fold: Option<bool>, tries: usize, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn shell_block(&self, key: &str, cmd: &str, out: &str, live: bool, error: bool, start: u64, end: Option<u64>, open: bool, tries: usize, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let (fg, fg3) = (c(pal.fg), c(pal.fg3));
-        let shown = fold != Some(false);
+        let shown = open;
         let hash = commit_hash(cmd, out);
         // Status is a glyph and a word; only a failure takes a colour (design system).
         let (word, icon, ink, fill) = if live {
@@ -703,17 +702,15 @@ impl Cauldron {
         };
         // Retried after failing: say how many times, in the same chip (one card, not one per try).
         let word = if tries > 1 { format!("{word} · {tries} tries") } else { word };
-        let n = out.lines().count();
         let hair = c(pal.line);
         let k = key.to_string();
         // A finished box that just ended lands its status and lights its edge; a body just opened unfolds.
         let now = now_ms();
-        let lands = !live && fold.is_some() && fresh(end, now);
+        let lands = !live && fresh(end, now);
         let unfolds = fresh(self.fold_at.get(key).copied(), now);
         let lit = if error { c(pal.bad) } else { ca(pal.fg, 0.45) };
         let block = super::surface::block(pal)
             .id(format!("shell-{key}"))
-            .when(fold.is_none(), |d| d.ml(px(24.)))
             .my(px(4.))
             .overflow_hidden()
             .text_size(px(12.))
@@ -727,7 +724,7 @@ impl Cauldron {
                     .h(px(30.))
                     .px(px(10.))
                     .when(shown, |d| d.border_b_1().border_color(hair))
-                    .when_some(fold, |d, open| {
+                    .map(|d| {
                         d.cursor_pointer().hover(|d| d.bg(c(pal.hover))).on_click(cx.listener(move |this, _, _, cx| {
                             this.act_open.insert(k.clone(), !open);
                             if !open {
@@ -791,45 +788,76 @@ impl Cauldron {
                                 })),
                         )
                     })
-                    .when_some(fold, |d, open| d.child(div().flex_none().child(glyph(if open { "chevron-down" } else { "chevron-right" }, 10., fg3)))),
+                    .map(|d| d.child(div().flex_none().child(glyph(if open { "chevron-down" } else { "chevron-right" }, 10., fg3)))),
             )
             .when(shown, |d| {
-                let mut body = div().flex().flex_col();
-                if !out.is_empty() {
-                // The CLIs give one stream, so errors are told apart by how the line starts.
-                let mut lines = div().id(format!("shell-out-{key}")).max_h(px(280.)).overflow_y_scroll().px(px(10.)).py(px(8.)).font_family(MONO).text_size(px(11.5)).line_height(px(17.)).text_color(fg3);
-                for l in out.lines().take(1000) {
-                    let ink = match line_kind(l) {
-                        Some(true) => Some(c(pal.bad)),
-                        Some(false) => Some(c(pal.warn)),
-                        None => None,
-                    };
-                    lines = lines.child(div().min_h(px(17.)).whitespace_nowrap().when_some(ink, |d, k| d.text_color(k)).child(l.to_string()));
-                }
-                body = body.child(lines);
-                }
-                d.child(unfold(body.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .h(px(26.))
-                    .px(px(10.))
-                    .when(!out.is_empty(), |d| d.border_t_1().border_color(hair))
-                    .text_size(px(11.))
-                    .text_color(fg3)
-                    .font_features(tnum())
-                    .child(match (n, live) {
-                        (0, true) => "Waiting for output…".to_string(),
-                        (0, false) => "No output".to_string(),
-                        (1, _) => "1 line".to_string(),
-                        (n, _) => format!("{n} lines"),
-                    })
-                    .child(div().ml_auto().child(copy_button(format!("shell-copy-{key}"), if out.is_empty() { cmd.to_string() } else { out.to_string() }, pal, cx))),
-                ), key, Some(340.), unfolds))
+                d.child(unfold(self.shell_body(key, cmd, out, live, pal, cx), key, Some(340.), unfolds))
             })
             .test_support()
             ;
         glow(block, key, lit, lands)
+    }
+
+    /// A tool's arguments, as its card shows them open: the label, the JSON in an inset, Copy.
+    fn tool_args(&self, key: &str, args: &str, pal: &'static Palette, cx: &mut Context<Self>) -> Div {
+        div()
+            .px(px(10.))
+            .py(px(8.))
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(div().text_size(px(10.5)).text_color(c(pal.fg3)).child("Arguments"))
+            .child(
+                super::surface::inset(pal)
+                    .id(format!("tool-args-{key}"))
+                    .max_h(px(180.))
+                    .overflow_y_scroll()
+                    .font_family(MONO)
+                    .text_size(px(11.5))
+                    .line_height(px(17.))
+                    .text_color(c(pal.fg2))
+                    .child(args.to_string()),
+            )
+            .child(div().flex().justify_end().child(copy_button(format!("tool-copy-{key}"), args.to_string(), pal, cx)))
+    }
+
+    /// What a command printed, as its card shows it open (Tuff UI's terminal output): the lines,
+    /// errors and warnings tinted, then a foot with the line count and Copy.
+    #[allow(clippy::too_many_arguments)]
+    fn shell_body(&self, key: &str, cmd: &str, out: &str, live: bool, pal: &'static Palette, cx: &mut Context<Self>) -> Div {
+        let (fg3, hair, n) = (c(pal.fg3), c(pal.line), out.lines().count());
+        let mut body = div().flex().flex_col();
+        if !out.is_empty() {
+            // The CLIs give one stream, so errors are told apart by how the line starts.
+            let mut lines = div().id(format!("shell-out-{key}")).max_h(px(280.)).overflow_y_scroll().px(px(10.)).py(px(8.)).font_family(MONO).text_size(px(11.5)).line_height(px(17.)).text_color(fg3);
+            for l in out.lines().take(1000) {
+                let ink = match line_kind(l) {
+                    Some(true) => Some(c(pal.bad)),
+                    Some(false) => Some(c(pal.warn)),
+                    None => None,
+                };
+                lines = lines.child(div().min_h(px(17.)).whitespace_nowrap().when_some(ink, |d, k| d.text_color(k)).child(l.to_string()));
+            }
+            body = body.child(lines);
+        }
+        body.child(
+            div()
+                .flex()
+                .items_center()
+                .h(px(26.))
+                .px(px(10.))
+                .when(!out.is_empty(), |d| d.border_t_1().border_color(hair))
+                .text_size(px(11.))
+                .text_color(fg3)
+                .font_features(tnum())
+                .child(match (n, live) {
+                    (0, true) => "Waiting for output…".to_string(),
+                    (0, false) => "No output".to_string(),
+                    (1, _) => "1 line".to_string(),
+                    (n, _) => format!("{n} lines"),
+                })
+                .child(div().ml_auto().child(copy_button(format!("shell-copy-{key}"), if out.is_empty() { cmd.to_string() } else { out.to_string() }, pal, cx))),
+        )
     }
 }
 

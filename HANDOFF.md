@@ -22,8 +22,11 @@ the motion and the auto-opening work panel. This session did the motion; the wor
 - Word fade 260 → 340ms. One test: the spring overshoots a little and lands later than Tuff's 200ms.
 - Shots: `docs/screenshots/stream-motion/` (a fake `claude` on `BACKSPACE_CLI_PATH` that streams
   Read, Grep, Bash and WebFetch with sleeps, recorded with ffmpeg x11grab under Xvfb).
-- Left as is: a running tool shows the live card plus its arguments; when it ends that collapses
-  into one shut card, a height jump the spring does not cover.
+- **One surface per running step** (Charles, 10:41 Paris: "the same line, just open up like a
+  surface, and inside we have the elements"): the live card is the header and its arguments,
+  output or reasoning unfold inside the same box under a hairline, not as a second card under it
+  (`tool_args`, `shell_body`, shared with the finished cards). `tool_block`/`shell_block` now take
+  `open: bool`; they are only drawn for finished steps.
 
 **Session, 26 Nov 2026: ADE parity audit, state stress test, one copy per channel.** Charles:
 bring the app up to other ADEs' standard, write a parity doc and a plan, stress-test every feature
