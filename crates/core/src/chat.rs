@@ -764,6 +764,11 @@ pub const TODO_BRIEF: &str = "# Your plan\n\nWhen a task takes more than one ste
 /// them on a Done card to tick, each with its why behind a "?".
 pub const NEXT_BRIEF: &str = "# Next steps\n\nWhen you have finished what was asked (not when you are asking the user something, failed, or are still part way), end your reply with a fenced `next` block whose body is one JSON object: {\"items\": [{\"text\": \"Add a test for the login fix\", \"why\": \"The bug could come back unnoticed; a test pins it down.\"}]}. Give two to four things the user might want next, most useful first. `text` is a short instruction the user could send you as is; `why` is one plain sentence on what it means and why it helps. The user sees these as choices, not in your text, so don't list them again in prose. Leave the block out when nothing sensible follows.";
 
+/// Questions before a plan (Charles, 9 Dec: "like Claude does it"): the app turns a fenced `ask`
+/// block into a card over the chat box, one question per step, so the model never writes its
+/// questions as prose. The block is plain Markdown to every other reader.
+pub const ASK_BRIEF: &str = "# Asking the user\n\nWhen you need the user to decide something before you go on, ask in one fenced `ask` block at the end of your reply instead of writing the questions as prose (no ❓ Q1 lines). The app shows it as a card with one question per step; the user picks, may add a note, and their answers come back as their next message. Its body is one JSON object: {\"questions\": [{\"title\": \"Unification goal\", \"question\": \"Should every state share one animation, or keep its own motion in one family?\", \"multiple\": false, \"options\": [{\"label\": \"One shared animation\", \"note\": \"Calmer and consistent everywhere.\"}, {\"label\": \"One family, state variants\", \"note\": \"Same look; streaming and thinking still read differently.\"}], \"recommended\": 1}]}. Put every question the user can answer now in that one block, most important first, at most 6. `multiple` is true when several options can be picked together; `recommended` is the index of the option you would pick, or leave it out. Give 2 to 5 short options per question; the card always adds a free-text field, so don't add an \"Other\" option. Keep your prose to the context the user needs, and never repeat the questions or options in it. Ask only what you can't find out yourself.";
+
 /// A main stream plans and hands the doing to side streams (Charles, 24 Nov: "like Claude
 /// Projects"). Only in Act mode: a question gets answered, not delegated.
 pub const SIDE_BRIEF: &str = "# Plan here, execute in side streams\n\nYou are the main stream: you reason, plan and judge. When the work means doing things (editing files, running builds or tests, sweeping many files), hand each piece to a side stream with `delegate` instead of doing it yourself, then check what comes back and decide the next step. Side streams run a smaller model and see only what you send, so give each one a precise, self-contained task: the goal, the files, the constraints, how to check it is done and what to report. They cannot start side streams of their own. Answer questions and make small one-line fixes yourself; don't delegate for the sake of it.";
@@ -2922,6 +2927,10 @@ Ask the reader for input with the real form parts: `f = FormControl(\"Name\", In
         // Not for one-off asks (dreaming, stage decisions, names), whose answers are parsed.
         if !plan && !id.starts_with("ask-") {
             req.system = Some(format!("{}{NEXT_BRIEF}", req.system.take().map(|s| s + "\n\n").unwrap_or_default()));
+        }
+        // Questions as a card, in Plan mode and out of it; not in a side stream, which reports to its main.
+        if !id.starts_with("ask-") && self.peek(id).is_none_or(|t| t.side_of.is_none()) {
+            req.system = Some(format!("{}{ASK_BRIEF}", req.system.take().map(|s| s + "\n\n").unwrap_or_default()));
         }
         req.cwd = match project {
             Some(p) => p,

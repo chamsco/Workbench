@@ -47,6 +47,10 @@ pub(crate) fn card_for(t: &Thread) -> Option<(String, Vec<Next>)> {
     if m.role == Role::User || m.status != Status::Done || m.error.is_some() {
         return None;
     }
+    // A reply that asks shows its questions instead (askcard.rs).
+    if super::askcard::parse(&m.text).is_some() {
+        return None;
+    }
     parse(&m.text).map(|n| (m.id.clone(), n))
 }
 
