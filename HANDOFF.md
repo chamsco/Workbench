@@ -1,5 +1,12 @@
 # Handoff: Backspace (ohMyHarness → Workbench), v0
 
+**Session, 9 Dec 2026: panels as tabs, no rail.** Charles: the right-hand plugin rail is gone; a panel
+comes from a + or when an agent opens one. `chrome` layout has no `rail` rect (TOOLS_W stays 146).
+The support card's header is a tab strip with a + (`panel_add`, menu = `SUPPORT_MENU`, all nine
+entries incl. Terminal) and a hide button. While the card is folded the + sits in the stream header's
+tools (`panel-add`). Auto-open (autopanel.rs) is untouched. Tests use `tests::open_panel`. Shots:
+docs/screenshots/panel-tabs/.
+
 **Session, 9 Dec 2026: the new-stream card.** Charles sent reference shots: a Tuff UI Shell with a
 header ("Looking at Workspace") around a panel holding the editor and a bar (+, a mode pill, the
 model), and a dither that lights up in the shell's frame near the cursor. `shell/newthread.rs`: the

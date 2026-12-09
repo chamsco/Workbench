@@ -3,8 +3,8 @@
 //! Coordinates are logical pixels from the window's top-left corner. [`layout`] follows the approved
 //! Tight tiles board (design/cauldron-tight-tiles/index.html, Charles 15 Nov), as measured into
 //! `tests/golden/wireframe.json`: no top bar, the sidebar flat on the frame, the stream card and the
-//! support card as tight tiles 4px apart, the terminal docked under the stream, the quick-button
-//! rail inside the rightmost card. On Windows a slim strip runs across the top of the window on
+//! support card as tight tiles 4px apart, the terminal docked under the stream. The quick-button
+//! rail is gone (Charles, 9 Dec): panels open from a + or by themselves, as tabs. On Windows a slim strip runs across the top of the window on
 //! the frame (Charles, 20 Nov, option B): sidebar button, search, inbox, "N needs you" and the
 //! caption buttons, with the tabs and tools staying in the stream card's header. The old
 //! notch is an Appearance option ([`Platform::WindowsNotch`]): no strip, the caption buttons in
@@ -62,8 +62,6 @@ pub struct Shell {
     pub dock: Option<Rect>,
     /// The support card right of the stream.
     pub support: Option<Rect>,
-    /// The 44px quick-button rail inside the rightmost card's right edge, under its header.
-    pub rail: Rect,
     /// Windows: the top strip across the window, on the frame.
     pub bar: Option<Rect>,
     /// Windows with the notch option: the 100x40 notch cut into the rightmost card's top-right.
@@ -111,7 +109,6 @@ pub mod metric {
     pub const HEAD_H: f32 = 38.0;
     /// The card's body starts this far under its top edge (the header and the space under it).
     pub const BODY_TOP: f32 = 55.0;
-    pub const RAIL_W: f32 = 44.0;
     /// Tabs and header buttons.
     pub const TAB_H: f32 = 28.0;
     pub const SBTN: f32 = 28.0;
@@ -228,7 +225,6 @@ fn layout_at(w: f32, h: f32, state: ShellState, platform: Platform, frame: f32, 
     // card as they do with the sidebar folded on Windows.
     let slim = sidebar.is_some_and(|s| s.w < SIDEBAR_MIN_W);
     let host = support.unwrap_or(main);
-    let rail = Rect::new(host.right() - 1.0 - RAIL_W, host.y + BODY_TOP, RAIL_W, host.h - BODY_TOP - 1.0);
     let bar = strip.then(|| Rect::new(0.0, 0.0, w, BAR_H));
     let notch = (platform == Platform::WindowsNotch).then(|| Rect::new(host.right() - NOTCH_W, host.y, NOTCH_W, NOTCH_H));
     let caps = if platform == Platform::Windows {
@@ -290,7 +286,7 @@ fn layout_at(w: f32, h: f32, state: ShellState, platform: Platform, frame: f32, 
         (tools, None, Rect::new(tabs_x, row_y, (tools.x - HEAD_GAP - tabs_x).max(0.0), TAB_H))
     };
 
-    Shell { effective: state, sidebar, main, dock, support, rail, bar, notch, pill, caps, search_button, bell_button, lights, sidebar_button, new_button, title, tabs, tools }
+    Shell { effective: state, sidebar, main, dock, support, bar, notch, pill, caps, search_button, bell_button, lights, sidebar_button, new_button, title, tabs, tools }
 }
 
 /// The state that actually fits: the stream column keeps [`metric::MAIN_MIN_W`], so the support

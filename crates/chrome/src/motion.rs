@@ -115,7 +115,6 @@ pub struct Frame {
     pub support: Option<Pane>,
     pub dock: Option<Pane>,
     pub main: Rect,
-    pub rail: Rect,
     pub bar: Option<Rect>,
     pub notch: Option<Rect>,
     pub pill: Option<Rect>,
@@ -150,7 +149,6 @@ impl Frame {
             support: at_rest(s.support),
             dock: at_rest(s.dock),
             main: s.main,
-            rail: s.rail,
             bar: s.bar,
             notch: s.notch,
             pill: s.pill,
@@ -204,7 +202,6 @@ impl Frame {
             support: pane(from.support, to.support, DRAWER_SLIDE),
             dock: pane(from.dock, to.dock, 0.0),
             main: rect(from.main, to.main),
-            rail: rect(from.rail, to.rail),
             bar: to.bar,
             notch: to.notch.map(|n| from.notch.map_or(n, |m| rect(m, n))),
             pill: to.pill.map(|n| from.pill.map_or(n, |m| rect(m, n))),
@@ -266,14 +263,12 @@ mod tests {
         let (fa, fb) = (Frame::at_rest(&a), Frame::at_rest(&b));
         let f0 = Frame::between(&fa, &fb, 0.0, false);
         assert!(close(f0.main, a.main), "main starts where it was");
-        assert!(close(f0.rail, a.rail), "the rail starts in the stream card");
         assert_eq!(f0.support, None, "a support card that is opening is not drawn at its first frame");
         let f1 = Frame::between(&fa, &fb, 1.0, false);
         assert!(close(f1.main, b.main), "main ends where the new shell says");
         let d = f1.support.expect("support card is drawn at the end");
         assert!(close(d.rect, b.support.unwrap()));
         assert_eq!(d.alpha, 1.0);
-        assert!(close(f1.rail, b.rail), "the rail ends in the support card");
     }
 
     #[test]
