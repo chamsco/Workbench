@@ -11,7 +11,13 @@ workspace; a click opens the folder menu and forces one (`folder_forced`). The b
 voice and Send. The card is 520 wide (was 600). The fused tray under the box is gone, so the stacked
 picker's card only exists while open. `dot_edge` paints dots on the shell's border and a field
 across the shell within 110px of the pointer, under the header and panel, so it shows only in the
-frame. Shots: `docs/screenshots/new-thread-card/`.
+frame. Round 3 (Charles: "way wider", "the selector should be full with detail, the higher you go
+the more animated"): the card is 880 wide and a little taller; a click anywhere in the panel focuses
+the editor. The effort chip drops the card out with `shell/effort.rs`, the archive Tauri shell's
+slider ported to GPUI: a track of shimmering pixels up to a brain knob that glides between levels,
+denser, brighter and faster per level, a breathing halo from High, and at Max a violet galaxy (rays,
+sparkles, a burst as it lands). The model chip switches the same card to the picker. Levels are the
+five the CLIs take (Auto, Low, Medium, High, Max). Shots: `docs/screenshots/new-thread-card/`.
 
 **Session, 26 Nov 2026: ADE parity audit, state stress test, one copy per channel.** Charles:
 bring the app up to other ADEs' standard, write a parity doc and a plan, stress-test every feature

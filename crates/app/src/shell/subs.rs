@@ -204,7 +204,9 @@ impl Cauldron {
             .child(glyph("chevron-down", 12., fg3))
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
-                let was = this.start.route_menu.as_ref() == Some(&to2);
+                // From the effort slider, the model chip switches the card to the picker.
+                let was = this.start.route_menu.as_ref() == Some(&to2) && !this.start.effort_open;
+                this.start.effort_open = false;
                 this.start.route_menu = if was { None } else { Some(to2.clone()) };
                 if !was {
                     this.load_providers(cx);
