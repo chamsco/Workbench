@@ -1,5 +1,37 @@
 # Handoff: Backspace (ohMyHarness → Workbench), v0
 
+**Session, 9 Dec 2026: stream boxes move like Tuff UI's coding agent, bouncier and a little slower.**
+Charles: study tuffui.com/components/coding-agent (shell, action boxes that update in place,
+streaming, the work panel that opens beside the chat) and adapt it, keeping the house button
+language, "with bouncier animation ... and maybe a little bit slower". Most of Tuff was already
+ported (Surface, the button face, tool and shell blocks, the paced word fade); what was missing was
+the motion and the auto-opening work panel. This session did the motion; the work panel is next.
+
+- **Spring** (`shell/motion.rs`): `BOUNCE` (k 280, c 18.4, damping ratio 0.55: peaks ~220ms,
+  overshoots ~10%, settles ~0.5s) and a softer `FOLD` (ratio 0.6), through GPUI's own
+  `sampled_easing`, so reduced motion and `CAULDRON_MOTION_SLOW` still apply. This breaks the
+  design system's 200ms, no-bounce rule for the stream on purpose (Charles's ask); menus,
+  tooltips and panes keep the old curve. Tuff's exact timings are not public (docs list none, the
+  registry blocks fetching), so these are ours, not copied.
+- **Boxes** (`ledger.rs`): a step rises 10px into place on the spring (`arrive`); when it ends, its
+  Done/Failed chip drops in where Running was (`land`) and the box's edge lights and fades
+  (`glow`, red for a failure); a box or a Thinking/Acting group opened by a click unfolds
+  (`unfold`, `fold_at` on the shell). Only steps started, ended or opened in the last 2s play, so
+  an old stream or a message scrolled back into view is drawn at rest.
+- **Status line** (`activity.rs`): while a reply works, each new step's words swap in from below.
+- Word fade 260 → 340ms. One test: the spring overshoots a little and lands later than Tuff's 200ms.
+- Shots: `docs/screenshots/stream-motion/` (a fake `claude` on `BACKSPACE_CLI_PATH` that streams
+  Read, Grep, Bash and WebFetch with sleeps, recorded with ffmpeg x11grab under Xvfb).
+- **One surface per running step** (Charles, 10:41 Paris: "the same line, just open up like a
+  surface, and inside we have the elements"): the live card is the header and its arguments,
+  output or reasoning unfold inside the same box under a hairline, not as a second card under it
+  (`tool_args`, `shell_body`, shared with the finished cards). `tool_block`/`shell_block` now take
+  `open: bool`; they are only drawn for finished steps.
+- **Step boxes wear the button's face** (Charles, 10:57 Paris: "the same effect" as the buttons):
+  `surface::block` and the live card use `button_face` and `Lift::Button` instead of the well
+  (Direction B's "containers in" no longer holds for the stream's boxes). Links that use the block
+  change with it.
+
 **Session, 26 Nov 2026: ADE parity audit, state stress test, one copy per channel.** Charles:
 bring the app up to other ADEs' standard, write a parity doc and a plan, stress-test every feature
 for implicit states and failure loops, and never run two copies of the live app (nightly beside

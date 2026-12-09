@@ -49,8 +49,9 @@ pub(super) fn shell_header(icon: &'static str, title: String, subtitle: String, 
 
 /// A block in the transcript (a command, a tool call, a failure, a thought opened): solid, so it
 /// reads over a painted backdrop or a glass card (Charles, 23 Nov: "way too transparent, hard to
-/// read"). The panel tone with a hairline edge and the buttons' small lift; every block uses this
-/// one face so they look alike.
+/// read"). It wears the house button's face and lift (Charles, 9 Dec: the boxes get "the same
+/// effect" as the buttons): the soft vertical gradient, the hairline edge, the light along the top
+/// and the short shadow under it. Every block uses this one face so they look alike.
 pub(super) fn block(pal: &'static Palette) -> Div {
-    div().rounded(px(radius::INSET)).bg(super::well_fill(false, pal, 1.0)).border_1().border_color(c(pal.line_strong)).shadow(super::lift(super::Lift::Well, pal))
+    div().rounded(px(radius::INSET)).button_face(pal).shadow(super::lift(super::Lift::Button, pal))
 }
