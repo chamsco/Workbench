@@ -3007,19 +3007,17 @@ impl Render for Cauldron {
             // tab at the top"): the header is a shade darker, the open tab takes the body's own
             // fill with rounded top corners and runs into it, the others sit flat on the strip with
             // a hairline between them.
-            let dark = pal.panel.0 < 0x80;
-            let strip_fill = gpui_kit::black().opacity(if dark { 0.18 } else { 0.05 });
-            let tab_fill = if glass { ca(pal.fg, if dark { 0.06 } else { 0.5 }) } else { backdrop::card_bg(self.painting, pal) };
+            let tab_fill = ca(pal.fg, 0.08);
             let mut shead = div()
                 .id("support-head")
                 .h(px(metric::HEAD_H))
                 .flex_none()
                 .flex()
-                .items_end()
-                .gap(px(0.))
-                .bg(strip_fill)
-                .border_b_1()
-                .border_color(c(pal.line))
+                // No strip of its own (Charles, 9 Dec): the tabs sit on the card in the same row as
+                // the stream's tabs, the sidebar's buttons and the window's, 6px down, 28 tall.
+                .items_start()
+                .pt(px(metric::HEAD_IN - 1.0))
+                .gap(px(2.))
                 .pl(px(metric::HEAD_IN - 1.0))
                 .pr(px(metric::HEAD_PR + s.notch.map_or_else(|| s.caps.map_or(0.0, |cp| cp.rect.w - 4.0), |n| n.w)))
                 .window_control_area(WindowControlArea::Drag);
@@ -3042,7 +3040,7 @@ impl Render for Cauldron {
                     div()
                         .id(("st", i))
                         .relative()
-                        .h(px(metric::HEAD_H - 7.0))
+                        .h(px(metric::TAB_H))
                         .flex_shrink_1()
                         .min_w(px(TAB_PAD * 2.0 + 13.0))
                         .max_w(px(180.))
@@ -3052,9 +3050,8 @@ impl Render for Cauldron {
                         .gap(px(CLOSE_GAP))
                         .pl(px(TAB_PAD + 2.0))
                         .pr(px(TAB_PAD - 2.0))
-                        .rounded_t(px(radius::INNER))
-                        // The open tab covers the strip's bottom hairline so it runs into the body.
-                        .when_live(on, |d| d.mb(px(-1.)).bg(tab_fill).border_t_1().border_l_1().border_r_1().border_color(c(pal.line)))
+                        .rounded(px(radius::CONTROL))
+                        .when_live(on, |d| d.bg(tab_fill))
                         .when_live(!on, |d| d.hover(|d| d.bg(ca(pal.fg, 0.05))))
                         .when_live(rule, |d| d.child(div().absolute().left_0().top(px(8.)).bottom(px(8.)).w(px(1.)).bg(c(pal.line))))
                         .occlude()
@@ -3103,7 +3100,6 @@ impl Render for Cauldron {
                     div()
                         .id("support-more")
                         .h(px(metric::TAB_H))
-                        .mb(px(4.))
                         .flex_none()
                         .flex()
                         .items_center()
@@ -3126,13 +3122,12 @@ impl Render for Cauldron {
             if self.look_float {
                 shead = shead.child(div().flex_1().pl(px(4.)).mb(px(9.)).text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(fg3).child("Cards"));
             }
-            shead = shead.child(self.panel_add("support-add", Side::Below, pal, cx).mb(px(4.)).ml(px(2.)).test_support());
+            shead = shead.child(self.panel_add("support-add", Side::Below, pal, cx).test_support());
             // Hides the card and keeps its tabs for next time; on the right, as a browser's tab strip
             // ends in its own controls.
             shead = shead.child(div().flex_1());
             shead = shead.child(
                 self.tipped("support-fold", fold_button("support-fold", "Hide panels", pal, true), "Hide panels", Side::Below, pal, cx)
-                    .mb(px(4.))
                     .occlude()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.fold_support();

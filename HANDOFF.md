@@ -4,7 +4,7 @@
 comes from a + or when an agent opens one. `chrome` layout has no `rail` rect (TOOLS_W stays 146).
 The support card's header is a tab strip with a + (`panel_add`, menu = `SUPPORT_MENU`, all nine
 entries incl. Terminal) and a hide button. While the card is folded the + sits in the stream header's
-tools (`panel-add`). Auto-open (autopanel.rs) is untouched. Tests use `tests::open_panel`. Shots:
+tools (`panel-add`). Auto-open (autopanel.rs) is untouched. The tab row has no strip, fill or hairline: tabs are 28 tall, 6px down, on the same line as the stream tabs and window buttons; the open tab is a soft pill. Support card default 470 → 520 (room for three tabs); the golden test pins 470 via `layout_framed_at`. Tests use `tests::open_panel`. Shots:
 docs/screenshots/panel-tabs/.
 
 **Session, 9 Dec 2026: the new-stream card.** Charles sent reference shots: a Tuff UI Shell with a

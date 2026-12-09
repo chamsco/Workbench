@@ -102,7 +102,7 @@ pub mod metric {
     /// A drag narrower than this settles on the rail.
     pub const SIDEBAR_RAIL_SNAP: f32 = 150.0;
     /// The support card's default width; it stays within [`SUPPORT_MIN_W`] and half the window.
-    pub const SUPPORT_W: f32 = 470.0;
+    pub const SUPPORT_W: f32 = 520.0;
     pub const SUPPORT_MIN_W: f32 = 360.0;
     pub const DOCK_H: f32 = 200.0;
     /// A card's header, inside its 1px border; tabs live here.
@@ -160,6 +160,12 @@ pub fn layout(w: f32, h: f32, state: ShellState, platform: Platform) -> Shell {
 /// it 4px ([`metric::GAP`]); the golden test measures against that.
 pub fn layout_framed(w: f32, h: f32, state: ShellState, platform: Platform, frame: f32) -> Shell {
     layout_at(w, h, state, platform, frame, Sidebar::default())
+}
+
+/// [`layout_framed`] with a dragged sidebar and support width; the golden test uses it to hold the
+/// support card at the board's 470 while the app's default is wider.
+pub fn layout_framed_at(w: f32, h: f32, state: ShellState, platform: Platform, frame: f32, side: Sidebar) -> Shell {
+    layout_at(w, h, state, platform, frame, side)
 }
 
 /// The sidebar's width, and with it folded, how far the hover band pushes the stream card over.

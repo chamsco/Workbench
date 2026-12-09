@@ -2,7 +2,7 @@
 //! (design/cauldron-tight-tiles/index.html, Charles 15 Nov). The golden file is measured from the
 //! board by tools/wireframe-golden/extract.js, never typed by hand.
 
-use cauldron_chrome::layout::{layout_framed, metric, solve, support_width, Platform, Rect, Shell, ShellState};
+use cauldron_chrome::layout::{layout_framed, layout_framed_at, metric, solve, support_width, Platform, Rect, Shell, ShellState, Sidebar};
 use serde_json::Value;
 
 const GOLDEN: &str = include_str!("golden/wireframe.json");
@@ -57,7 +57,8 @@ fn solver_matches_every_golden_state_and_size() {
             };
             let flags = state(st["sidebar_open"].as_bool().unwrap(), st["support_open"].as_bool().unwrap(), st["dock_open"].as_bool().unwrap());
             // The board's 4px frame; the app's is metric::FRAME since 21 Nov.
-            let shell = layout_framed(w, h, flags, platform, metric::GAP);
+            // The board's support card is 470; the app's default is 520 since 9 Dec (room for three tabs).
+            let shell = layout_framed_at(w, h, flags, platform, metric::GAP, Sidebar { support: 470.0, ..Sidebar::default() });
             for (key, r) in st["rects"].as_object().unwrap() {
                 // The board's quick-button rail is gone from the app (Charles, 9 Dec): panels open
                 // from a + or by themselves, as tabs.
@@ -167,11 +168,11 @@ fn cards_are_tight_tiles_4px_apart() {
     }
 }
 
-/// The support card is 470 wide, never more than half the window and never under 360.
+/// The support card is 520 wide, never more than half the window and never under 360.
 #[test]
-fn support_card_is_470_within_360_and_half_the_window() {
-    assert_eq!(support_width(1200.0), 470.0);
-    assert_eq!(support_width(1920.0), 470.0);
+fn support_card_is_520_within_360_and_half_the_window() {
+    assert_eq!(support_width(1200.0), 520.0);
+    assert_eq!(support_width(1920.0), 520.0);
     assert_eq!(support_width(860.0), 430.0, "half the window");
     assert_eq!(support_width(600.0), 360.0, "never under 360");
 }
