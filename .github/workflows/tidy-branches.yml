@@ -1,5 +1,5 @@
 # One-off tidy-up, run by hand from the Actions tab (or the API).
-# Tags every branch except main and archive/* as archive/<branch>, so each head
+# Tags every branch except main, nightly and archive/* as archive/<branch>, so each head
 # stays reachable, then (only when delete=true) deletes the branch. Also tags the
 # last Tauri app state as tauri-final, removes the stale preview releases, and
 # deletes CI artifacts. Run with delete=false first to see the list.
@@ -37,7 +37,7 @@ jobs:
           : > branches.txt
           for ref in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin); do
             b="${ref#origin/}"
-            case "$b" in HEAD|origin|main|archive/*) continue ;; esac
+            case "$b" in HEAD|origin|main|nightly|archive/*) continue ;; esac
             echo "$b" >> branches.txt
             git tag -f "archive/$b" "$ref"
             git push -f origin "refs/tags/archive/$b"
