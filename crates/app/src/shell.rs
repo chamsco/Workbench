@@ -2048,6 +2048,43 @@ const VIEW_SWITCH_HALF: f32 = 136.0;
 
 /// The support card's tab row, under the window's row: the tabs and 5px above them.
 const SUPPORT_TAB_ROW: f32 = metric::TAB_H + metric::HEAD_IN - 1.0;
+
+/// The concave foot's radius where the open support tab meets the body.
+const FOOT: f32 = 10.0;
+
+/// Variants Charles asked to compare (9 Dec), on for a run with the variable set:
+/// `CAULDRON_TABS_TOP=1` puts the support tabs in the window's row.
+fn tabs_top() -> bool {
+    std::env::var_os("CAULDRON_TABS_TOP").is_some()
+}
+
+/// One concave foot beside the open support tab's bottom corner: the body's fill in the corner,
+/// cut by a quarter circle, so the tab's side curves out into the body's top edge.
+fn tab_foot(left: bool, fill: Hsla) -> impl IntoElement {
+    canvas(|_, _, _| {}, move |b, _, window, _| {
+        let (x0, y0, r) = (f32::from(b.origin.x), f32::from(b.origin.y), FOOT);
+        let at = |x: f32, y: f32| point(px(x), px(y));
+        // The corner square's inner corner (next to the tab) and the quarter circle's centre (away
+        // from it, at the top).
+        let (inner_x, outer_x) = if left { (x0 + r, x0) } else { (x0, x0 + r) };
+        let mut pb = PathBuilder::fill();
+        pb.move_to(at(inner_x, y0));
+        pb.line_to(at(inner_x, y0 + r));
+        pb.line_to(at(outer_x, y0 + r));
+        // The arc from the bottom of the far side back up to the tab's side; this control point
+        // makes it hug the circle centred on the square's far top corner.
+        pb.curve_to(at(inner_x, y0), at(inner_x, y0 + r));
+        pb.close();
+        if let Ok(path) = pb.build() {
+            window.paint_path(path, fill);
+        }
+    })
+    .absolute()
+    .bottom_0()
+    .size(px(FOOT))
+    .left(px(if left { -FOOT } else { 0.0 }))
+    .when_live(!left, |d| d.left(relative(1.)))
+}
 /// The new stream's bar at the bottom of its card: usage and the stages.
 const STAGE_H: f32 = 32.0;
 /// The pinned coordinator tab is at most this wide.
@@ -3072,7 +3109,9 @@ impl Render for Cauldron {
                 .items_end()
                 .gap(px(2.))
                 .pl(px(metric::HEAD_IN - 1.0))
-                .pr(px(metric::HEAD_IN - 1.0));
+                // Up in the window's row (a variant Charles asked to see, 9 Dec), the row stops
+                // short of the caption buttons.
+                .pr(px(metric::HEAD_IN - 1.0 + if tabs_top() { s.notch.map_or_else(|| s.caps.map_or(0.0, |cp| cp.rect.w), |n| n.w) } else { 0.0 }));
             // The open tab stays in view: when it is past the first three it takes the third place.
             let open_at = self.support_tabs.iter().position(|q| Some(*q) == self.drawer);
             // The floating look shows every open panel as a card, so the header carries no tabs.
@@ -3099,12 +3138,15 @@ impl Render for Cauldron {
                         .h(px(metric::TAB_H))
                         .when_live(!pinned, |d| d.flex_shrink_1().min_w(px(TAB_PAD * 2.0 + 13.0)).max_w(px(180.)).pl(px(TAB_PAD + 2.0)).pr(px(TAB_PAD - 2.0)))
                         .when_live(pinned, |d| d.flex_none().w(px(metric::TAB_H + 8.0)).justify_center())
-                        .overflow_hidden()
+                        .when_live(!on, |d| d.overflow_hidden())
                         .flex()
                         .items_center()
                         .gap(px(CLOSE_GAP))
                         .rounded(px(radius::CONTROL))
-                        .when_live(on, |d| d.rounded_b(px(0.)).bg(tab_fill))
+                        // The open tab and the body are one piece (Charles, 9 Dec): its square bottom
+                        // runs into the body, and a concave foot on each side curves into the body's
+                        // top edge, as a browser's open tab does.
+                        .when_live(on, |d| d.rounded_t(px(FOOT)).rounded_b(px(0.)).bg(tab_fill).child(tab_foot(true, tab_fill)).child(tab_foot(false, tab_fill)))
                         .when_live(!on, |d| d.mb(px(4.)).hover(|d| d.bg(ca(pal.fg, 0.05))))
                         .when_live(rule, |d| d.child(div().absolute().left_0().top(px(8.)).bottom(px(8.)).w(px(1.)).bg(c(pal.line))))
                         .occlude()
@@ -3216,7 +3258,8 @@ impl Render for Cauldron {
                 // The frame's glass crop is cut for the whole rect; the body card is shorter, so it
                 // takes the card's own fill, which the open tab matches.
                 let _ = (under, glass);
-                let head_h = metric::HEAD_H + SUPPORT_TAB_ROW;
+                // Under the window's row, or (the variant) in it, centred on the caption buttons.
+                let head_h = if tabs_top() { metric::HEAD_H + 1.0 } else { metric::HEAD_H + SUPPORT_TAB_ROW };
                 pane("support", r)
                     .opacity(dp.alpha)
                     .flex()
@@ -3241,7 +3284,7 @@ impl Render for Cauldron {
                             .test_support(),
                     )
                     // The tabs over the body's top edge, the open one flush with it.
-                    .child(div().id("support-head").absolute().left_0().right_0().top(px(metric::HEAD_H)).child(shead.test_support()).test_support())
+                    .child(div().id("support-head").absolute().left_0().right_0().top(px(head_h - SUPPORT_TAB_ROW)).child(shead.test_support()).test_support())
             };
             root = root.child(d.test_support());
             // The card's left edge drags its width, in the gap before it (Charles, 23 Nov).
