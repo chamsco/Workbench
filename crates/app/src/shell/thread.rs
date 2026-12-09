@@ -296,16 +296,18 @@ fn status_line(i: usize, label: String, writing: bool, since: Option<u64>, now: 
 }
 
 /// The settings a send carries: the saved prefs, and Plan mode when it is on.
-/// Your bubble (Charles, 9 Dec: stronger, "a bubble effect"): a fuller face, and a hard edge
-/// on the bottom right that melts into a soft shadow below.
+/// Your bubble (Charles, 9 Dec: stronger, "a bubble effect"): a fuller face, and a shadow
+/// offset to the bottom right that fades out softly below.
 fn bubble<E: Styled>(d: E, pal: &Palette) -> E {
     let dark = pal.panel.0 < 0x80;
     let sh = |x: f32, y: f32, blur: f32, a: f32| gpui::BoxShadow { color: gpui::hsla(0., 0., 0., if dark { a } else { a * 0.35 }), offset: gpui::point(px(x), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset: false };
-    let (top, bottom) = if dark { (0x2e2e2e, 0x262626) } else { (0xf4f4f4, 0xe8e8e8) };
+    let (top, bottom) = if dark { (0x343434, 0x2a2a2a) } else { (0xffffff, 0xf0f0f0) };
+    // Option B's offset, softened (Charles, 9 Dec: "less opacity", a bigger, softer fall-off).
+    let shadow = vec![sh(6., 7., 8., 0.55), sh(8., 16., 22., 0.38), sh(6., 30., 48., 0.28)];
     d.bg(linear_gradient(180., linear_color_stop(c(Rgb::hex(top)), 0.), linear_color_stop(c(Rgb::hex(bottom)), 1.)))
         .border_1()
-        .border_color(ca(pal.fg, 0.10))
-        .shadow(vec![sh(3., 3., 0., 1.0), sh(4., 8., 8., 0.6), sh(2., 16., 24., 0.5)])
+        .border_color(ca(pal.fg, 0.12))
+        .shadow(shadow)
 }
 
 /// An open stream's box and transcript column: wider than the New stream card, using the room an
