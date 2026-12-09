@@ -2973,7 +2973,7 @@ impl Render for Cauldron {
                     // A familiar has no folder to open.
                     .when_live(self.familiar.is_none(), |d| d.child(self.open_in_button(pal, cx)))
                     // With the panels folded, their + lives here (no rail since 9 Dec).
-                    .when_live(self.drawer.is_none(), |d| d.child(self.tipped("panel-add", self.panel_add("panel-add", Side::Below, pal, cx), "Open a panel", Side::Below, pal, cx).test_support()))
+                    .when_live(self.drawer.is_none() || self.look_float, |d| d.child(self.tipped("panel-add", self.panel_add("panel-add", Side::Below, pal, cx), "Open a panel", Side::Below, pal, cx).test_support()))
                     .child(self.layout_button(pal, now, reduce, cx).occlude().test_support())
                     .child(self.tipped("top-term", icon_button("top-term", "panel-bottom", "Terminal", pal, self.terminal), "Terminal", Side::Below, pal, cx).occlude().on_click(cx.listener(|this, _, _, cx| {
                         this.terminal = !this.terminal;
