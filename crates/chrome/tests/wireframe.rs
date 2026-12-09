@@ -2,7 +2,7 @@
 //! (design/cauldron-tight-tiles/index.html, Charles 15 Nov). The golden file is measured from the
 //! board by tools/wireframe-golden/extract.js, never typed by hand.
 
-use cauldron_chrome::layout::{layout_framed, metric, solve, support_width, Platform, Rect, Shell, ShellState};
+use cauldron_chrome::layout::{layout_framed, layout_framed_at, metric, solve, support_width, Platform, Rect, Shell, ShellState, Sidebar};
 use serde_json::Value;
 
 const GOLDEN: &str = include_str!("golden/wireframe.json");
@@ -27,7 +27,6 @@ fn pick(s: &Shell, key: &str) -> Option<Rect> {
         "main" => Some(s.main),
         "dock" => s.dock,
         "support" => s.support,
-        "rail" => Some(s.rail),
         "notch" => s.notch,
         "bar" => s.bar,
         "caps" => s.caps,
@@ -58,8 +57,14 @@ fn solver_matches_every_golden_state_and_size() {
             };
             let flags = state(st["sidebar_open"].as_bool().unwrap(), st["support_open"].as_bool().unwrap(), st["dock_open"].as_bool().unwrap());
             // The board's 4px frame; the app's is metric::FRAME since 21 Nov.
-            let shell = layout_framed(w, h, flags, platform, metric::GAP);
+            // The board's support card is 470; the app's default is 520 since 9 Dec (room for three tabs).
+            let shell = layout_framed_at(w, h, flags, platform, metric::GAP, Sidebar { support: 470.0, ..Sidebar::default() });
             for (key, r) in st["rects"].as_object().unwrap() {
+                // The board's quick-button rail is gone from the app (Charles, 9 Dec): panels open
+                // from a + or by themselves, as tabs.
+                if key == "rail" {
+                    continue;
+                }
                 let got = pick(&shell, key);
                 if r["visible"].as_bool().unwrap() {
                     let got = got.unwrap_or_else(|| panic!("{w}x{h} {name}: {key} should be visible"));
@@ -163,28 +168,13 @@ fn cards_are_tight_tiles_4px_apart() {
     }
 }
 
-/// The support card is 470 wide, never more than half the window and never under 360.
+/// The support card is 520 wide, never more than half the window and never under 360.
 #[test]
-fn support_card_is_470_within_360_and_half_the_window() {
-    assert_eq!(support_width(1200.0), 470.0);
-    assert_eq!(support_width(1920.0), 470.0);
+fn support_card_is_520_within_360_and_half_the_window() {
+    assert_eq!(support_width(1200.0), 520.0);
+    assert_eq!(support_width(1920.0), 520.0);
     assert_eq!(support_width(860.0), 430.0, "half the window");
     assert_eq!(support_width(600.0), 360.0, "never under 360");
-}
-
-/// The quick-button rail is inside the rightmost card's right edge, 44 wide, under its header;
-/// open and folded use the same rail.
-#[test]
-fn the_rail_is_inside_the_rightmost_card() {
-    for platform in [Platform::Mac, Platform::Windows, Platform::WindowsNotch] {
-        for st in all_states() {
-            let s = solve(1200.0, 760.0, st, platform);
-            let host = s.support.unwrap_or(s.main);
-            let r = s.rail;
-            assert_eq!((r.w, r.right(), r.bottom()), (44.0, host.right() - 1.0, host.bottom() - 1.0), "{platform:?} {st:?}: rail in the card's right edge");
-            assert!(r.y > host.y + metric::HEAD_H, "{platform:?} {st:?}: rail under the header");
-        }
-    }
 }
 
 /// Windows: the caption buttons sit in a 100x40 notch cut into the top-right of the rightmost
@@ -197,7 +187,7 @@ fn platforms_differ_only_in_window_controls() {
         assert!(mac.lights.is_some() && mac.caps.is_none() && mac.notch.is_none(), "{st:?}");
         assert!(win.lights.is_none() && win.caps.is_some(), "{st:?}");
         assert_eq!(mac.main, win.main, "{st:?}: same pane geometry on both platforms");
-        assert_eq!((mac.support, mac.dock, mac.sidebar, mac.rail), (win.support, win.dock, win.sidebar, win.rail), "{st:?}");
+        assert_eq!((mac.support, mac.dock, mac.sidebar), (win.support, win.dock, win.sidebar), "{st:?}");
         let n = win.notch.expect("notch");
         let host = win.support.unwrap_or(win.main);
         assert_eq!((n.w, n.h, n.right(), n.y), (100.0, 40.0, host.right(), host.y), "{st:?}: notch in the card's top-right");
@@ -272,7 +262,6 @@ fn windows_has_no_strip_and_its_buttons_sit_in_the_card() {
         assert!(caps.y < host.y + metric::HEAD_H, "{st:?}: in the header row");
         if win.support.is_none() {
             assert!(!overlaps(win.tools, caps) && !overlaps(win.tabs, caps), "{st:?}: tools and tabs clear of the caption buttons");
-            assert!(!overlaps(win.tools, win.rail), "{st:?}: clear of the rail");
         }
         match win.sidebar {
             Some(sb) => {

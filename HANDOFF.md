@@ -1,5 +1,12 @@
 # Handoff: Backspace (ohMyHarness → Workbench), v0
 
+**Session, 9 Dec 2026: panels as tabs, no rail.** Charles: the right-hand plugin rail is gone; a panel
+comes from a + or when an agent opens one. `chrome` layout has no `rail` rect (TOOLS_W stays 146).
+The support card's header is a tab strip with a + (`panel_add`, menu = `SUPPORT_MENU`, all nine
+entries incl. Terminal) and a hide button. While the card is folded the + sits in the stream header's
+tools (`panel-add`). Auto-open (autopanel.rs) is untouched. The tab row has no strip, fill or hairline: tabs are 28 tall, 6px down, on the same line as the stream tabs and window buttons; the open tab is a soft pill. Support card default 470 → 520 (room for three tabs); the golden test pins 470 via `layout_framed_at`. Tests use `tests::open_panel`. Shots:
+docs/screenshots/panel-tabs/.
+
 **Session, 9 Dec 2026: the new-stream card.** Charles sent reference shots: a Tuff UI Shell with a
 header ("Looking at Workspace") around a panel holding the editor and a bar (+, a mode pill, the
 model), and a dither that lights up in the shell's frame near the cursor. `shell/newthread.rs`: the
@@ -28,6 +35,18 @@ Round 6: the picker footer's Reasoning row is the same slider, compact (`effort_
 effort.rs, shared with the drawer's effort panel; its own bounds cell `pick_effort_track`), so the
 stream tray, the drawer and Settings' side picker all get it. Access stays a segmented control.
 Shots: `docs/screenshots/new-thread-card/`.
+
+**Session, 9 Dec 2026 (round 2): the side panel opens by itself for the stream on screen.**
+Charles picked "Auto-open, focused stream only" (the Open Vetta comparison advised that only the
+stream on screen may open the panel). `shell/autopanel.rs`: when the open stream's running reply
+finishes an edit, the support card opens on Changes; when a command it ran prints a localhost
+address, the card opens that page in the Browser (the page wins over the diff). A background stream
+never moves the screen; steps already there when you open a stream are history; if you shut the
+card a reply opened, that reply leaves it shut; a card already open on another tab stays put and
+the panel only joins its tabs. Hooked on core's change notice (`watch`), not on every render. Not
+done: the Open Vetta report's panel registry in place of `enum Panel`; Terminal is the dock, not a
+support panel, so a command does not open it. Shots: `docs/screenshots/auto-panel/` (the fake
+`claude` now commits a file and edits it so Changes has a diff).
 
 **Session, 9 Dec 2026: stream boxes move like Tuff UI's coding agent, bouncier and a little slower.**
 Charles: study tuffui.com/components/coding-agent (shell, action boxes that update in place,
