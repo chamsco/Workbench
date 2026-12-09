@@ -2991,7 +2991,10 @@ impl Render for Cauldron {
                 let cut = false;
                 // Split panes are cards of their own on the frame, like the support card (Charles,
                 // 21 Nov 05:10Z): the host card paints nothing under them.
-                let under = if split { None } else { self.glass_under("main", card_r, (w, h), dark, pal, moving, window) };
+                // `CAULDRON_CARD_FLAT=1` (a variant Charles asked to compare, 9 Dec): the stream sits
+                // on the frame itself, no fill, border or shadow of its own.
+                let flat = std::env::var_os("CAULDRON_CARD_FLAT").is_some() && !split;
+                let under = if split || flat { None } else { self.glass_under("main", card_r, (w, h), dark, pal, moving, window) };
                 let plane = if split { None } else { self.plane_under(card_r, under.is_none() && self.settings.is_none() && self.familiar.is_none() && !self.paged(), new_screen, dark, moving, window, cx) };
 
                 let glass = under.is_some();
@@ -3014,13 +3017,13 @@ impl Render for Cauldron {
                     // Pushed by the folded sidebar's band: rounder corners on the left, so the
                     // card reads as tucked under the band.
                     .when_live(push > 0.5 && !cut, |d| d.rounded_tl(px(radius::INSET)).rounded_bl(px(radius::INSET)))
-                    .when_live(!glass && !split, |d| d.bg(backdrop::card_bg(self.painting, pal)))
-                    .when_live(!split, |d| d.shadow(lift(Lift::Frame, pal)))
+                    .when_live(!glass && !split && !flat, |d| d.bg(backdrop::card_bg(self.painting, pal)))
+                    .when_live(!split && !flat, |d| d.shadow(lift(Lift::Frame, pal)))
                     .children(under.unwrap_or_default())
                     .children(fog)
                     .children(plane)
                     .border_1()
-                    .border_color(if split { gpui_kit::transparent_black() } else { c(pal.line_strong) })
+                    .border_color(if split || flat { gpui_kit::transparent_black() } else { c(pal.line_strong) })
                     .text_color(fg3)
                     .child(head.test_support())
                     .child(div().id("tools-band").w(px(body_w)).h(px(tools_band)).flex_none().test_support())
