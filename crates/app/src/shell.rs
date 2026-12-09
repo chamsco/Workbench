@@ -2020,6 +2020,9 @@ const CLOSE_GAP: f32 = 6.0;
 const CLOSE_W: f32 = 18.0 + CLOSE_GAP + 2.0;
 /// The + after the tabs, as tall as a tab.
 const ADD_W: f32 = metric::TAB_H;
+
+/// The support card's tab row, under the window's row: the tabs and 5px above them.
+const SUPPORT_TAB_ROW: f32 = metric::TAB_H + metric::HEAD_IN - 1.0;
 /// The new stream's bar at the bottom of its card: usage and the stages.
 const STAGE_H: f32 = 32.0;
 /// The pinned coordinator tab is at most this wide.
@@ -3028,16 +3031,18 @@ impl Render for Cauldron {
             // tab at the top"): the header is a shade darker, the open tab takes the body's own
             // fill with rounded top corners and runs into it, the others sit flat on the strip with
             // a hairline between them.
-            let tab_fill = ca(pal.fg, 0.08);
+            // The tabs sit on the app's frame, not on a card (Charles, 9 Dec, after Vetta): only the
+            // body is a card, and the open tab wears the body's fill and border and runs into it.
+            let tab_fill = backdrop::card_bg(self.painting, pal);
             // The tabs get a row of their own under the window's row (Charles, 9 Dec: "the tabs
             // right under it ... I don't mind having that gap on top"): the top row stays empty, a
             // drag area under the caption buttons, so long tabs never run under them.
             let mut shead = div()
                 .id("support-tabs")
-                .h(px(metric::TAB_H + 2.0 * (metric::HEAD_IN - 1.0)))
+                .h(px(SUPPORT_TAB_ROW))
                 .flex_none()
                 .flex()
-                .items_center()
+                .items_end()
                 .gap(px(2.))
                 .pl(px(metric::HEAD_IN - 1.0))
                 .pr(px(metric::HEAD_IN - 1.0));
@@ -3071,8 +3076,8 @@ impl Render for Cauldron {
                         .pl(px(TAB_PAD + 2.0))
                         .pr(px(TAB_PAD - 2.0))
                         .rounded(px(radius::CONTROL))
-                        .when_live(on, |d| d.bg(tab_fill))
-                        .when_live(!on, |d| d.hover(|d| d.bg(ca(pal.fg, 0.05))))
+                        .when_live(on, |d| d.rounded_b(px(0.)).bg(tab_fill))
+                        .when_live(!on, |d| d.mb(px(4.)).hover(|d| d.bg(ca(pal.fg, 0.05))))
                         .when_live(rule, |d| d.child(div().absolute().left_0().top(px(8.)).bottom(px(8.)).w(px(1.)).bg(c(pal.line))))
                         .occlude()
                         .cursor_pointer()
@@ -3169,28 +3174,35 @@ impl Render for Cauldron {
                 let _ = shead;
                 pane("support", r).opacity(dp.alpha).flex().flex_col().pt(px(metric::HEAD_H + 6.)).child(below)
             } else {
+                // The frame's glass crop is cut for the whole rect; the body card is shorter, so it
+                // takes the card's own fill, which the open tab matches.
+                let _ = (under, glass);
+                let head_h = metric::HEAD_H + SUPPORT_TAB_ROW;
                 pane("support", r)
                     .opacity(dp.alpha)
                     .flex()
                     .flex_col()
-                    .overflow_hidden()
-                    .rounded(px(radius::PANEL))
-                    .when_live(!glass, |d| d.bg(backdrop::card_bg(self.painting, pal)))
-                    .shadow(lift(Lift::Frame, pal))
-                    .children(under.unwrap_or_default())
-                    .border_1()
-                    .border_color(c(pal.line_strong))
+                    .child(div().id("support-top").h(px(head_h)).flex_none().window_control_area(WindowControlArea::Drag))
                     .child(
                         div()
-                            .id("support-head")
-                            .flex_none()
+                            .id("support-body")
+                            .flex_1()
+                            .min_h_0()
                             .flex()
                             .flex_col()
-                            .child(div().id("support-top").h(px(metric::HEAD_H)).flex_none().window_control_area(WindowControlArea::Drag))
-                            .child(shead.test_support())
+                            .overflow_hidden()
+                            .rounded(px(radius::PANEL))
+                            .bg(tab_fill)
+                            // Stood on the frame, not sunk into it: a sunk top edge would darken the
+                            // body under the open tab, which must read as one piece with it.
+                            .shadow(lift(Lift::Card, pal))
+                            // No border: the fill is see-through, so a border under the open tab
+                            // would show through it and cut the two apart.
+                            .child(bodies)
                             .test_support(),
                     )
-                    .child(bodies)
+                    // The tabs over the body's top edge, the open one flush with it.
+                    .child(div().id("support-head").absolute().left_0().right_0().top(px(metric::HEAD_H)).child(shead.test_support()).test_support())
             };
             root = root.child(d.test_support());
             // The card's left edge drags its width, in the gap before it (Charles, 23 Nov).
