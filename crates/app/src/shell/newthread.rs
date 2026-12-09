@@ -71,6 +71,8 @@ pub(crate) struct Start {
     /// The front card's bounds as last laid out, and whether the pointer was near it on the last
     /// move: the dotted edge follows the pointer only while it is close (`dot_edge`).
     glow: std::rc::Rc<std::cell::Cell<(Option<Bounds<Pixels>>, bool)>>,
+    /// The folder was picked by hand (Cauldron workspace included): no more auto-picking it.
+    pub(crate) folder_forced: bool,
 }
 
 /// The route a new thread gets: the default chat model, else Claude Code if it is installed.
@@ -93,7 +95,7 @@ pub(super) const PLAN_PLACEHOLDER: &str = "Describe what to plan. Nothing is edi
 pub(super) const REPLY_PLACEHOLDER: &str = "Reply, @ for files, / for commands";
 pub(super) const REPLY_PLAN_PLACEHOLDER: &str = "Ask for a plan. Nothing is edited until you approve it.";
 /// The box's width (the board's `.box`).
-const BOX_W: f32 = 600.0;
+const BOX_W: f32 = 520.0;
 
 pub(super) fn mime(name: &str) -> &'static str {
     match name.rsplit('.').next().map(str::to_ascii_lowercase).as_deref() {
@@ -157,6 +159,15 @@ impl Cauldron {
             _ => {}
         });
         self.start.input = Some((st, sub));
+    }
+
+    /// The folder a new stream works in: the one picked by hand, else the recent folder the ask
+    /// names (`auto_folder`). None is a fresh folder in the Cauldron workspace.
+    pub(super) fn start_folder(&self, text: &str) -> Option<String> {
+        if self.start.folder_forced || self.start.folder.is_some() {
+            return self.start.folder.clone();
+        }
+        auto_folder(text, &Prefs::load().projects)
     }
 
     /// Why Start cannot run now, if it cannot.
@@ -255,8 +266,10 @@ impl Cauldron {
                 }
             }
         }
-        // No folder picked: the stream gets its own project folder in the Cauldron workspace.
-        let project = self.start.folder.clone().or_else(|| Some(Prefs::new_stream_folder(&text).display().to_string()));
+        // The folder picked by hand, else the recent one the ask names; with neither, the stream
+        // gets its own project folder in the Cauldron workspace.
+        let picked = self.start_folder(&text);
+        let project = picked.clone().or_else(|| Some(Prefs::new_stream_folder(&text).display().to_string()));
         let t = chats.create_in(route, Scope { project: project.clone(), ..Scope::default() });
         let sent = (|| {
             use base64::Engine;
@@ -266,7 +279,7 @@ impl Cauldron {
         if let Err(e) = sent {
             let _ = chats.delete(&t.id);
             // The folder made for it, still empty, goes too.
-            if self.start.folder.is_none() {
+            if picked.is_none() {
                 if let Some(p) = &project {
                     let _ = std::fs::remove_dir(p);
                 }
@@ -339,6 +352,7 @@ impl Cauldron {
                         prefs.touch_project(&dir);
                         prefs.save();
                         c.start.folder = Some(dir);
+                        c.start.folder_forced = true;
                         c.start.folder_menu = false;
                         cx.notify();
                     });
@@ -512,17 +526,32 @@ impl Cauldron {
             .when(has_text, |d| d.child(start_btn))
             .test_support();
 
-        // The header: a grid mark, what the mode means, and on the right the folder and the machine.
-        let folder_name = self.start.folder.as_deref().map_or_else(|| "Cauldron workspace".to_string(), |p| p.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(p).to_string());
-        let folder = dd("nt-folder")
+        // The shell's header (Tuff UI's ShellHeader): a grid mark and "Looking at" the workspace.
+        // With nothing picked by hand it follows the ask (`auto_folder`); a click forces one.
+        let typed = input.read(cx).value().to_string();
+        let shown = self.start_folder(&typed);
+        let auto = !self.start.folder_forced && self.start.folder.is_none();
+        let folder_name = shown.as_deref().map_or_else(|| "Cauldron workspace".to_string(), |p| p.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(p).to_string());
+        let folder = div()
+            .id("nt-folder")
             .relative()
-            .h(px(24.))
+            .h(px(26.))
             .min_w_0()
             .flex_shrink(1.)
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .px(px(6.))
+            .ml(px(-6.))
+            .rounded(px(radius::CONTROL))
+            .text_size(px(13.))
+            .cursor_pointer()
+            .hover(|d| d.bg(c(pal.hover)))
             .aria_label(folder_name.clone())
+            .aria_description(if auto { "Picked from what you type; click to choose" } else { "Chosen by hand" })
             .aria_expanded(self.start.folder_menu)
-            .child(glyph("folder", 13., fg3))
-            .child(div().min_w_0().truncate().child(folder_name))
+            .child(div().flex_none().text_color(fg3).child("Looking at"))
+            .child(div().min_w_0().truncate().text_color(fg).child(folder_name))
             .child(glyph("chevron-down", 12., fg3))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.start.folder_menu = !this.start.folder_menu;
@@ -530,34 +559,38 @@ impl Cauldron {
                 this.start.plus_menu = false;
                 cx.notify();
             }))
-            .when(self.start.folder_menu, |d| d.child(deferred(div().absolute().top(px(28.)).right_0().child(self.folder_menu(pal, cx))).with_priority(2)))
+            .when(self.start.folder_menu, |d| d.child(deferred(div().absolute().top(px(30.)).left_0().child(self.folder_menu(pal, cx))).with_priority(2)))
             .test_support();
-        let status = if self.start.sending { "Starting the stream…".to_string() } else { format!("{} mode", MODES[mode].0) };
         let head = div()
             .id("nt-head")
-            .h(px(40.))
+            .h(px(38.))
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(8.))
-            .pl(px(14.))
-            .pr(px(8.))
-            .border_b_1()
-            .border_color(c(pal.line))
+            .gap(px(10.))
+            .pl(px(12.))
+            .pr(px(4.))
             .child(grid_mark(fg2))
-            .child(div().id("nt-status").min_w_0().flex_1().truncate().text_size(px(13.)).text_color(fg2).aria_label(status.clone()).child(status).test_support())
             .child(folder)
+            .when(auto && shown.is_some(), |d| d.child(div().flex_none().text_size(px(11.)).text_color(fg3).child("auto")))
+            .child(div().flex_1())
             .child(self.machine_chip(pal, cx))
             .test_support();
 
+        // The panel set into the shell (Tuff UI's Panel): the editor in large type, then the bar.
+        let panel_edge = if focused { body_line(pal, true) } else if self.plan { c(pal.accent) } else { gpui::transparent_black() };
         let nt_box = div()
             .id("nt-box")
             .flex()
             .flex_col()
-            .min_h(px(168.))
-            .child(head)
+            .min_h(px(132.))
+            .rounded(px(PANEL_R))
+            .border_1()
+            .border_color(panel_edge)
+            .bg(super::well_fill(self.painting, pal, super::backdrop::GLASS_COMPOSER))
+            .shadow(super::lift(super::Lift::Well, pal))
             .child(div().id("nt-input").flex_1().pt(px(10.)).px(px(4.)).text_color(c(pal.fg)).child(Textarea::new(&input).appearance(false).text_size(px(17.)).line_height(px(26.))).test_support())
-            .child(div().pl(px(10.)).pr(px(10.)).pb(px(10.)).pt(px(6.)).child(tools))
+            .child(div().pl(px(8.)).pr(px(8.)).pb(px(8.)).pt(px(4.)).child(tools))
             .test_support();
         // What the box says under it: why Start waits, a refusal, or a machine's answer.
         let line = |id: &'static str, text: String, col: Hsla| div().id(id).mt(px(10.)).px(px(6.)).text_size(px(12.)).line_height(px(17.)).text_color(col).aria_label(text.clone()).child(text).test_support();
@@ -575,9 +608,9 @@ impl Cauldron {
             .test_support();
         let tray_open = self.start.route_menu == Some(super::subs::PickFor::New);
         let stacked = super::subs::tray_stacked();
-        // The card: a deep surface with a quiet edge; focus or Plan still light the edge.
-        let edge = if focused { body_line(pal, true) } else if self.plan { c(pal.accent) } else { c(pal.line_strong) };
-        let glass = |d: gpui::Stateful<Div>| d.shadow(super::lift(super::Lift::Well, pal)).border_1().border_color(edge).bg(card_fill(pal)).rounded(px(CARD_R));
+        // The shell (Tuff UI's Shell, Charles 9 Dec): the house button's face and lift on the
+        // outer frame, so it stands up like a control; the header and the panel sit inside it.
+        let glass = |d: gpui::Stateful<Div>| d.button_face(pal).shadow(super::lift(super::Lift::Button, pal)).rounded(px(CARD_R)).px(px(6.)).pb(px(6.));
         let glow = self.start.glow.clone();
         // The dotted edge that follows the pointer, drawn over the card; it records the card's
         // bounds so the screen's mouse-move only repaints while the pointer is near it.
@@ -613,10 +646,11 @@ impl Cauldron {
             let line = c(if self.painting { pal.line_strong } else { pal.line });
             let (gap, tray_h) = (super::subs::STACK_GAP, super::subs::STACK_OPEN_H);
             let fit = self.start.fit.clone();
-            let front = glass(div().id("nt-front").relative().flex().flex_col().p(px(3.)))
+            let front = glass(div().id("nt-front").relative().flex().flex_col())
+                .child(dots())
+                .child(head)
                 .when_some(self.files_tray(pal, cx), |d, t| d.child(t))
                 .child(nt_box)
-                .child(dots())
                 .when(!tray_open, |d| d.child(canvas(move |b, _, _| fit.set((f32::from(b.bottom()), fit.get().1)), |_, _, _, _| {}).absolute().inset_0()))
                 .test_support();
             if tray_open {
@@ -647,7 +681,7 @@ impl Cauldron {
                 nt_stack.flex_col().child(front)
             }
         } else {
-            glass(nt_stack.flex_col().p(px(3.))).when_some(self.files_tray(pal, cx), |d, t| d.child(t)).child(nt_box).when_live(tray_open, |d| d.child(self.route_tray(pal, cx))).child(dots())
+            glass(nt_stack.flex_col()).child(dots()).child(head).when_some(self.files_tray(pal, cx), |d, t| d.child(t)).child(nt_box).when_live(tray_open, |d| d.child(self.route_tray(pal, cx)))
         }
         .test_support();
         // The picker opens downward: the stack gives back its growth as a negative margin, so the
@@ -852,6 +886,7 @@ impl Cauldron {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.start.folder = p.clone();
+                        this.start.folder_forced = true;
                         this.start.folder_menu = false;
                         cx.notify();
                     }))
@@ -1081,8 +1116,31 @@ impl Cauldron {
     }
 }
 
+/// The recent folder an ask is about (Charles, 9 Dec: "it auto finds the right workspace, but
+/// you can click and force one"): the one whose name's words (split on - _ . and space, 3+
+/// letters) appear most in the ask, the more recent on a tie. None when no name is mentioned.
+pub(super) fn auto_folder(ask: &str, recent: &[String]) -> Option<String> {
+    let words = |s: &str| s.to_lowercase().split(|ch: char| !ch.is_alphanumeric()).filter(|w| w.len() >= 3).map(str::to_string).collect::<Vec<_>>();
+    let said = words(ask);
+    if said.is_empty() {
+        return None;
+    }
+    let mut best: Option<(usize, &String)> = None;
+    for p in recent {
+        let name = p.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(p);
+        let hits = words(name).iter().filter(|w| said.contains(w)).count();
+        if hits > 0 && best.is_none_or(|(b, _)| hits > b) {
+            best = Some((hits, p));
+        }
+    }
+    best.map(|(_, p)| p.clone())
+}
+
 /// The new-stream card's corner radius (the reference card is rounder than the shell's 10).
-const CARD_R: f32 = 16.0;
+const CARD_R: f32 = 22.0;
+
+/// The panel's radius inside the shell (Tuff: rounded-2xl in a 22px shell with 6px padding).
+const PANEL_R: f32 = 16.0;
 
 /// The card's mode, as the pill and its menu name them: label, what it means, icon. The order
 /// matches `self.ask` / `self.plan`: 0 Ask, 1 Plan, 2 Act.
@@ -1124,8 +1182,8 @@ fn cell_noise(i: i32, j: i32) -> f32 {
     (h & 0xffff) as f32 / 65535.0
 }
 
-/// The dotted edge (Charles, 9 Dec, after a reference shot): near the pointer the card's border
-/// turns into a run of dots, with a fainter field of dots just inside it, fading with distance.
+/// The dither (Charles, 9 Dec, after a reference shot): near the pointer the shell's border turns
+/// into a run of dots, with a field of finer dots across the shell's frame, fading with distance.
 /// Signed distance of a rounded rectangle; dots sit on a 4px grid so they read as a pattern.
 fn dot_edge(window: &mut Window, b: Bounds<Pixels>, m: Point<Pixels>, ink: Rgb) {
     let (l, t) = (f32::from(b.left()), f32::from(b.top()));
@@ -1140,12 +1198,7 @@ fn dot_edge(window: &mut Window, b: Bounds<Pixels>, m: Point<Pixels>, ink: Rgb) 
         let qy = (y - hh).abs() - (hh - r);
         (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r
     };
-    // How close the pointer is to the edge itself: the effect lives on the border.
-    let near_edge = (1.0 - sdf(mx, my).abs() / GLOW_R).clamp(0.0, 1.0);
-    if near_edge <= 0.0 {
-        return;
-    }
-    let fade = |x: f32, y: f32| (1.0 - ((x - mx).powi(2) + (y - my).powi(2)).sqrt() / GLOW_R).max(0.0).powf(1.5) * near_edge;
+    let fade = |x: f32, y: f32| (1.0 - ((x - mx).powi(2) + (y - my).powi(2)).sqrt() / GLOW_R).max(0.0).powf(1.5);
     let dot = |window: &mut Window, x: f32, y: f32, s: f32, a: f32| window.paint_quad(fill(Bounds::new(point(px(l + x - s / 2.0), px(t + y - s / 2.0)), size(px(s), px(s))), ca(ink, a.min(1.0))));
     // The edge: dots every 4px along the border itself (half a px in), straight runs and arcs.
     let (sw, sh) = (w - 2.0 * r, h - 2.0 * r);
@@ -1183,8 +1236,9 @@ fn dot_edge(window: &mut Window, b: Bounds<Pixels>, m: Point<Pixels>, ink: Rgb) 
         }
         u += 4.0;
     }
-    // The field: a 4px grid of finer dots in a band inside the edge, thinning inward, a fixed
-    // sparkle per cell so it reads as data rather than a blur.
+    // The field: a 4px grid of finer dots across the shell, a fixed sparkle per cell so it reads
+    // as data rather than a blur. Drawn under the header and the panel, so it shows only in the
+    // shell's frame around the panel (Charles, 9 Dec: "inside the shell, not the box").
     let step = 4.0;
     let (i0, i1) = (((mx - GLOW_R) / step).floor().max(0.0) as i32, ((mx + GLOW_R) / step).ceil().min(w / step) as i32);
     let (j0, j1) = (((my - GLOW_R) / step).floor().max(0.0) as i32, ((my + GLOW_R) / step).ceil().min(h / step) as i32);
@@ -1192,10 +1246,10 @@ fn dot_edge(window: &mut Window, b: Bounds<Pixels>, m: Point<Pixels>, ink: Rgb) 
         for i in i0..=i1 {
             let (x, y) = (i as f32 * step + 2.5, j as f32 * step + 2.5);
             let e = -sdf(x, y);
-            if !(3.5..=26.0).contains(&e) || cell_noise(j, i) < 0.3 {
+            if e < 3.0 || cell_noise(j, i) < 0.25 {
                 continue;
             }
-            let a = 0.75 * fade(x, y) * (1.0 - e / 26.0).powf(1.4) * (0.3 + 0.7 * cell_noise(i, j));
+            let a = 0.7 * fade(x, y) * (0.3 + 0.7 * cell_noise(i, j));
             if a > 0.03 {
                 dot(window, x, y, 1.2, a);
             }
@@ -1383,6 +1437,17 @@ mod tests {
             }
         }
     }
+    /// The workspace follows the ask: the recent folder it names, the more recent on a tie, and
+    /// none when it names none (then the stream gets a fresh folder).
+    #[::core::prelude::v1::test]
+    fn the_workspace_follows_the_folder_the_ask_names() {
+        let recent = ["/home/me/code/landing-page".to_string(), "/home/me/code/router".to_string(), "C:\\work\\Landing".to_string()];
+        assert_eq!(super::auto_folder("Fix the hero on the landing page", &recent).as_deref(), Some("/home/me/code/landing-page"), "two words beat one");
+        assert_eq!(super::auto_folder("landing copy tweak", &recent).as_deref(), Some("/home/me/code/landing-page"), "a tie goes to the more recent");
+        assert_eq!(super::auto_folder("Router weights are off", &recent).as_deref(), Some("/home/me/code/router"), "case is ignored");
+        assert_eq!(super::auto_folder("write a haiku", &recent), None);
+    }
+
     use super::super::thread::tests::open;
     use super::super::Cauldron;
     use super::body_line;
@@ -1416,19 +1481,19 @@ mod tests {
             }
             let (bx, by, bw, bh) = rect(window, "nt-box");
             let (cx0, cy0, cw, ch) = rect(window, "new-thread-screen");
-            assert_eq!(rect(window, "nt-stack").2, 600f32.min(cw - 48.0), "the Tight tiles board's 600, or the card's inside less its padding");
+            assert_eq!(rect(window, "nt-stack").2, super::BOX_W.min(cw - 48.0), "the card's width, or the screen's inside less its padding");
             assert!(bh >= 79.0, "at least the board's box with one line: {bh}");
             assert!(((bx + bw / 2.0) - (cx0 + cw / 2.0)).abs() <= 1.0, "centred across the card");
             assert!(((by + bh / 2.0) - (cy0 + ch / 2.0)).abs() <= 60.0, "about the middle of the card");
-            // The card (Charles, 9 Dec): the folder and the machine in the header above the editor;
-            // +, the mode, the model and Ask first in the bar under it; all inside the box.
+            // The shell (Charles, 9 Dec): "Looking at" the folder and the machine in its header,
+            // above the panel; +, the mode, the model and Ask first in the panel's bar.
             let (fx, fy, _, _) = rect(window, "nt-folder");
             let (mx, my, mw, _) = rect(window, "machine");
             let (_, iy, _, ih) = rect(window, "nt-input");
             let (tx, ty, tw, _) = rect(window, "nt-trust");
             let (rx, ry, rw, _) = rect(window, "nt-model");
             let (ox, oy, _, _) = rect(window, "nt-mode");
-            assert!(fx < mx && fy < iy && my < iy && fy > by, "folder then machine, in the header");
+            assert!(fx < mx && fy + 26.0 <= by && my + 24.0 <= by, "folder then machine, in the header above the panel");
             assert!(ty >= iy + ih && ry >= iy + ih && oy >= iy + ih && ty < by + bh, "mode, model and Ask first in the bar under the editor");
             assert!(ox < rx && rx + rw <= tx, "the mode, the model, then Ask first");
             assert!(tx + tw <= bx + bw && rx + rw <= bx + bw && mx + mw <= bx + bw, "inside the box's width");
