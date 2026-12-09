@@ -1976,6 +1976,10 @@ mod tests {
             assert!(window.try_find("effort-panel").is_none() && window.try_find("nt-card").is_none(), "folded");
         })
         .unwrap();
+        // The prefs file is shared by the suite: put the effort back.
+        let mut p = Prefs::load();
+        p.cli_effort = None;
+        p.save();
     }
 
     /// Picker v2 in a stream: a tray on top of the chat box with the star and CLI rail, a family
