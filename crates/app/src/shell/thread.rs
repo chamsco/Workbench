@@ -801,6 +801,10 @@ impl Cauldron {
                 }
             }
         }
+        // A stream with no folder yet goes where its ask points, as the new stream's card does.
+        if let Some(dir) = self.thread.as_ref().filter(|t| t.id == id && t.project.is_none()).and_then(|_| super::newthread::auto_folder(&text, &Prefs::load().projects)) {
+            self.point_stream_at(&id, Some(dir));
+        }
         let Some((_, chats)) = self.core.as_ref() else { return };
         let chats = chats.clone();
         // The files added with + go along (read first, so a bad one sends nothing).
@@ -824,6 +828,130 @@ impl Cauldron {
         }
         self.refresh();
         cx.notify();
+    }
+
+    /// Points a stream at a folder from its shell's "Looking at" menu, or the folder its first
+    /// ask named. The CLI's session starts fresh there (`Chats::set_project`).
+    pub(super) fn point_stream_at(&mut self, id: &str, project: Option<String>) {
+        if let Some(dir) = &project {
+            let mut prefs = Prefs::load();
+            prefs.touch_project(dir);
+            prefs.save();
+        }
+        let res = self.core.as_ref().map(|(_, chats)| chats.set_project(id, project.clone()));
+        match res {
+            Some(Err(e)) => self.send_error = Some(format!("Couldn't set the folder: {e}")),
+            _ => {
+                if let Some(t) = self.thread.as_mut().filter(|t| t.id == id) {
+                    t.project = project;
+                }
+            }
+        }
+    }
+
+    /// The shell around an open stream's box (Tuff UI's Shell, as on the new stream's card,
+    /// Charles 9 Dec): the house button's face and lift, a header "Looking at" the stream's folder
+    /// with where it runs on the right, and the dither in the frame near the pointer. Its own
+    /// frame keeps `thread_view`'s stack small (debug tests overflowed).
+    #[inline(never)]
+    fn reply_shell(&self, t: &Thread, composer: Stateful<Div>, ctx_bar: Option<impl IntoElement>, short: bool, pal: &'static Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (fg, fg2, fg3) = (c(pal.fg), c(pal.fg2), c(pal.fg3));
+        let input = self.composer.as_ref().expect("made in render").0.clone();
+        let typed = input.read(cx).value().to_string();
+        let auto = t.project.is_none().then(|| super::newthread::auto_folder(&typed, &Prefs::load().projects)).flatten();
+        let shown = t.project.clone().or_else(|| auto.clone());
+        let folder_name = shown.as_deref().map_or_else(|| "Cauldron workspace".to_string(), |p| p.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(p).to_string());
+        let menu_open = self.start.reply_folder_menu;
+        let folder = div()
+            .id("reply-folder")
+            .relative()
+            .h(px(26.))
+            .min_w_0()
+            .flex_shrink(1.)
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .px(px(6.))
+            .ml(px(-6.))
+            .rounded(px(radius::CONTROL))
+            .text_size(px(13.))
+            .cursor_pointer()
+            .hover(|d| d.bg(c(pal.hover)))
+            .aria_label(folder_name.clone())
+            .aria_description(if auto.is_some() { "Picked from what you type; click to choose" } else { "Click to point this stream at another folder" })
+            .aria_expanded(menu_open)
+            .child(div().flex_none().text_color(fg3).child("Looking at"))
+            .child(div().min_w_0().truncate().text_color(fg).child(folder_name))
+            .child(glyph("chevron-down", 12., fg3))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.start.reply_folder_menu = !this.start.reply_folder_menu;
+                cx.notify();
+            }))
+            .when(menu_open, |d| d.child(deferred(div().absolute().bottom(px(30.)).left_0().child(self.folder_menu(Some((t.id.clone(), t.project.clone())), pal, cx))).with_priority(3)))
+            .test_support();
+        let head = (!short).then(|| {
+            div()
+                .id("reply-head")
+                .h(px(36.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(10.))
+                .pl(px(12.))
+                .pr(px(10.))
+                .child(super::newthread::grid_mark(fg2))
+                .child(folder)
+                .when(auto.is_some(), |d| d.child(div().flex_none().text_size(px(11.)).text_color(fg3).child("auto")))
+                .child(div().flex_1())
+                .children(ctx_bar)
+                .test_support()
+        });
+        let glow = self.start.reply_glow.clone();
+        let ink = pal.fg;
+        let dots = canvas(
+            move |b, _, _| {
+                glow.set((Some(b), glow.get().1));
+                b
+            },
+            move |b, _, window, _| super::newthread::dot_edge(window, b, window.mouse_position(), ink),
+        )
+        .absolute()
+        .inset_0();
+        div()
+            .id("composer")
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w_full()
+            .max_w(px(super::newthread::BOX_W))
+            .mx_auto()
+            .button_face(pal)
+            .shadow(super::lift(super::Lift::Button, pal))
+            .rounded(px(super::newthread::CARD_R))
+            .px(px(6.))
+            .pb(px(6.))
+            .when(short, |d| d.pt(px(6.)))
+            .aria_label("Message the coordinator")
+            // Repaint the dither while the pointer is near the shell, and once as it leaves.
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+                let (b, was) = this.start.reply_glow.get();
+                let near = b.is_some_and(|b| super::newthread::near_card(b, e.position));
+                if near || was {
+                    this.start.reply_glow.set((b, near));
+                    cx.notify();
+                }
+            }))
+            .on_hover(cx.listener(|this, h: &bool, _, cx| {
+                if !*h {
+                    let (b, _) = this.start.reply_glow.get();
+                    this.start.reply_glow.set((b, false));
+                    cx.notify();
+                }
+            }))
+            .child(dots)
+            .children(head)
+            .child(composer.test_support())
     }
 
     /// The composer's input, made once with the window it lives in.
@@ -1498,13 +1626,15 @@ impl Cauldron {
             .text_size(px(13.))
             .child(Textarea::new(&input).appearance(false))
             .test_support();
+        // The panel set into the shell (Tuff UI's Panel), as on the new stream's card. In a very
+        // short pane it stands alone.
         let mut composer = div()
-            .id("composer")
+            .id(if tiny { "composer" } else { "composer-panel" })
             .flex_none()
             .flex()
-            .rounded(px(radius::SHELL))
+            .rounded(px(if tiny { radius::SHELL } else { super::newthread::PANEL_R }))
             .border_1()
-            .border_color(c(pal.line))
+            .border_color(if tiny { c(pal.line) } else if self.plan { c(pal.accent) } else { gpui::transparent_black() })
             .bg(super::well_fill(self.painting, pal, super::backdrop::GLASS_COMPOSER))
             // Set into the card like the frame: controls stand out, containers sit in (Charles,
             // 27 Nov, board direction B). The transcript fades out above it ("composer-fade").
@@ -1514,7 +1644,7 @@ impl Cauldron {
             // A very short pane: one row, the editor and Send, no chips.
             composer.items_center().gap(px(6.)).pl(px(12.)).pr(px(6.)).py(px(6.)).child(editor).child(action)
         } else {
-            composer.flex_col().gap(px(8.)).px(px(12.)).py(px(10.)).when_some(self.reply_files_el(pal, cx), |d, f| d.child(f)).child(editor).child(
+            composer.flex_col().gap(px(8.)).px(px(12.)).pt(px(10.)).pb(px(8.)).min_h(px(96.)).when_some(self.reply_files_el(pal, cx), |d, f| d.child(f)).child(editor).child(
                 div()
                     .flex()
                     .items_center()
@@ -1536,44 +1666,19 @@ impl Cauldron {
                             .on_click(cx.listener(|this, _, window, cx| this.pick_reply_files(window, cx)))
                             .test_support(),
                     )
-                    .when_live(!narrow, |d| d.child(self.trust_chip("trust", pal, cx)).child(self.plan_chip("plan", pal, cx)))
+                    // The new stream's bar (Charles, 9 Dec: "the same design"): +, the mode pill,
+                    // the model and effort, then Ask first and Send on the right.
+                    .when_live(!narrow, |d| d.child(self.mode_pill("mode", pal, cx)))
+                    .child(div().flex().items_center().gap(px(4.)).min_w_0().flex_shrink(1.).child(self.route_chip("route", super::subs::PickFor::Thread(t.id.clone()), Some(&t.route), pal, cx)).child(effort_chip.flex_none().test_support()))
                     .child(div().flex_1())
-                    // In a narrow pane the route chip gives way first, so Send stays in view.
-                    .child(self.route_chip("route", super::subs::PickFor::Thread(t.id.clone()), Some(&t.route), pal, cx))
-                    .child(effort_chip.flex_none().test_support())
+                    .when_live(!narrow, |d| d.child(self.trust_chip("trust", pal, cx)))
                     .child(action),
             )
         };
-        // The model picker (Charles, 21 Nov: "a top rail on top ... on the chat box"): a tray as
-        // wide as the box, rising from its top edge.
-        if self.start.route_menu == Some(super::subs::PickFor::Thread(t.id.clone())) {
-            // Square on top under the tray, so the two read as one card.
-            composer = composer.rounded_t(px(0.));
-            let tray = self.model_picker(super::subs::PickFor::Thread(t.id.clone()), Some(&t.route), pal, cx);
-            composer = composer.relative().child(
-                deferred(
-                    div()
-                        .id("pick-tray")
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .bottom(relative(1.))
-                        .child(tray)
-                        .test_support()
-                        .with_animation("pick-rise", super::motion::anim(200.), |d, t| d.opacity(t)),
-                )
-                .with_priority(3),
-            );
-        }
-        // The slash list rises over the box like the model picker (slash.rs).
-        if let Some(list) = self.slash_el(pal, cx) {
-            composer = composer.relative().child(deferred(div().id("slash-tray").absolute().left_0().right_0().bottom(relative(1.)).pb(px(6.)).child(list).test_support()).with_priority(3));
-        }
         composer = self.slash_keys(composer, cx);
         if let Some(e) = &self.send_error {
             composer = composer.child(div().id("send-error").text_size(px(12.)).text_color(c(pal.bad)).aria_label(e.clone()).child(e.clone()).test_support());
         }
-
         // The stage bar: usage on the left. Tokens per thread are not in core, so cost only.
         let spent = cost(t);
         let usage = div()
@@ -1591,13 +1696,15 @@ impl Cauldron {
             .child(div().font_weight(FontWeight::SEMIBOLD).text_color(fg2).child(format!("${spent:.2}")))
             .test_support();
 
-        // The context bar over the box (the board's `.ctx`): where it runs, the branch, the worktree.
+        // Where it runs (the board's `.ctx`), now on the right of the shell's header: the branch,
+        // the machine, and a side stream's Send back.
         let ctx_bar = (!short).then(|| {
-            let item = |id: &'static str, icon: &'static str, text: String| div().id(id).flex().items_center().gap(px(5.)).aria_label(text.clone()).child(glyph(icon, 13., fg3)).child(text).test_support();
-            let mut bar = div().id("ctx-bar").flex().items_center().gap(px(14.)).px(px(12.)).text_size(px(11.5)).text_color(fg3).child(item("ctx-machine", "laptop", "This machine".into()));
+            let item = |id: &'static str, icon: &'static str, text: String| div().id(id).flex().flex_none().items_center().gap(px(5.)).aria_label(text.clone()).child(glyph(icon, 13., fg3)).child(text).test_support();
+            let mut bar = div().id("ctx-bar").flex().flex_none().items_center().gap(px(12.)).text_size(px(11.5)).text_color(fg3);
             if let Some(b) = t.project.as_deref().and_then(branch) {
                 bar = bar.child(item("ctx-branch", "git-branch", b));
             }
+            bar = bar.child(item("ctx-machine", "laptop", "This machine".into()));
             // No Worktree chip: it did nothing (Charles, 21 Nov), and moving an open stream to a new
             // folder would lose the CLI's session, which it finds by folder.
             // A side thread hands its work back to its stream, which judges it as its next turn.
@@ -1606,7 +1713,6 @@ impl Cauldron {
                 bar = bar.child(
                     div()
                         .id("send-back")
-                        .ml_auto()
                         .h(px(22.))
                         .px(px(8.))
                         .flex()
@@ -1633,6 +1739,36 @@ impl Cauldron {
             }
             bar.test_support()
         });
+        // The shell around the box (Tuff UI's Shell, as on the new stream's card, Charles 9 Dec):
+        // the house button's face and lift, a header "Looking at" the stream's folder, and the
+        // dither in the frame near the pointer. A very short pane keeps the bare box.
+        let mut composer = if tiny { composer } else { self.reply_shell(t, composer, ctx_bar, short, pal, cx) };
+        // The model picker (Charles, 21 Nov: "a top rail on top ... on the chat box"): a tray as
+        // wide as the box, rising from its top edge.
+        if self.start.route_menu == Some(super::subs::PickFor::Thread(t.id.clone())) {
+            // Square on top under the tray, so the two read as one card.
+            composer = composer.rounded_t(px(0.));
+            let tray = self.model_picker(super::subs::PickFor::Thread(t.id.clone()), Some(&t.route), pal, cx);
+            composer = composer.relative().child(
+                deferred(
+                    div()
+                        .id("pick-tray")
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom(relative(1.))
+                        .child(tray)
+                        .test_support()
+                        .with_animation("pick-rise", super::motion::anim(200.), |d, t| d.opacity(t)),
+                )
+                .with_priority(3),
+            );
+        }
+        // The slash list rises over the box like the model picker (slash.rs).
+        if let Some(list) = self.slash_el(pal, cx) {
+            composer = composer.relative().child(deferred(div().id("slash-tray").absolute().left_0().right_0().bottom(relative(1.)).pb(px(6.)).child(list).test_support()).with_priority(3));
+        }
+
         // The stream's map on the thread's left (the board's `.mm`): every message at its place in
         // the whole stream, scaled to the rail (replies long, yours short). It follows the scroll; a
         // click or a drag on it scrolls there (Charles, 22 Nov).
@@ -1667,7 +1803,6 @@ impl Cauldron {
                     // The plan sits on the box, over where it runs (Charles, 22 Nov).
                     .children(self.done_el(t, pal, cx))
                     .children(self.plan_el(t, pal, cx))
-                    .children(ctx_bar)
                     .child(composer.test_support()),
             )
             .when_live(!short, |d| d.child(div().flex().items_end().justify_between().gap(px(8.)).child(usage).children(self.usage_badges(pal))))
@@ -1812,14 +1947,18 @@ pub(super) mod tests {
             window.render_frame(cx);
             assert_eq!(window.find("ctx-machine").label(), Some("This machine"));
             assert!(window.try_find("ctx-branch").is_none(), "no .git in the test folder, no branch");
-            let (bar, comp) = (super::super::tests::rect(window, "ctx-bar"), super::super::tests::rect(window, "composer"));
-            assert!(bar.bottom() <= comp.y, "the context bar sits over the box");
+            // The shell (Charles, 9 Dec): where it runs sits in its header, over the panel.
+            let r = |id: &'static str| super::super::tests::rect(window, id);
+            let (bar, shell, panel) = (r("ctx-bar"), r("composer"), r("composer-panel"));
+            assert!(bar.y >= shell.y && bar.bottom() <= panel.y, "the context bar sits in the shell's header, over the panel");
+            assert!(panel.x > shell.x && panel.right() < shell.right() && panel.bottom() < shell.bottom(), "the panel is set inside the shell");
             assert!(window.try_find("ticks").is_none(), "one response: no ticks");
-            assert_eq!(window.find("plan").label(), Some("Plan"));
-            window.click("plan", cx);
+            // The mode pill, as on the new stream's card: Plan picked from its menu.
+            window.click("mode", cx);
             window.render_frame(cx);
-            assert_eq!(window.find("plan").selected(), Some(true), "Ask · Plan · Act: Plan picked");
-            assert_eq!(window.find("plan-act").selected(), Some(false));
+            window.click(("mode-opt", 1usize), cx);
+            window.render_frame(cx);
+            assert_eq!(window.find("mode").label(), Some("Plan"));
             window.click(("thread", 1usize), cx);
             window.click("composer-input", cx);
             window.input("What would you change?", cx);
@@ -1830,6 +1969,35 @@ pub(super) mod tests {
         let t = chats.peek("t2").unwrap();
         assert_eq!(t.messages[0].text, "What would you change?");
         assert!(t.messages[0].plan, "sent as a plan");
+    }
+
+    /// The shell's "Looking at" on an open stream: a stream with no folder takes the recent folder
+    /// its ask names when it sends; one that has a folder keeps it.
+    #[gpui_kit::test]
+    fn a_folderless_stream_goes_where_its_ask_points(cx: &mut TestAppContext) {
+        let _prefs = prefs_guard();
+        let mut p = Prefs::load();
+        let saved = p.projects.clone();
+        p.projects = vec!["/home/me/code/router".into()];
+        p.save();
+        let (handle, chats) = open(cx);
+        for (row, id) in [(0usize, "t1"), (1, "t2")] {
+            cx.update_window(handle.into(), |_, window, cx| {
+                window.render_frame(cx);
+                window.click(("thread", row), cx);
+                window.click("composer-input", cx);
+                window.input("Router weights are off", cx);
+                window.press("enter", cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            assert!(!chats.peek(id).unwrap().messages.is_empty(), "{id} sent");
+        }
+        let mut p = Prefs::load();
+        p.projects = saved;
+        p.save();
+        assert_eq!(chats.peek("t2").unwrap().project.as_deref(), Some("/home/me/code/router"), "no folder: the one the ask names");
+        assert_eq!(chats.peek("t1").unwrap().project.as_deref(), Some("C:\\code\\Cauldron"), "a stream's own folder stays");
     }
 
     /// One temp prefs file for the whole test process, set once and never unset: env vars are
