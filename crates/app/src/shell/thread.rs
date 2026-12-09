@@ -296,6 +296,22 @@ fn status_line(i: usize, label: String, writing: bool, since: Option<u64>, now: 
 }
 
 /// The settings a send carries: the saved prefs, and Plan mode when it is on.
+/// Your bubble (Charles, 9 Dec: stronger, "a bubble effect"): a fuller face, and a hard edge
+/// on the bottom right that melts into a soft shadow below.
+fn bubble<E: Styled>(d: E, pal: &Palette) -> E {
+    let dark = pal.panel.0 < 0x80;
+    let sh = |x: f32, y: f32, blur: f32, a: f32| gpui::BoxShadow { color: gpui::hsla(0., 0., 0., if dark { a } else { a * 0.35 }), offset: gpui::point(px(x), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset: false };
+    let (top, bottom) = if dark { (0x2e2e2e, 0x262626) } else { (0xf4f4f4, 0xe8e8e8) };
+    d.bg(linear_gradient(180., linear_color_stop(c(Rgb::hex(top)), 0.), linear_color_stop(c(Rgb::hex(bottom)), 1.)))
+        .border_1()
+        .border_color(ca(pal.fg, 0.10))
+        .shadow(vec![sh(3., 3., 0., 1.0), sh(4., 8., 8., 0.6), sh(2., 16., 24., 0.5)])
+}
+
+/// An open stream's box and transcript column: wider than the New stream card, using the room an
+/// open stream has on both sides (Charles, 9 Dec: "a little bit taller and wider").
+const REPLY_W: f32 = 800.0;
+
 pub(super) fn ctx(plan: bool) -> Ctx {
     Ctx { prefs: Prefs::load(), memory: None, agents: Some(agents()), plan, ask: false }
 }
@@ -868,7 +884,9 @@ impl Cauldron {
         let auto = self.auto_folder_open(t).then(|| super::newthread::auto_folder(&typed, &Prefs::load().projects)).flatten();
         let shown = t.project.clone().or_else(|| auto.clone());
         let folder_name = shown.as_deref().map_or_else(|| "Cauldron workspace".to_string(), |p| p.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(p).to_string());
-        let menu_open = self.start.reply_folder_menu;
+        // Once a stream has started its folder is fixed (Charles, 9 Dec): its CLI session lives there.
+        let locked = !t.messages.is_empty();
+        let menu_open = self.start.reply_folder_menu && !locked;
         let folder = div()
             .id("reply-folder")
             .relative()
@@ -882,18 +900,18 @@ impl Cauldron {
             .ml(px(-6.))
             .rounded(px(radius::CONTROL))
             .text_size(px(13.))
-            .cursor_pointer()
-            .hover(|d| d.bg(c(pal.hover)))
+            .when(!locked, |d| d.cursor_pointer().hover(|d| d.bg(c(pal.hover))))
             .aria_label(folder_name.clone())
-            .aria_description(if auto.is_some() { "Picked from what you type; click to choose" } else { "Click to point this stream at another folder" })
+            .aria_description(if locked { "Fixed once the stream has started" } else if auto.is_some() { "Picked from what you type; click to choose" } else { "Click to choose the folder" })
             .aria_expanded(menu_open)
             .child(div().flex_none().text_color(fg3).child("Looking at"))
             .child(div().min_w_0().truncate().text_color(fg).child(folder_name))
-            .child(glyph("chevron-down", 12., fg3))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.start.reply_folder_menu = !this.start.reply_folder_menu;
-                cx.notify();
-            }))
+            .when(!locked, |d| {
+                d.child(glyph("chevron-down", 12., fg3)).on_click(cx.listener(|this, _, _, cx| {
+                    this.start.reply_folder_menu = !this.start.reply_folder_menu;
+                    cx.notify();
+                }))
+            })
             .when(menu_open, |d| d.child(deferred(div().absolute().bottom(px(30.)).left_0().child(self.folder_menu(Some((t.id.clone(), t.project.clone())), pal, cx))).with_priority(3)))
             .test_support();
         let head = (!short).then(|| {
@@ -931,7 +949,7 @@ impl Cauldron {
             .flex_col()
             .flex_none()
             .w_full()
-            .max_w(px(super::newthread::BOX_W))
+            .max_w(px(REPLY_W))
             .mx_auto()
             .button_face(pal)
             .shadow(super::lift(super::Lift::Button, pal))
@@ -1296,7 +1314,7 @@ impl Cauldron {
                         .py(px(8.))
                         // Design system: your words are a quiet fill, in the reading size.
                         .rounded(px(12.))
-                        .bg(c(pal.selected))
+                        .map(|d| bubble(d, pal))
                         .text_size(px(14.))
                         .line_height(px(22.))
                         .text_color(fg)
@@ -1628,9 +1646,9 @@ impl Cauldron {
             // The multi-line editor pads itself by Size::Medium's 10/8px and ignores style
             // padding; pull it back so the text lines up with the chips under it.
             .mx(px(-10.))
-            .when_live(!tiny, |d| d.mt(px(-8.)))
+            .when_live(!tiny, |d| d.mt(px(-8.)).flex_1())
             .when_live(tiny, |d| d.my(px(-8.)).flex_1().min_w_0())
-            .text_size(px(13.))
+            .text_size(px(14.))
             .child(Textarea::new(&input).appearance(false))
             .test_support();
         // The panel set into the shell (Tuff UI's Panel), as on the new stream's card. In a very
@@ -1651,7 +1669,7 @@ impl Cauldron {
             // A very short pane: one row, the editor and Send, no chips.
             composer.items_center().gap(px(6.)).pl(px(12.)).pr(px(6.)).py(px(6.)).child(editor).child(action)
         } else {
-            composer.flex_col().gap(px(8.)).px(px(12.)).pt(px(10.)).pb(px(8.)).min_h(px(96.)).when_some(self.reply_files_el(pal, cx), |d, f| d.child(f)).child(editor).child(
+            composer.flex_col().gap(px(8.)).px(px(12.)).pt(px(12.)).pb(px(8.)).min_h(px(118.)).when_some(self.reply_files_el(pal, cx), |d, f| d.child(f)).child(editor).child(
                 div()
                     .flex()
                     .items_center()
@@ -1783,7 +1801,10 @@ impl Cauldron {
         let ticks = (map_turns.len() > 1).then(|| self.stream_map(&map_turns, pad_y, pal, cx));
         // Room on the left for the resting map, the same space on both its sides.
         let lead = (MAP_GAP * 2. + MAP_W - pad_x).max(0.);
-        let msgs = msgs.when_live(ticks.is_some(), |d| d.pl(px(lead))).on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()));
+        // The transcript reads in a centred column as wide as the box (Charles, 9 Dec); the room on
+        // its left is the map's, for scrolling fast.
+        let side = if bw > 0.0 { ((bw - 2. * pad_x - REPLY_W) / 2.).max(0.) } else { 0. };
+        let msgs = msgs.pl(px(if ticks.is_some() { lead.max(side) } else { side })).pr(px(side)).on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()));
         div()
             .id("thread")
             .relative()
@@ -1959,6 +1980,10 @@ pub(super) mod tests {
             let (bar, shell, panel) = (r("ctx-bar"), r("composer"), r("composer-panel"));
             assert!(bar.y >= shell.y && bar.bottom() <= panel.y, "the context bar sits in the shell's header, over the panel");
             assert!(panel.x > shell.x && panel.right() < shell.right() && panel.bottom() < shell.bottom(), "the panel is set inside the shell");
+            // A started stream's folder is fixed: its header opens no folder menu.
+            window.click("reply-folder", cx);
+            window.render_frame(cx);
+            assert!(window.try_find("folder-menu").is_none(), "no folder menu on a started stream");
             assert!(window.try_find("ticks").is_none(), "one response: no ticks");
             // The mode pill, as on the new stream's card: Plan picked from its menu.
             window.click("mode", cx);
