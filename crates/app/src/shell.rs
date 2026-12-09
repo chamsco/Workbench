@@ -1086,7 +1086,8 @@ impl Cauldron {
                                 .flex_col()
                                 .pb(px(6.))
                                 .rounded(px(radius::CONTROL))
-                                .when_live(on, |d| d.bg(c(pal.hover)))
+                                // The open stream wears the button's face and lift (Charles, 9 Dec).
+                                .when_live(on, |d| d.button_face(pal).shadow(lift(Lift::Button, pal)))
                                 .child(
                             div()
                                 .id(("thread", i))
@@ -2799,7 +2800,7 @@ impl Render for Cauldron {
                 f32::from(window.text_system().shape_line(SharedString::from(t.to_string()), px(12.5), &[run], None).width)
             };
             let mut text_w = measure(&head_title, FontWeight::MEDIUM, window);
-            let mut pill = div().flex().items_center().gap(px(4.)).px(px(TAB_PAD)).rounded(px(tabshape::PILL_R)).bg(c(pal.selected)).border_1().border_color(c(pal.line)).text_size(px(12.5)).text_color(fg3);
+            let mut pill = div().flex().items_center().gap(px(4.)).px(px(TAB_PAD)).rounded(px(tabshape::PILL_R)).button_face(pal).border_1().border_color(c(pal.line)).shadow(lift(Lift::Button, pal)).text_size(px(12.5)).text_color(fg3);
             if let Some(p) = self.thread.as_ref().filter(|_| self.settings.is_none()).and_then(|t| t.project.as_ref()) {
                 let folder = p.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(p).to_string();
                 text_w += measure(&format!("{folder} /"), FontWeight::NORMAL, window) + 4.0;
@@ -3002,7 +3003,7 @@ impl Render for Cauldron {
                         .gap(px(CLOSE_GAP))
                         .px(px(TAB_PAD))
                         .rounded(px(radius::CONTROL))
-                        .when_live(on, |d| d.bg(c(pal.selected)).border_1().border_color(c(pal.line)))
+                        .when_live(on, |d| d.button_face(pal).shadow(lift(Lift::Button, pal)))
                         .when_live(!on, |d| d.hover(|d| d.bg(c(pal.hover))))
                         .occlude()
                         .cursor_pointer()

@@ -289,7 +289,7 @@ impl Cauldron {
                 this.start.folder_menu = !this.start.folder_menu;
                 cx.notify();
             }))
-            .when(self.start.folder_menu, |d| d.child(deferred(div().absolute().top(px(32.)).left_0().child(self.folder_menu(pal, cx))).with_priority(2)))
+            .when(self.start.folder_menu, |d| d.child(deferred(div().absolute().top(px(32.)).left_0().child(self.folder_menu(None, pal, cx))).with_priority(2)))
             .test_support();
 
         let machine = wrap()
