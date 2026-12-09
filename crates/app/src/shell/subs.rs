@@ -11,15 +11,11 @@ use backspace_core::chat::{Route, RouteKind};
 use backspace_core::harnesses::Auth;
 use gpui_kit::prelude::FluentBuilder;
 
-/// The New stream box's picker is the stacked card (Settings > Appearance > Model picker); the
-/// default since Charles's 21 Nov ask ("expand down the stack from under").
+/// The New stream box's picker is the stream's picker in the shell's drawer (Settings >
+/// Appearance > Model picker); "unfold" shows Model tray A there instead.
 pub(crate) fn tray_stacked() -> bool {
     Prefs::load().model_tray.as_deref() != Some("unfold")
 }
-
-/// The stacked card's picker height once it has dropped out (picker v2 inside).
-pub(crate) const STACK_OPEN_H: f32 = super::picker::COLS_H;
-
 
 /// The new-stream tray's height once it has unfolded (Model tray A).
 pub(crate) const TRAY_OPEN_H: f32 = 216.0;

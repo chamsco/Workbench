@@ -77,6 +77,38 @@ pub(crate) struct Start {
     pub(crate) effort_open: bool,
     pub(crate) glide: super::effort::Glide,
     pub(crate) effort_track: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    /// The drawer under the panel: its height glides both ways on one curve.
+    drawer: std::rc::Rc<std::cell::Cell<Drawer>>,
+}
+
+/// The drawer's motion: the height it glides to, from where, since when, and what it shows
+/// (kept while it folds, so the content goes down with it). 1 picker, 2 effort, 3 unfold tray.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Drawer {
+    target: f32,
+    from: f32,
+    at: Option<std::time::Instant>,
+    view: u8,
+}
+
+/// The drawer's open and fold take the same time (Charles, 9 Dec).
+const DRAWER_MS: f32 = 260.0;
+
+/// The model picker's height in the drawer.
+const PICK_H: f32 = 300.0;
+
+impl Drawer {
+    fn k(&self) -> f32 {
+        // Tests click through frames faster than wall time moves: they see where it lands.
+        if cfg!(test) {
+            return 1.0;
+        }
+        let dur = DRAWER_MS * super::motion::slow() / 1000.0;
+        self.at.map_or(1.0, |at| if dur <= 0.0 { 1.0 } else { (at.elapsed().as_secs_f32() / dur).min(1.0) })
+    }
+    fn height(&self) -> f32 {
+        self.from + (self.target - self.from) * cauldron_chrome::tokens::motion::ease(self.k())
+    }
 }
 
 /// The route a new thread gets: the default chat model, else Claude Code if it is installed.
@@ -662,27 +694,52 @@ impl Cauldron {
             }))
         });
         let effort_view = tray_open && self.start.effort_open;
-        let card_h = if effort_view { super::effort::EFFORT_H } else { super::subs::STACK_OPEN_H };
-        let grow = if stacked || effort_view { card_h } else { super::subs::TRAY_OPEN_H };
+        let view = if !tray_open { 0 } else if effort_view { 2 } else if stacked { 1 } else { 3 };
+        let card_h = match view {
+            2 => super::effort::EFFORT_H,
+            3 => super::subs::TRAY_OPEN_H,
+            _ => PICK_H,
+        };
         // The picker and the slider open inside the shell (Charles, 9 Dec: "expand the surface,
-        // not a second card"): a drawer under the panel grows the shell downward. One id for
-        // both views, so switching only resizes it and the box never jumps.
-        let drawer = tray_open.then(|| {
+        // not a second card"): a drawer under the panel grows the shell downward and folds back
+        // up on the same curve and time. Switching views only glides to the new height.
+        let mut m = self.start.drawer.get();
+        let want = if tray_open { card_h } else { 0.0 };
+        if want != m.target {
+            m.from = m.height();
+            m.target = want;
+            m.at = Some(std::time::Instant::now());
+        }
+        if tray_open {
+            m.view = view;
+        }
+        self.start.drawer.set(m);
+        let h = m.height();
+        let moving = m.k() < 1.0;
+        let drawer = (h > 0.5).then(|| {
             let route = self.start.route.clone();
-            if effort_view || stacked {
-                let body = if effort_view { self.effort_panel(pal, cx) } else { self.picker_columns(super::subs::PickFor::New, route.as_ref(), pal, cx).into_any_element() };
-                div()
-                    .id("nt-card")
-                    .flex()
-                    .flex_col()
-                    .overflow_hidden()
-                    .child(div().flex_1().min_h_0().child(body))
-                    .test_support()
-                    .with_animation("nt-card-drop", super::motion::anim(260.), move |d, t| d.h(px(card_h * t)))
-                    .into_any_element()
-            } else {
-                self.route_tray(pal, cx)
-            }
+            let body = match m.view {
+                2 => self.effort_panel(pal, cx),
+                3 => self.route_tray(pal, cx),
+                // The stream's picker (Charles, 9 Dec: "use the model picker we have designed"):
+                // tabs of CLIs, search, the list by CLI with families, Reasoning and Access.
+                _ => self.picker_body(super::subs::PickFor::New, route.as_ref(), true, pal, cx).into_any_element(),
+            };
+            let target_h = match m.view {
+                2 => super::effort::EFFORT_H,
+                3 => super::subs::TRAY_OPEN_H,
+                _ => PICK_H,
+            };
+            div()
+                .id("nt-card")
+                .h(px(h))
+                .flex_none()
+                .overflow_hidden()
+                .text_size(px(12.5))
+                // The content keeps its full height and is uncovered as the drawer grows.
+                .child(div().h(px(target_h)).flex().flex_col().child(body))
+                .test_support()
+                .into_any_element()
         });
         let fit = self.start.fit.clone();
         let front = glass(div().id("nt-front").relative().flex().flex_col())
@@ -691,30 +748,17 @@ impl Cauldron {
             .when_some(self.files_tray(pal, cx), |d, t| d.child(t))
             .child(nt_box)
             .children(drawer)
-            .when(!tray_open, |d| d.child(canvas(move |b, _, _| fit.set((f32::from(b.bottom()), fit.get().1)), |_, _, _, _| {}).absolute().inset_0()))
+            .when(h <= 0.5, |d| d.child(canvas(move |b, _, _| fit.set((f32::from(b.bottom()), fit.get().1)), |_, _, _, _| {}).absolute().inset_0()))
+            .when(moving, |d| d.child(canvas(|_, _, _| {}, |_, _, window, _| window.request_animation_frame()).absolute().size_0()))
             .test_support();
-        let nt_stack = nt_stack.flex_col().child(front).test_support();
-        // The picker opens downward: the stack gives back its growth as a negative margin, so the
-        // centred box above stays exactly where it was, and the lines under it hide meanwhile.
-        // The stacked card is tall (picker v2): the box rides up as it drops, so the whole stack
-        // stays in the window; the unfolding tray keeps the box where it was.
-        // Stacked too (Charles, 23 Nov: "everything floats up ... they should stay together, don't
-        // move, expand downward"): the box keeps its place and the card unfolds under it.
-        // In a short window the box rises only as far as the card needs to stay in view.
-        let give = if stacked || effort_view {
-            let (box_bottom, screen_bottom) = self.start.fit.get();
-            let below = card_h;
-            let over = if screen_bottom > 0.0 { (box_bottom + below + 8.0 - screen_bottom).max(0.0) } else { 0.0 };
-            // The column is centred, so growing it by 2px lifts the box by 1.
-            (grow - 2.0 * over).max(0.0)
-        } else {
-            grow
-        };
-        let nt_stack = if tray_open {
-            nt_stack.with_animation("nt-stack-drop", super::motion::anim(220.), move |d, t| d.mb(px(-give * t))).into_any_element()
-        } else {
-            nt_stack.into_any_element()
-        };
+        // The drawer opens downward: the stack gives back its growth as a negative margin, so the
+        // centred box stays where it was (Charles, 23 Nov: "don't move, expand downward"); in a
+        // short window the box rises only as far as the shell needs to stay in view.
+        let (box_bottom, screen_bottom) = self.start.fit.get();
+        let over = if screen_bottom > 0.0 { (box_bottom + h + 8.0 - screen_bottom).max(0.0) } else { 0.0 };
+        // The column is centred, so growing it by 2px lifts the box by 1.
+        let give = (h - 2.0 * over).max(0.0);
+        let nt_stack = nt_stack.flex_col().child(front).mb(px(-give)).test_support().into_any_element();
         let mut wrap = div().w_full().max_w(px(BOX_W)).flex().flex_col().child(heading).child(nt_stack);
         let mut under = div().flex().flex_col().when(tray_open, |d| d.invisible());
         if let Some(e) = &self.start.error {
@@ -1861,10 +1905,15 @@ mod tests {
             window.render_frame(cx);
             assert!(window.try_find("route-tray").is_none(), "folded until the chip is clicked");
             let before = rect(window, "nt-box");
+            let folded = rect(window, "nt-front");
             window.click("nt-model", cx);
             window.render_frame(cx);
             let tray = rect(window, "route-tray");
-            assert_eq!(rect(window, "nt-box"), before, "the box never moves");
+            // The box keeps its place, rising only as far as the shell needs to stay in the window.
+            let screen = rect(window, "new-thread-screen");
+            let need = (folded.1 + folded.3 + super::super::subs::TRAY_OPEN_H + 8.0 - (screen.1 + screen.3)).max(0.0);
+            let now = rect(window, "nt-box");
+            assert!(now.0 == before.0 && now.1 <= before.1 && before.1 - now.1 <= need + 1.0, "the box keeps its place: {now:?} from {before:?}, needs {need}");
             assert_eq!(window.find("nt-model").expanded(), Some(true));
             let boxr = rect(window, "nt-box");
             assert!((tray.1 - (boxr.1 + boxr.3)).abs() <= 1.0 && (tray.3 - super::super::subs::TRAY_OPEN_H).abs() <= 1.0, "unfolds under the box: {tray:?}");
@@ -1881,12 +1930,13 @@ mod tests {
             assert_eq!(window.find(("route-cli", 1usize)).selected(), Some(true));
             window.click(("route-model", 0usize), cx);
             window.render_frame(cx);
-            assert!(window.try_find("route-tray").is_none(), "picking a model folds the tray");
+            // The drawer folds on the same curve it opened with, so the tray goes down with it.
+            assert_eq!(window.find("nt-model").expanded(), Some(false), "picking a model folds the tray");
             window.click("nt-model", cx);
             window.render_frame(cx);
             window.click("nt-model", cx);
             window.render_frame(cx);
-            assert!(window.try_find("route-tray").is_none(), "the chip folds it again");
+            assert_eq!(window.find("nt-model").expanded(), Some(false), "the chip folds it again");
         })
         .unwrap();
         assert_eq!(handle.update(cx, |c, _, _| c.start.route.as_ref().map(|r| r.provider.clone())).unwrap().as_deref(), Some("codex"));
@@ -1915,13 +1965,13 @@ mod tests {
             let shell = rect(window, "nt-front");
             let screen = rect(window, "new-thread-screen");
             // The box rises only as far as the shell needs to end inside the window (8px margin).
-            let need = (folded.1 + folded.3 + super::super::subs::STACK_OPEN_H + 8.0 - (screen.1 + screen.3)).max(0.0);
+            let need = (folded.1 + folded.3 + super::PICK_H + 8.0 - (screen.1 + screen.3)).max(0.0);
             assert!(moved.0 == boxr.0 && moved.1 <= boxr.1 && boxr.1 - moved.1 <= need + 1.0, "the box (nearly) stays put: {moved:?} from {boxr:?}, needs {need}");
             assert!((card.1 - (moved.1 + moved.3)).abs() <= 1.0, "right under the panel: {card:?}");
             assert!(card.0 >= shell.0 && card.0 + card.2 <= shell.0 + shell.2 && card.1 + card.3 <= shell.1 + shell.3, "inside the shell: {card:?} {shell:?}");
             assert!(card.1 + card.3 <= screen.1 + screen.3, "in the window: {card:?} {screen:?}");
-            for id in ["pick-cols", "route-manage"] {
-                assert!(window.try_find(id).is_some(), "{id}");
+            for id in ["pick-rail", "pick-list", "route-manage"] {
+                assert!(window.try_find(id).is_some(), "the stream's picker: {id}");
             }
             assert!(window.try_find(("pick-trust", 0usize)).is_some(), "Access under the list");
         })
@@ -1948,20 +1998,20 @@ mod tests {
             window.render_frame(cx);
             assert_eq!(Prefs::load().cli_effort.as_deref(), Some("high"), "saved");
             assert_eq!(window.find("nt-effort").label(), Some("Effort: High"));
+            // The prefs file is shared by the suite: put the effort back now.
+            let mut p = Prefs::load();
+            p.cli_effort = None;
+            p.save();
             window.click("nt-model", cx);
             window.render_frame(cx);
-            assert!(window.try_find("effort-panel").is_none() && window.try_find("pick-cols").is_some(), "the model chip switches to the picker");
+            assert!(window.try_find("effort-panel").is_none() && window.try_find("pick-list").is_some(), "the model chip switches to the picker");
             window.click("nt-effort", cx);
             window.render_frame(cx);
             window.click("nt-effort", cx);
             window.render_frame(cx);
-            assert!(window.try_find("effort-panel").is_none() && window.try_find("nt-card").is_none(), "folded");
+            assert_eq!(window.find("nt-effort").expanded(), Some(false), "folding");
         })
         .unwrap();
-        // The prefs file is shared by the suite: put the effort back.
-        let mut p = Prefs::load();
-        p.cli_effort = None;
-        p.save();
     }
 
     /// Picker v2 in a stream: a tray on top of the chat box with the star and CLI rail, a family

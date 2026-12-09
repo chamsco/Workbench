@@ -20,7 +20,10 @@ sparkles, a burst as it lands). The model chip switches the same card to the pic
 five the CLIs take (Auto, Low, Medium, High, Max). Round 4: the picker and the slider open in a
 drawer inside the shell under the panel (no second card; `STACK_TUCK`/`STACK_GAP` are gone); the
 slider's knob is a house button the track's height, Max fills the whole track, the pixels are black
-and white below Max (Max stays violet), and everything it draws is clipped to the track.
+and white below Max (Max stays violet), and everything it draws is clipped to the track. Round 5:
+the drawer shows the stream's picker (`picker_body`, wide: CLI tabs, search, list by CLI, Reasoning
+and Access); the old columns tray (`picker_columns`, `COLS_H`, `STACK_OPEN_H`) is gone. The drawer's
+height glides both ways on one 260 ms curve (`Drawer` in newthread.rs, manual so it can fold too).
 Shots: `docs/screenshots/new-thread-card/`.
 
 **Session, 26 Nov 2026: ADE parity audit, state stress test, one copy per channel.** Charles:
