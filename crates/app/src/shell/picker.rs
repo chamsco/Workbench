@@ -21,8 +21,6 @@ pub(crate) const PICKER_H: f32 = 316.0;
 /// Board round 4, Picker B (Charles, 21 Nov 03:54Z: "1-B should be for the thread working"): in a
 /// working stream, a short tray as wide as the chat box, its CLIs as a row of tabs on top.
 pub(crate) const TRAY_B_H: f32 = 236.0;
-/// The New stream tray (board round 5, M2): one column per CLI, its height below the chip row.
-pub(crate) const COLS_H: f32 = 264.0;
 const ROW_H: f32 = 26.0;
 
 /// "1M", "262k", "8k".
@@ -172,81 +170,6 @@ impl Cauldron {
         // A: the rail on the left of search, list and footer.
         let middle = div().flex_1().min_w_0().flex().flex_col().min_h_0().child(head).child(list.test_support()).child(footer);
         div().size_full().flex().min_h_0().child(rail.test_support()).child(middle)
-    }
-
-    /// The New stream tray (board round 5, M2, Charles 21 Nov 04:24Z): one column per coding CLI,
-    /// left to right, under a search row, with Reasoning and Access under them. It goes in the
-    /// rounded card that slides out from under the box.
-    #[inline(never)]
-    pub(super) fn picker_columns(&self, to: PickFor, route: Option<&Route>, pal: &'static Palette, cx: &mut Context<Self>) -> Div {
-        let (fg2, fg3) = (c(pal.fg2), c(pal.fg3));
-        let mut clis: Vec<&CliStatus> = self.start.providers.iter().filter(|s| s.installed).collect();
-        clis.sort_by_key(|s| !s.ready());
-        let favs = Prefs::load().fav_models;
-        let query = self.start.pick_query.trim().to_lowercase();
-        let current = route.filter(|r| r.kind == RouteKind::Cli);
-        let search = self.start.pick_search.as_ref().map(|(s, _)| s.clone());
-        let head = div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .h(px(32.))
-            .px(px(10.))
-            .border_b_1()
-            .border_color(c(pal.line))
-            .child(glyph("search", 13., fg3))
-            .child(div().flex_1().min_w_0().when_some(search, |d, s| d.child(Input::new(&s).appearance(false).text_size(px(12.5)).p_0())));
-        let mut cols = div().id("pick-cols").flex_1().min_h_0().flex().gap(px(2.)).px(px(6.)).pt(px(4.));
-        if self.start.providers.is_empty() {
-            cols = cols.child(div().id("route-loading").px(px(8.)).py(px(10.)).text_size(px(12.5)).text_color(fg3).aria_label("Looking for coding CLIs…").child("Looking for coding CLIs…").test_support());
-        }
-        let mut n = 0usize;
-        for (ci, s) in clis.iter().enumerate() {
-            let mut list = div().id(("pick-col", ci)).flex_1().min_h_0().overflow_y_scroll().flex().flex_col();
-            for (m, info) in rows_of(s) {
-                if !query.is_empty() && !(m.is_some() && matches(&query, s, m.as_deref(), info)) {
-                    continue;
-                }
-                let label = match m.as_deref() {
-                    None => format!("{}'s default", s.name),
-                    Some(id) => row_label(id, info, true),
-                };
-                list = list.child(self.pick_row(&favs, n, &to, current, s, m, info, label, 0.0, true, pal, cx));
-                n += 1;
-            }
-            let dot = if s.ready() { c(pal.ok) } else { c(pal.warn) };
-            let mark = super::logos::cli_mark(&s.provider).and_then(|n| super::logos::image(n, &pal.fg2.to_hex()));
-            cols = cols.child(
-                div()
-                    .id(("pick-col-wrap", ci))
-                    .flex_1()
-                    .w_0()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .h(px(24.))
-                            .px(px(6.))
-                            .text_size(px(11.))
-                            .text_color(fg2)
-                            .child(match mark {
-                                Some(i) => img(i).size(px(12.)).flex_none().into_any_element(),
-                                None => div().size(px(12.)).flex_none().into_any_element(),
-                            })
-                            .child(div().min_w_0().truncate().child(s.name.clone()))
-                            .child(div().size(px(6.)).flex_none().rounded_full().bg(dot)),
-                    )
-                    .child(list)
-                    .test_support(),
-            );
-        }
-        div().size_full().flex().flex_col().min_h_0().child(head).child(cols.test_support()).child(self.picker_footer(route, false, pal, cx))
     }
 
     #[inline(never)]
@@ -408,6 +331,7 @@ impl Cauldron {
                         .id((id, k))
                         .flex_1()
                         .h(px(20.))
+                        .px(px(8.))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -433,17 +357,6 @@ impl Cauldron {
             }
             row
         };
-        let cap = |v: &str| {
-            let mut ch = v.chars();
-            ch.next().map(|f| format!("{}{}", f.to_uppercase(), ch.as_str())).unwrap_or_default()
-        };
-        let effort_opts = EFFORTS
-            .iter()
-            .map(|e| {
-                let val = e.map(str::to_string);
-                (e.map_or_else(|| "Auto".to_string(), cap), p.cli_effort.as_deref() == *e, Box::new(move |p: &mut Prefs| p.cli_effort = val.clone()) as Box<dyn Fn(&mut Prefs)>)
-            })
-            .collect();
         let trust_opts = TRUST
             .iter()
             .map(|(k, l)| {
@@ -465,12 +378,24 @@ impl Cauldron {
             .border_t_1()
             .border_color(c(pal.line))
             .child(if cur.as_deref().is_none_or(takes_effort) {
-                div().flex().flex_1().items_center().gap(px(8.)).child(label("Reasoning")).child(seg("pick-effort", effort_opts, cx))
+                // The effort slider, compact (Charles, 9 Dec: "the same effort slider"): the
+                // track and its knob, then the level's name.
+                let now = EFFORTS.iter().position(|e| *e == p.cli_effort.as_deref()).unwrap_or(0);
+                let name = super::chipmenu::EFFORT_HELP[now].0;
+                let top = now == EFFORTS.len() - 1;
+                div()
+                    .flex()
+                    .flex_1()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(label("Reasoning"))
+                    .child(div().flex_1().min_w(px(96.)).child(self.effort_track_el("pick-effort", 22., 18., self.start.pick_effort_track.clone(), pal, cx)))
+                    .child(div().id("pick-effort-level").w(px(48.)).flex_none().text_size(px(11.5)).text_color(if top { c(Rgb::hex(0x8f_d3_ff)) } else { fg }).aria_label(name).child(name).test_support())
             } else {
                 div().flex().flex_1().items_center().gap(px(8.)).h(px(24.)).child(label("Reasoning")).child(div().text_size(px(11.5)).text_color(fg3).child(format!("Set per model in {cur_name}'s own config")))
             })
             .child(
-                div().flex().flex_1().items_center().gap(px(8.)).child(label("Access")).child(seg("pick-trust", trust_opts, cx)).child(
+                div().flex().flex_none().items_center().gap(px(8.)).child(label("Access")).child(seg("pick-trust", trust_opts, cx)).child(
                     div()
                         .id("route-manage")
                         .size(px(24.))

@@ -1,5 +1,34 @@
 # Handoff: Backspace (ohMyHarness → Workbench), v0
 
+**Session, 9 Dec 2026: the new-stream card.** Charles sent reference shots: a Tuff UI Shell with a
+header ("Looking at Workspace") around a panel holding the editor and a bar (+, a mode pill, the
+model), and a dither that lights up in the shell's frame near the cursor. `shell/newthread.rs`: the
+shell has the house button's face and lift (`button_face`, `Lift::Button`), radius 22, 6px padding;
+the panel inside is a well (radius 16). The header says "Looking at {folder}": with nothing picked
+by hand it is the recent folder the ask names (`auto_folder`, marked "auto"), else Cauldron
+workspace; a click opens the folder menu and forces one (`folder_forced`). The bar: +, the mode pill
+(Ask / Plan / Act, the same `ask`/`plan` the stream composer uses), the model and effort, Ask first,
+voice and Send. The card is 520 wide (was 600). The fused tray under the box is gone, so the stacked
+picker's card only exists while open. `dot_edge` paints dots on the shell's border and a field
+across the shell within 110px of the pointer, under the header and panel, so it shows only in the
+frame. Round 3 (Charles: "way wider", "the selector should be full with detail, the higher you go
+the more animated"): the card is 880 wide and a little taller; a click anywhere in the panel focuses
+the editor. The effort chip drops the card out with `shell/effort.rs`, the archive Tauri shell's
+slider ported to GPUI: a track of shimmering pixels up to a brain knob that glides between levels,
+denser, brighter and faster per level, a breathing halo from High, and at Max a violet galaxy (rays,
+sparkles, a burst as it lands). The model chip switches the same card to the picker. Levels are the
+five the CLIs take (Auto, Low, Medium, High, Max). Round 4: the picker and the slider open in a
+drawer inside the shell under the panel (no second card; `STACK_TUCK`/`STACK_GAP` are gone); the
+slider's knob is a house button the track's height, Max fills the whole track, the pixels are black
+and white below Max (Max stays violet), and everything it draws is clipped to the track. Round 5:
+the drawer shows the stream's picker (`picker_body`, wide: CLI tabs, search, list by CLI, Reasoning
+and Access); the old columns tray (`picker_columns`, `COLS_H`, `STACK_OPEN_H`) is gone. The drawer's
+height glides both ways on one 260 ms curve (`Drawer` in newthread.rs, manual so it can fold too).
+Round 6: the picker footer's Reasoning row is the same slider, compact (`effort_track_el` in
+effort.rs, shared with the drawer's effort panel; its own bounds cell `pick_effort_track`), so the
+stream tray, the drawer and Settings' side picker all get it. Access stays a segmented control.
+Shots: `docs/screenshots/new-thread-card/`.
+
 **Session, 9 Dec 2026: stream boxes move like Tuff UI's coding agent, bouncier and a little slower.**
 Charles: study tuffui.com/components/coding-agent (shell, action boxes that update in place,
 streaming, the work panel that opens beside the chat) and adapt it, keeping the house button

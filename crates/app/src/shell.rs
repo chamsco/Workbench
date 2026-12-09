@@ -31,6 +31,7 @@ mod crashcard;
 mod slash;
 mod plan;
 mod donecard;
+mod effort;
 mod boardview;
 mod orbs;
 mod activity;

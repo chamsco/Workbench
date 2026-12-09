@@ -68,6 +68,49 @@ pub(crate) struct Start {
     pub(crate) pick_reason: bool,
     pub(crate) pick_free: bool,
     pub(crate) pick_open: std::collections::HashSet<String>,
+    /// The front card's bounds as last laid out, and whether the pointer was near it on the last
+    /// move: the dotted edge follows the pointer only while it is close (`dot_edge`).
+    glow: std::rc::Rc<std::cell::Cell<(Option<Bounds<Pixels>>, bool)>>,
+    /// The folder was picked by hand (Cauldron workspace included): no more auto-picking it.
+    pub(crate) folder_forced: bool,
+    /// The dropped card shows the effort slider rather than the model picker.
+    pub(crate) effort_open: bool,
+    pub(crate) glide: super::effort::Glide,
+    pub(crate) effort_track: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    /// The model picker footer's compact slider, its own bounds.
+    pub(crate) pick_effort_track: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    /// The drawer under the panel: its height glides both ways on one curve.
+    drawer: std::rc::Rc<std::cell::Cell<Drawer>>,
+}
+
+/// The drawer's motion: the height it glides to, from where, since when, and what it shows
+/// (kept while it folds, so the content goes down with it). 1 picker, 2 effort, 3 unfold tray.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Drawer {
+    target: f32,
+    from: f32,
+    at: Option<std::time::Instant>,
+    view: u8,
+}
+
+/// The drawer's open and fold take the same time (Charles, 9 Dec).
+const DRAWER_MS: f32 = 260.0;
+
+/// The model picker's height in the drawer.
+const PICK_H: f32 = 300.0;
+
+impl Drawer {
+    fn k(&self) -> f32 {
+        // Tests click through frames faster than wall time moves: they see where it lands.
+        if cfg!(test) {
+            return 1.0;
+        }
+        let dur = DRAWER_MS * super::motion::slow() / 1000.0;
+        self.at.map_or(1.0, |at| if dur <= 0.0 { 1.0 } else { (at.elapsed().as_secs_f32() / dur).min(1.0) })
+    }
+    fn height(&self) -> f32 {
+        self.from + (self.target - self.from) * cauldron_chrome::tokens::motion::ease(self.k())
+    }
 }
 
 /// The route a new thread gets: the default chat model, else Claude Code if it is installed.
@@ -90,7 +133,7 @@ pub(super) const PLAN_PLACEHOLDER: &str = "Describe what to plan. Nothing is edi
 pub(super) const REPLY_PLACEHOLDER: &str = "Reply, @ for files, / for commands";
 pub(super) const REPLY_PLAN_PLACEHOLDER: &str = "Ask for a plan. Nothing is edited until you approve it.";
 /// The box's width (the board's `.box`).
-const BOX_W: f32 = 600.0;
+const BOX_W: f32 = 880.0;
 
 pub(super) fn mime(name: &str) -> &'static str {
     match name.rsplit('.').next().map(str::to_ascii_lowercase).as_deref() {
@@ -156,6 +199,16 @@ impl Cauldron {
         self.start.input = Some((st, sub));
     }
 
+    /// The folder a new stream works in: the one picked by hand, else the recent folder the ask
+    /// names (`auto_folder`). None is a fresh folder in the Cauldron workspace.
+    pub(super) fn start_folder(&self, text: &str) -> Option<String> {
+        // A connected machine is sent only the text, so nothing is picked for it here.
+        if self.start.folder_forced || self.start.folder.is_some() || self.start.machine > 0 {
+            return self.start.folder.clone();
+        }
+        auto_folder(text, &Prefs::load().projects)
+    }
+
     /// Why Start cannot run now, if it cannot.
     fn start_blocked(&self) -> Option<String> {
         if self.start.sending {
@@ -188,7 +241,7 @@ impl Cauldron {
             let st = st.clone();
             let text = st.read(cx).value().trim().to_string();
             self.start.note = None;
-            let Some(folder) = self.start.folder.clone() else {
+            let Some(folder) = self.start_folder(&text) else {
                 self.start.error = Some("A familiar works in a folder: pick one first.".into());
                 cx.notify();
                 return;
@@ -252,8 +305,10 @@ impl Cauldron {
                 }
             }
         }
-        // No folder picked: the stream gets its own project folder in the Cauldron workspace.
-        let project = self.start.folder.clone().or_else(|| Some(Prefs::new_stream_folder(&text).display().to_string()));
+        // The folder picked by hand, else the recent one the ask names; with neither, the stream
+        // gets its own project folder in the Cauldron workspace.
+        let picked = self.start_folder(&text);
+        let project = picked.clone().or_else(|| Some(Prefs::new_stream_folder(&text).display().to_string()));
         let t = chats.create_in(route, Scope { project: project.clone(), ..Scope::default() });
         let sent = (|| {
             use base64::Engine;
@@ -263,7 +318,7 @@ impl Cauldron {
         if let Err(e) = sent {
             let _ = chats.delete(&t.id);
             // The folder made for it, still empty, goes too.
-            if self.start.folder.is_none() {
+            if picked.is_none() {
                 if let Some(p) = &project {
                     let _ = std::fs::remove_dir(p);
                 }
@@ -336,6 +391,7 @@ impl Cauldron {
                         prefs.touch_project(&dir);
                         prefs.save();
                         c.start.folder = Some(dir);
+                        c.start.folder_forced = true;
                         c.start.folder_menu = false;
                         cx.notify();
                     });
@@ -416,78 +472,125 @@ impl Cauldron {
                 cx.notify();
             }))
             .test_support();
-        // Line one, in the box: + (everything you can add), where it runs, and Ask first at the far right.
+        // The card (Charles, 9 Dec, after a reference shot): a header with the mode's status and
+        // where it runs, the editor in large type, then one bar with +, the mode, the model and
+        // effort, and on the right Ask first, voice and Send.
+        let mode = if self.plan { 1 } else if self.ask { 0 } else { 2 };
+        let mode_btn = div()
+            .id("nt-mode")
+            .relative()
+            .h(px(28.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.))
+            .pl(px(9.))
+            .pr(px(7.))
+            .rounded(px(radius::CONTROL + 2.))
+            .border_1()
+            .border_color(c(pal.line_strong))
+            .bg(ca(pal.fg, 0.04))
+            .text_size(px(13.))
+            .text_color(fg)
+            .cursor_pointer()
+            .hover(|d| d.bg(ca(pal.fg, 0.08)))
+            .aria_label(MODES[mode].0)
+            .aria_description(MODES[mode].1)
+            .aria_expanded(self.chip_menu == Some("nt-mode"))
+            .child(glyph(MODES[mode].2, 14., fg2))
+            .child(MODES[mode].0)
+            .child(glyph("chevron-down", 13., fg3))
+            .on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.start.plus_menu = false;
+                this.start.folder_menu = false;
+                this.start.menu = false;
+                this.toggle_chip_menu("nt-mode", cx);
+            }))
+            .when(self.chip_menu == Some("nt-mode"), |d| d.child(deferred(div().absolute().bottom(px(34.)).left_0().child(self.mode_menu(mode, pal, cx))).with_priority(3)))
+            .test_support();
+        let effort_dd = dd("nt-effort")
+            .relative()
+            .h(px(28.))
+            .px(px(4.))
+            .text_size(px(13.))
+            .text_color(fg3)
+            .aria_label(effort_label.clone())
+            .aria_expanded(self.start.route_menu == Some(super::subs::PickFor::New) && self.start.effort_open)
+            .child(effort_label.trim_start_matches("Effort: ").to_string())
+            .child(glyph("chevron-down", 13., fg3))
+            // The chip drops the card out with the effort slider in it (Charles, 9 Dec); from the
+            // model picker it switches the card over, and on the slider it folds it.
+            .on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                let open = this.start.route_menu == Some(super::subs::PickFor::New);
+                if open && this.start.effort_open {
+                    this.start.route_menu = None;
+                } else {
+                    this.start.route_menu = Some(super::subs::PickFor::New);
+                    this.start.effort_open = true;
+                }
+                cx.notify();
+            }))
+            .test_support();
         let tools = div()
+            .id("nt-bar")
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(6.))
             .child(
                 dd("add-file")
                     .relative()
-                    .w(px(24.))
-                    .h(px(24.))
+                    .w(px(28.))
+                    .h(px(28.))
                     .justify_center()
                     .px_0()
                     .aria_label("Add")
                     .aria_expanded(self.start.plus_menu)
-                    .child(glyph("plus", 15., fg2))
+                    .child(glyph("plus", 17., fg2))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.start.plus_menu = !this.start.plus_menu;
                         this.start.menu = false;
                         this.start.folder_menu = false;
                         cx.notify();
                     }))
-                    .when(self.start.plus_menu, |d| d.child(deferred(div().absolute().top(px(28.)).left_0().child(self.plus_menu(pal, cx))).with_priority(2)))
+                    .when(self.start.plus_menu, |d| d.child(deferred(div().absolute().top(px(32.)).left_0().child(self.plus_menu(pal, cx))).with_priority(2)))
                     .test_support(),
             )
-            .child(self.machine_chip(pal, cx))
+            .child(mode_btn)
+            .child(div().flex().items_center().min_w_0().flex_shrink(1.).child(self.route_chip("nt-model", super::subs::PickFor::New, self.start.route.as_ref(), pal, cx)).child(effort_dd))
             .child(div().flex_1())
             .child(self.trust_chip("nt-trust", pal, cx))
             .child(voice)
-            .when(has_text, |d| d.child(start_btn));
+            .when(has_text, |d| d.child(start_btn))
+            .test_support();
 
-        // The board's `.box`: radius 12, the editor, then + , trust, Plan, the model, effort, Start.
-        let mut nt_box = div()
-            .id("nt-box")
+        // The shell's header (Tuff UI's ShellHeader): a grid mark and "Looking at" the workspace.
+        // With nothing picked by hand it follows the ask (`auto_folder`); a click forces one.
+        let typed = input.read(cx).value().to_string();
+        let shown = self.start_folder(&typed);
+        let auto = !self.start.folder_forced && self.start.folder.is_none();
+        let folder_name = shown.as_deref().map_or_else(|| "Cauldron workspace".to_string(), |p| p.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(p).to_string());
+        let folder = div()
+            .id("nt-folder")
+            .relative()
+            .h(px(26.))
+            .min_w_0()
+            .flex_shrink(1.)
             .flex()
-            .flex_col()
-            .gap(px(12.))
-            .min_h(px(79.))
-            .pt(px(4.))
-            .pl(px(14.))
-            .pr(px(10.))
-            .pb(px(8.))
-            .bg(super::backdrop::surface(self.painting, pal.raised, super::backdrop::GLASS_COMPOSER))
-            .rounded(px(radius::SHELL - 4.));
-        nt_box = nt_box.child(div().id("nt-input").mx(px(-10.)).text_size(px(13.)).text_color(c(pal.fg)).child(Textarea::new(&input).appearance(false)).test_support());
-        let nt_box = nt_box.child(div().mt_auto().child(tools)).test_support();
-
-        // Line two, the darker tray fused under the box: the folder on the left; the model, the
-        // effort, voice and Send on the right. It opens while the box is in use and folds back after.
-        let chip = |id: &'static str| {
-            div()
-                .id(id)
-                .relative()
-                .h(px(26.))
-                .flex()
-                .items_center()
-                .gap(px(5.))
-                .px(px(8.))
-                .rounded(px(radius::CONTROL))
-                .border_1()
-                .border_color(c(pal.line))
-                .text_size(px(12.))
-                .text_color(fg2)
-        };
-        let folder_name = self.start.folder.as_deref().map_or_else(|| "Cauldron workspace".to_string(), |p| p.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(p).to_string());
-        let folder = chip("nt-folder")
-            .text_color(fg)
+            .items_center()
+            .gap(px(5.))
+            .px(px(6.))
+            .ml(px(-6.))
+            .rounded(px(radius::CONTROL))
+            .text_size(px(13.))
             .cursor_pointer()
             .hover(|d| d.bg(c(pal.hover)))
             .aria_label(folder_name.clone())
+            .aria_description(if auto { "Picked from what you type; click to choose" } else { "Chosen by hand" })
             .aria_expanded(self.start.folder_menu)
-            .child(glyph("folder", 13., fg3))
-            .child(folder_name)
+            .child(div().flex_none().text_color(fg3).child("Looking at"))
+            .child(div().min_w_0().truncate().text_color(fg).child(folder_name))
             .child(glyph("chevron-down", 12., fg3))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.start.folder_menu = !this.start.folder_menu;
@@ -497,45 +600,56 @@ impl Cauldron {
             }))
             .when(self.start.folder_menu, |d| d.child(deferred(div().absolute().top(px(30.)).left_0().child(self.folder_menu(pal, cx))).with_priority(2)))
             .test_support();
-        let open = self.start.tray_hover || focused || has_text || self.start.menu || self.start.folder_menu || self.start.plus_menu || self.start.route_menu.is_some() || self.start.folder.is_some() || !self.start.files.is_empty();
-        let effort_dd = dd("nt-effort")
-            .relative()
-            .h(px(24.))
-            .text_color(fg)
-            .aria_label(effort_label.clone())
-            .aria_expanded(self.chip_menu == Some("nt-effort"))
-            .child(effort_label)
-            .child(glyph("chevron-down", 13., fg3))
-            // One effort control (Charles, 23 Nov: the model picker already has Reasoning): the
-            // chip says what is set and opens the picker under the box, where it is chosen.
-            .on_click(cx.listener(|this, _, window, cx| {
-                cx.stop_propagation();
-                let was = this.start.route_menu == Some(super::subs::PickFor::New);
-                this.start.route_menu = if was { None } else { Some(super::subs::PickFor::New) };
-                if !was {
-                    let r = this.start.route.clone();
-                    this.load_providers(cx);
-                    this.open_picker(r.as_ref(), window, cx);
-                }
-                cx.notify();
-            }))
-            .test_support();
-        let bar = div()
-            .id("nt-bar")
+        let head = div()
+            .id("nt-head")
+            .h(px(38.))
             .flex()
+            .flex_none()
             .items_center()
-            .gap(px(4.))
-            .px(px(10.))
-            .h(px(40.))
-            .overflow_hidden()
+            .gap(px(10.))
+            .pl(px(12.))
+            .pr(px(4.))
+            .child(grid_mark(fg2))
             .child(folder)
+            .when(auto && shown.is_some(), |d| d.child(div().flex_none().text_size(px(11.)).text_color(fg3).child("auto")))
             .child(div().flex_1())
-            .child(self.route_chip("nt-model", super::subs::PickFor::New, self.start.route.as_ref(), pal, cx))
-            .child(effort_dd);
-        let bar = bar.test_support().with_animation(if open { "tray-open" } else { "tray-shut" }, super::motion::anim(160.), move |d, t| {
-            let k = if open { t } else { 0.0 };
-            d.opacity(0.25 + 0.75 * k)
-        });
+            .child(self.machine_chip(pal, cx))
+            .test_support();
+
+        // The panel set into the shell (Tuff UI's Panel): the editor in large type, then the bar.
+        let panel_edge = if focused { body_line(pal, true) } else if self.plan { c(pal.accent) } else { gpui::transparent_black() };
+        let nt_box = div()
+            .id("nt-box")
+            .flex()
+            .flex_col()
+            .min_h(px(150.))
+            .rounded(px(PANEL_R))
+            .border_1()
+            .border_color(panel_edge)
+            .bg(super::well_fill(self.painting, pal, super::backdrop::GLASS_COMPOSER))
+            .shadow(super::lift(super::Lift::Well, pal))
+            .child(
+                div()
+                    .id("nt-input")
+                    .flex_1()
+                    .pt(px(10.))
+                    .px(px(4.))
+                    .text_color(c(pal.fg))
+                    .cursor_text()
+                    // The editor is one line until it grows: a click on the empty panel under it still
+                    // puts the caret in it.
+                    .on_click({
+                        let input = input.clone();
+                        move |_, window, cx| {
+                            let f = input.read(cx).focus_handle(cx);
+                            window.focus(&f, cx);
+                        }
+                    })
+                    .child(Textarea::new(&input).appearance(false).text_size(px(17.)).line_height(px(26.)))
+                    .test_support(),
+            )
+            .child(div().pl(px(8.)).pr(px(8.)).pb(px(8.)).pt(px(4.)).child(tools))
+            .test_support();
         // What the box says under it: why Start waits, a refusal, or a machine's answer.
         let line = |id: &'static str, text: String, col: Hsla| div().id(id).mt(px(10.)).px(px(6.)).text_size(px(12.)).line_height(px(17.)).text_color(col).aria_label(text.clone()).child(text).test_support();
         let heading_text = if self.start.familiar { "What should a mission take on?" } else { "What should Cauldron work on?" };
@@ -552,7 +666,22 @@ impl Cauldron {
             .test_support();
         let tray_open = self.start.route_menu == Some(super::subs::PickFor::New);
         let stacked = super::subs::tray_stacked();
-        let glass = |d: gpui::Stateful<Div>| d.shadow(super::lift(super::Lift::Well, pal)).border_1().border_color(if focused { body_line(pal, true) } else if self.plan { c(pal.accent) } else { gpui::transparent_black() }).bg(super::well_fill(self.painting, pal, super::backdrop::GLASS_COMPOSER)).rounded(px(radius::SHELL));
+        // The shell (Tuff UI's Shell, Charles 9 Dec): the house button's face and lift on the
+        // outer frame, so it stands up like a control; the header and the panel sit inside it.
+        let glass = |d: gpui::Stateful<Div>| d.button_face(pal).shadow(super::lift(super::Lift::Button, pal)).rounded(px(CARD_R)).px(px(6.)).pb(px(6.));
+        let glow = self.start.glow.clone();
+        // The dotted edge that follows the pointer, drawn over the card; it records the card's
+        // bounds so the screen's mouse-move only repaints while the pointer is near it.
+        let dots = move || {
+            let g = glow.clone();
+            let ink = pal.fg;
+            canvas(move |b, _, _| {
+                g.set((Some(b), g.get().1));
+                b
+            }, move |b, _, window, _| dot_edge(window, b, window.mouse_position(), ink))
+            .absolute()
+            .inset_0()
+        };
         let nt_stack = div().id("nt-stack").flex().relative().on_hover(cx.listener(|this, h: &bool, _, cx| {
             if this.start.tray_hover != *h {
                 this.start.tray_hover = *h;
@@ -566,71 +695,72 @@ impl Cauldron {
                 cx.notify();
             }))
         });
-        let grow = if stacked { super::subs::STACK_OPEN_H + super::subs::STACK_GAP } else { super::subs::TRAY_OPEN_H };
-        let nt_stack = if stacked {
-            // Stacked (Charles, 20 Nov, board round 2): the chips ride a solid card tucked behind the
-            // box; opening drops that card out below the box, a
-            // small gap apart, and unfolds the picker in it. Drawn back to front, laid out top down.
-            let tuck = super::subs::STACK_TUCK;
-            let line = c(if self.painting { pal.line_strong } else { pal.line });
-            // Solid, not glass (Charles, 20 Nov): the card reads as an object behind the box.
-            let card = |d: gpui::Stateful<Div>| d.rounded(px(radius::SHELL)).border_1().border_color(line).bg(c(pal.raised));
-            // The card is laid out from the stack's bottom, behind the box, so the box
-            // (drawn last) covers its tucked top; a spacer under the box makes its room.
-            let (gap, tray_h) = (super::subs::STACK_GAP, super::subs::STACK_OPEN_H);
-            // Open or folded, the card is as wide as when it peeks; open it holds one column per
-            // CLI (board round 5, M2, Charles 21 Nov 04:24Z).
-            let mut mid = card(div().id("nt-card").absolute().left(px(14.)).right(px(14.)).bottom_0().flex().flex_col().overflow_hidden())
-                .shadow(vec![gpui::BoxShadow { color: gpui::black().opacity(0.45), offset: gpui::point(px(0.), px(10.)), blur_radius: px(28.), spread_radius: px(0.), inset: false }])
-                .child(bar);
-            if tray_open {
-                // Picker v2 in the dropped card, under its chips.
-                let route = self.start.route.clone();
-                mid = mid.child(div().flex_1().min_h_0().border_t_1().border_color(c(pal.line)).child(self.picker_columns(super::subs::PickFor::New, route.as_ref(), pal, cx)));
-            }
-            let mid = mid.test_support();
-            let spacer = div().id("nt-card-room").flex_none();
-            let (mid, spacer) = if tray_open {
-                // The tucked strip turns into the gap as the card drops out and unfolds.
-                (
-                    mid.with_animation("nt-card-drop", super::motion::anim(220.), move |d, t| d.pt(px(tuck * (1.0 - t))).h(px(40.0 + tuck + (tray_h - tuck) * t))).into_any_element(),
-                    spacer.with_animation("nt-card-room", super::motion::anim(220.), move |d, t| d.h(px(40.0 + (gap + tray_h) * t))).into_any_element(),
-                )
-            } else {
-                (mid.pt(px(tuck)).h(px(40.0 + tuck)).into_any_element(), spacer.h(px(40.)).into_any_element())
-            };
-            let fit = self.start.fit.clone();
-            let front = glass(div().id("nt-front").relative().flex().flex_col().p(px(3.)))
-                .when_some(self.files_tray(pal, cx), |d, t| d.child(t))
-                .child(nt_box)
-                .when(!tray_open, |d| d.child(canvas(move |b, _, _| fit.set((f32::from(b.bottom()), fit.get().1)), |_, _, _, _| {}).absolute().inset_0()))
-                .test_support();
-            nt_stack.flex_col().child(mid).child(front).child(spacer)
-        } else {
-            glass(nt_stack.flex_col().p(px(3.))).when_some(self.files_tray(pal, cx), |d, t| d.child(t)).child(nt_box).child(bar).when_live(tray_open, |d| d.child(self.route_tray(pal, cx)))
+        let effort_view = tray_open && self.start.effort_open;
+        let view = if !tray_open { 0 } else if effort_view { 2 } else if stacked { 1 } else { 3 };
+        let card_h = match view {
+            2 => super::effort::EFFORT_H,
+            3 => super::subs::TRAY_OPEN_H,
+            _ => PICK_H,
+        };
+        // The picker and the slider open inside the shell (Charles, 9 Dec: "expand the surface,
+        // not a second card"): a drawer under the panel grows the shell downward and folds back
+        // up on the same curve and time. Switching views only glides to the new height.
+        let mut m = self.start.drawer.get();
+        let want = if tray_open { card_h } else { 0.0 };
+        if want != m.target {
+            m.from = m.height();
+            m.target = want;
+            m.at = Some(std::time::Instant::now());
         }
-        .test_support();
-        // The picker opens downward: the stack gives back its growth as a negative margin, so the
-        // centred box above stays exactly where it was, and the lines under it hide meanwhile.
-        // The stacked card is tall (picker v2): the box rides up as it drops, so the whole stack
-        // stays in the window; the unfolding tray keeps the box where it was.
-        // Stacked too (Charles, 23 Nov: "everything floats up ... they should stay together, don't
-        // move, expand downward"): the box keeps its place and the card unfolds under it.
-        // In a short window the box rises only as far as the card needs to stay in view.
-        let give = if stacked {
-            let (box_bottom, screen_bottom) = self.start.fit.get();
-            let below = 40.0 + super::subs::STACK_OPEN_H + super::subs::STACK_GAP;
-            let over = if screen_bottom > 0.0 { (box_bottom + below + 8.0 - screen_bottom).max(0.0) } else { 0.0 };
-            // The column is centred, so growing it by 2px lifts the box by 1.
-            (grow - 2.0 * over).max(0.0)
-        } else {
-            grow
-        };
-        let nt_stack = if tray_open {
-            nt_stack.with_animation("nt-stack-drop", super::motion::anim(220.), move |d, t| d.mb(px(-give * t))).into_any_element()
-        } else {
-            nt_stack.into_any_element()
-        };
+        if tray_open {
+            m.view = view;
+        }
+        self.start.drawer.set(m);
+        let h = m.height();
+        let moving = m.k() < 1.0;
+        let drawer = (h > 0.5).then(|| {
+            let route = self.start.route.clone();
+            let body = match m.view {
+                2 => self.effort_panel(pal, cx),
+                3 => self.route_tray(pal, cx),
+                // The stream's picker (Charles, 9 Dec: "use the model picker we have designed"):
+                // tabs of CLIs, search, the list by CLI with families, Reasoning and Access.
+                _ => self.picker_body(super::subs::PickFor::New, route.as_ref(), true, pal, cx).into_any_element(),
+            };
+            let target_h = match m.view {
+                2 => super::effort::EFFORT_H,
+                3 => super::subs::TRAY_OPEN_H,
+                _ => PICK_H,
+            };
+            div()
+                .id("nt-card")
+                .h(px(h))
+                .flex_none()
+                .overflow_hidden()
+                .text_size(px(12.5))
+                // The content keeps its full height and is uncovered as the drawer grows.
+                .child(div().h(px(target_h)).flex().flex_col().child(body))
+                .test_support()
+                .into_any_element()
+        });
+        let fit = self.start.fit.clone();
+        let front = glass(div().id("nt-front").relative().flex().flex_col())
+            .child(dots())
+            .child(head)
+            .when_some(self.files_tray(pal, cx), |d, t| d.child(t))
+            .child(nt_box)
+            .children(drawer)
+            .when(h <= 0.5, |d| d.child(canvas(move |b, _, _| fit.set((f32::from(b.bottom()), fit.get().1)), |_, _, _, _| {}).absolute().inset_0()))
+            .when(moving, |d| d.child(canvas(|_, _, _| {}, |_, _, window, _| window.request_animation_frame()).absolute().size_0()))
+            .test_support();
+        // The drawer opens downward: the stack gives back its growth as a negative margin, so the
+        // centred box stays where it was (Charles, 23 Nov: "don't move, expand downward"); in a
+        // short window the box rises only as far as the shell needs to stay in view.
+        let (box_bottom, screen_bottom) = self.start.fit.get();
+        let over = if screen_bottom > 0.0 { (box_bottom + h + 8.0 - screen_bottom).max(0.0) } else { 0.0 };
+        // The column is centred, so growing it by 2px lifts the box by 1.
+        let give = (h - 2.0 * over).max(0.0);
+        let nt_stack = nt_stack.flex_col().child(front).mb(px(-give)).test_support().into_any_element();
         let mut wrap = div().w_full().max_w(px(BOX_W)).flex().flex_col().child(heading).child(nt_stack);
         let mut under = div().flex().flex_col().when(tray_open, |d| d.invisible());
         if let Some(e) = &self.start.error {
@@ -641,7 +771,7 @@ impl Cauldron {
             // S1: say plainly what a familiar does on this machine before it does it.
             // The probe runs once per process and is cached.
             let backend = backspace_core::sandbox::Backend::probe();
-            let warn = if self.start.folder.is_none() {
+            let warn = if shown.is_none() {
                 "A familiar works in a folder: pick one below.".to_string()
             } else if backend.isolates() {
                 format!("A familiar's agents and Verify run in the {} sandbox: they write only to their worktree. It never merges.", backend.label())
@@ -669,6 +799,15 @@ impl Cauldron {
             .justify_center()
             .px(px(24.))
             .pb(px(40.))
+            // Repaint the dotted edge while the pointer is near the card, and once as it leaves.
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+                let (b, was) = this.start.glow.get();
+                let near = b.is_some_and(|b| near_card(b, e.position));
+                if near || was {
+                    this.start.glow.set((b, near));
+                    cx.notify();
+                }
+            }))
             .child(wrap)
             .when(!tray_open, |d| {
                 let fit = self.start.fit.clone();
@@ -713,11 +852,7 @@ impl Cauldron {
     #[inline(never)]
     pub(super) fn plan_chip(&self, id: &'static str, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let now = if self.plan { 1 } else if self.ask { 0 } else { 2 };
-        let modes: [(&str, &str, &str); 3] = [
-            ("Ask", "Answers only: no edits, no commands", "message-circle-question"),
-            ("Plan", "Proposes a plan first and edits nothing", "clipboard-list"),
-            ("Act", "Can edit files and run commands", "zap"),
-        ];
+        let modes = MODES;
         let mut seg = div().id(SharedString::from(format!("{id}-modes"))).h(px(24.)).p(px(2.)).flex().items_center().gap(px(2.)).rounded(px(radius::CONTROL)).bg(ca(pal.fg, 0.05)).aria_label(modes[now].1);
         for (k, (label, what, _)) in modes.iter().enumerate() {
             let on = k == now;
@@ -807,6 +942,7 @@ impl Cauldron {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.start.folder = p.clone();
+                        this.start.folder_forced = true;
                         this.start.folder_menu = false;
                         cx.notify();
                     }))
@@ -866,7 +1002,7 @@ impl Cauldron {
                 this.start.slide.reset();
                 cx.notify();
             }))
-            .when(self.start.menu, |d| d.child(deferred(div().absolute().top(px(28.)).left_0().child(self.machine_menu(pal, cx))).with_priority(2)))
+            .when(self.start.menu, |d| d.child(deferred(div().absolute().top(px(28.)).right_0().child(self.machine_menu(pal, cx))).with_priority(2)))
             .test_support()
             .into_any_element()
     }
@@ -1036,6 +1172,204 @@ impl Cauldron {
     }
 }
 
+/// The recent folder an ask is about (Charles, 9 Dec: "it auto finds the right workspace, but
+/// you can click and force one"): the one whose name's words (split on - _ . and space, 3+
+/// letters) appear most in the ask, the more recent on a tie. None when no name is mentioned.
+pub(super) fn auto_folder(ask: &str, recent: &[String]) -> Option<String> {
+    let words = |s: &str| s.to_lowercase().split(|ch: char| !ch.is_alphanumeric()).filter(|w| w.len() >= 3).map(str::to_string).collect::<Vec<_>>();
+    let said = words(ask);
+    if said.is_empty() {
+        return None;
+    }
+    let mut best: Option<(usize, &String)> = None;
+    for p in recent {
+        let name = p.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(p);
+        let hits = words(name).iter().filter(|w| said.contains(w)).count();
+        if hits > 0 && best.is_none_or(|(b, _)| hits > b) {
+            best = Some((hits, p));
+        }
+    }
+    best.map(|(_, p)| p.clone())
+}
+
+/// The new-stream card's corner radius (the reference card is rounder than the shell's 10).
+const CARD_R: f32 = 22.0;
+
+/// The panel's radius inside the shell (Tuff: rounded-2xl in a 22px shell with 6px padding).
+const PANEL_R: f32 = 16.0;
+
+/// The card's mode, as the pill and its menu name them: label, what it means, icon. The order
+/// matches `self.ask` / `self.plan`: 0 Ask, 1 Plan, 2 Act.
+const MODES: [(&str, &str, &str); 3] = [
+    ("Ask", "Answers only: no edits, no commands", "message-circle-question-mark"),
+    ("Plan", "Proposes a plan first and edits nothing", "clipboard-list"),
+    ("Act", "Can edit files and run commands", "zap"),
+];
+
+/// How far from the card the pointer still lights its edge (px).
+const GLOW_R: f32 = 110.0;
+
+/// The card's fill: a step deeper than the raised surface, so it reads as a dark slab.
+fn card_fill(pal: &Palette) -> Hsla {
+    let r = c(pal.raised);
+    gpui::hsla(r.h, r.s, if r.l < 0.5 { (r.l * 0.5).max(0.03) } else { r.l }, 1.0)
+}
+
+/// Whether `p` is close enough to the card `b` for its edge to light.
+fn near_card(b: Bounds<Pixels>, p: Point<Pixels>) -> bool {
+    let (x, y) = (f32::from(p.x), f32::from(p.y));
+    let (l, t, r, bt) = (f32::from(b.left()), f32::from(b.top()), f32::from(b.right()), f32::from(b.bottom()));
+    x > l - GLOW_R && x < r + GLOW_R && y > t - GLOW_R && y < bt + GLOW_R
+}
+
+/// The header's mark: a 3x3 grid of filled squares, as in the reference.
+fn grid_mark(col: Hsla) -> impl IntoElement {
+    let cell = || div().size(px(3.5)).rounded(px(0.5)).bg(col);
+    let row = move || div().flex().gap(px(1.5)).child(cell()).child(cell()).child(cell());
+    div().flex_none().flex().flex_col().gap(px(1.5)).child(row()).child(row()).child(row())
+}
+
+/// A stable 0..1 value per grid cell, so the dots twinkle in a fixed pattern, not at random.
+fn cell_noise(i: i32, j: i32) -> f32 {
+    let mut h = (i as u32).wrapping_mul(0x9E37_79B1) ^ (j as u32).wrapping_mul(0x85EB_CA77);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    (h & 0xffff) as f32 / 65535.0
+}
+
+/// The dither (Charles, 9 Dec, after a reference shot): near the pointer the shell's border turns
+/// into a run of dots, with a field of finer dots across the shell's frame, fading with distance.
+/// Signed distance of a rounded rectangle; dots sit on a 4px grid so they read as a pattern.
+fn dot_edge(window: &mut Window, b: Bounds<Pixels>, m: Point<Pixels>, ink: Rgb) {
+    let (l, t) = (f32::from(b.left()), f32::from(b.top()));
+    let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
+    let (mx, my) = (f32::from(m.x) - l, f32::from(m.y) - t);
+    if !(mx > -GLOW_R && mx < w + GLOW_R && my > -GLOW_R && my < h + GLOW_R) {
+        return;
+    }
+    let (hw, hh, r) = (w / 2.0, h / 2.0, CARD_R);
+    let sdf = |x: f32, y: f32| {
+        let qx = (x - hw).abs() - (hw - r);
+        let qy = (y - hh).abs() - (hh - r);
+        (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r
+    };
+    let fade = |x: f32, y: f32| (1.0 - ((x - mx).powi(2) + (y - my).powi(2)).sqrt() / GLOW_R).max(0.0).powf(1.5);
+    let dot = |window: &mut Window, x: f32, y: f32, s: f32, a: f32| window.paint_quad(fill(Bounds::new(point(px(l + x - s / 2.0), px(t + y - s / 2.0)), size(px(s), px(s))), ca(ink, a.min(1.0))));
+    // The edge: dots every 4px along the border itself (half a px in), straight runs and arcs.
+    let (sw, sh) = (w - 2.0 * r, h - 2.0 * r);
+    let arc = std::f32::consts::FRAC_PI_2 * r;
+    let total = 2.0 * (sw + sh) + 4.0 * arc;
+    let at = |mut u: f32| -> (f32, f32) {
+        let k = r - 0.5;
+        let corner = |cx0: f32, cy0: f32, a0: f32, u: f32| {
+            let a = a0 + u / arc * std::f32::consts::FRAC_PI_2;
+            (cx0 + k * a.cos(), cy0 + k * a.sin())
+        };
+        let pi = std::f32::consts::PI;
+        if u < sw { return (r + u, 0.5) }
+        u -= sw;
+        if u < arc { return corner(w - r, r, -pi / 2.0, u) }
+        u -= arc;
+        if u < sh { return (w - 0.5, r + u) }
+        u -= sh;
+        if u < arc { return corner(w - r, h - r, 0.0, u) }
+        u -= arc;
+        if u < sw { return (w - r - u, h - 0.5) }
+        u -= sw;
+        if u < arc { return corner(r, h - r, pi / 2.0, u) }
+        u -= arc;
+        if u < sh { return (0.5, h - r - u) }
+        u -= sh;
+        corner(r, r, pi, u)
+    };
+    let mut u = 0.0;
+    while u < total {
+        let (x, y) = at(u);
+        let a = fade(x, y);
+        if a > 0.02 {
+            dot(window, x, y, 1.6, 1.1 * a);
+        }
+        u += 4.0;
+    }
+    // The field: a 4px grid of finer dots across the shell, a fixed sparkle per cell so it reads
+    // as data rather than a blur. Drawn under the header and the panel, so it shows only in the
+    // shell's frame around the panel (Charles, 9 Dec: "inside the shell, not the box").
+    let step = 4.0;
+    let (i0, i1) = (((mx - GLOW_R) / step).floor().max(0.0) as i32, ((mx + GLOW_R) / step).ceil().min(w / step) as i32);
+    let (j0, j1) = (((my - GLOW_R) / step).floor().max(0.0) as i32, ((my + GLOW_R) / step).ceil().min(h / step) as i32);
+    for j in j0..=j1 {
+        for i in i0..=i1 {
+            let (x, y) = (i as f32 * step + 2.5, j as f32 * step + 2.5);
+            let e = -sdf(x, y);
+            if e < 3.0 || cell_noise(j, i) < 0.25 {
+                continue;
+            }
+            let a = 0.7 * fade(x, y) * (0.3 + 0.7 * cell_noise(i, j));
+            if a > 0.03 {
+                dot(window, x, y, 1.2, a);
+            }
+        }
+    }
+}
+
+impl Cauldron {
+    /// The mode menu over the pill: Ask, Plan and Act with what each may do, a check on the
+    /// current one. Picking sets the same `ask` / `plan` the stream's composer uses.
+    fn mode_menu(&self, now: usize, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+        let (fg, fg3) = (c(pal.fg), c(pal.fg3));
+        let mut menu = div()
+            .id("nt-mode-menu")
+            .w(px(260.))
+            .p(px(4.))
+            .flex()
+            .flex_col()
+            .rounded(px(radius::PANEL + 4.))
+            .border_1()
+            .border_color(c(pal.line_strong))
+            .bg(card_fill(pal))
+            .shadow(super::lift(super::Lift::Card, pal))
+            .occlude()
+            .aria_label("Mode")
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.chip_menu = None;
+                cx.notify();
+            }));
+        for (k, (label, what, icon)) in MODES.iter().enumerate() {
+            let on = k == now;
+            menu = menu.child(
+                div()
+                    .id(("mode-opt", k))
+                    .h(px(34.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .rounded(px(radius::CONTROL))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(c(pal.hover)))
+                    .aria_label(*label)
+                    .aria_selected(on)
+                    .aria_description(*what)
+                    .child(glyph(icon, 15., if on { fg } else { fg3 }))
+                    .child(div().flex_1().text_size(px(13.)).text_color(fg).child(*label))
+                    .when(on, |d| d.child(glyph("check", 14., fg)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.chip_menu = None;
+                            this.ask = k == 0;
+                            this.set_plan(k == 1, window, cx);
+                        }),
+                    )
+                    .test_support(),
+            );
+        }
+        menu.test_support().into_any_element()
+    }
+}
+
 fn ctx_now(plan: bool) -> backspace_core::chat::Ctx {
     super::thread::ctx(plan)
 }
@@ -1159,6 +1493,17 @@ mod tests {
             }
         }
     }
+    /// The workspace follows the ask: the recent folder it names, the more recent on a tie, and
+    /// none when it names none (then the stream gets a fresh folder).
+    #[::core::prelude::v1::test]
+    fn the_workspace_follows_the_folder_the_ask_names() {
+        let recent = ["/home/me/code/landing-page".to_string(), "/home/me/code/router".to_string(), "C:\\work\\Landing".to_string()];
+        assert_eq!(super::auto_folder("Fix the hero on the landing page", &recent).as_deref(), Some("/home/me/code/landing-page"), "two words beat one");
+        assert_eq!(super::auto_folder("landing copy tweak", &recent).as_deref(), Some("/home/me/code/landing-page"), "a tie goes to the more recent");
+        assert_eq!(super::auto_folder("Router weights are off", &recent).as_deref(), Some("/home/me/code/router"), "case is ignored");
+        assert_eq!(super::auto_folder("write a haiku", &recent), None);
+    }
+
     use super::super::thread::tests::open;
     use super::super::Cauldron;
     use super::body_line;
@@ -1192,22 +1537,25 @@ mod tests {
             }
             let (bx, by, bw, bh) = rect(window, "nt-box");
             let (cx0, cy0, cw, ch) = rect(window, "new-thread-screen");
-            assert_eq!(rect(window, "nt-stack").2, 600f32.min(cw - 48.0), "the Tight tiles board's 600, or the card's inside less its padding");
+            assert_eq!(rect(window, "nt-stack").2, super::BOX_W.min(cw - 48.0), "the card's width, or the screen's inside less its padding");
             assert!(bh >= 79.0, "at least the board's box with one line: {bh}");
             assert!(((bx + bw / 2.0) - (cx0 + cw / 2.0)).abs() <= 1.0, "centred across the card");
             assert!(((by + bh / 2.0) - (cy0 + ch / 2.0)).abs() <= 60.0, "about the middle of the card");
-            // The tray fused under the box: the folder on the left, the model on the right; Where it
-            // runs and Ask first are in the box's first line.
+            // The shell (Charles, 9 Dec): "Looking at" the folder and the machine in its header,
+            // above the panel; +, the mode, the model and Ask first in the panel's bar.
             let (fx, fy, _, _) = rect(window, "nt-folder");
-            let (mx, my, _, _) = rect(window, "machine");
+            let (mx, my, mw, _) = rect(window, "machine");
+            let (_, iy, _, ih) = rect(window, "nt-input");
             let (tx, ty, tw, _) = rect(window, "nt-trust");
-            let (rx, _, rw, _) = rect(window, "nt-model");
-            assert!(fx > bx && fy >= by + bh, "the folder sits in the tray under the box");
-            assert!(mx < tx && my < by + bh && ty < by + bh, "machine and Ask first are in the box");
-            assert!(tx + tw <= bx + bw && rx + rw <= bx + bw, "inside the box's width");
+            let (rx, ry, rw, _) = rect(window, "nt-model");
+            let (ox, oy, _, _) = rect(window, "nt-mode");
+            assert!(fx < mx && fy + 26.0 <= by && my + 24.0 <= by, "folder then machine, in the header above the panel");
+            assert!(ty >= iy + ih && ry >= iy + ih && oy >= iy + ih && ty < by + bh, "mode, model and Ask first in the bar under the editor");
+            assert!(ox < rx && rx + rw <= tx, "the mode, the model, then Ask first");
+            assert!(tx + tw <= bx + bw && rx + rw <= bx + bw && mx + mw <= bx + bw, "inside the box's width");
             let (hx, hy, hw, hh) = rect(window, "nt-heading");
             assert!(hy + hh <= by && ((hx + hw / 2.0) - (bx + bw / 2.0)).abs() <= 1.0, "the heading centred above the box");
-            for (id, label) in [("add-file", "Add"), ("nt-trust", "Ask first"), ("nt-effort", "Effort: Auto"), ("nt-folder", "Cauldron workspace"), ("machine", "This machine"), ("nt-voice", "Voice")] {
+            for (id, label) in [("add-file", "Add"), ("nt-mode", "Act"), ("nt-trust", "Ask first"), ("nt-effort", "Effort: Auto"), ("nt-folder", "Cauldron workspace"), ("machine", "This machine"), ("nt-voice", "Voice")] {
                 assert_eq!(window.find(id).label(), Some(label), "{id}");
             }
             for gone in ["nt-plan", "nt-familiar", "nt-worktree", "nt-github", "start"] {
@@ -1246,7 +1594,8 @@ mod tests {
         .unwrap();
     }
 
-    /// The new-stream box (Tight tiles): the trust chip cycles and saves, the Plan toggle takes the
+    /// The new-stream box (Tight tiles): the trust chip cycles and saves, the mode pill sets Ask and
+    /// back to Act, the Plan toggle takes the
     /// accent, the folder menu offers No folder and the recent folders, and Start makes a stream in
     /// that folder whose first message is a plan. The run menu ends with Cloud sandbox (marked as
     /// not there yet) and Add a machine, which opens Settings on Machines.
@@ -1274,6 +1623,17 @@ mod tests {
             window.click(("trust-opt", 0usize), cx);
             window.render_frame(cx);
             assert_eq!(window.find("nt-trust").label(), Some("Ask first"), "and back");
+            // The mode pill sets the same Ask / Plan the stream's composer uses.
+            window.click("nt-mode", cx);
+            window.render_frame(cx);
+            assert_eq!(window.find(("mode-opt", 2usize)).selected(), Some(true), "Act checked");
+            window.click(("mode-opt", 0usize), cx);
+            window.render_frame(cx);
+            assert_eq!(window.find("nt-mode").label(), Some("Ask"));
+            window.click("nt-mode", cx);
+            window.render_frame(cx);
+            window.click(("mode-opt", 2usize), cx);
+            window.render_frame(cx);
             window.click("add-file", cx);
             window.render_frame(cx);
             window.click("plus-plan", cx);
@@ -1547,13 +1907,18 @@ mod tests {
             window.render_frame(cx);
             assert!(window.try_find("route-tray").is_none(), "folded until the chip is clicked");
             let before = rect(window, "nt-box");
+            let folded = rect(window, "nt-front");
             window.click("nt-model", cx);
             window.render_frame(cx);
             let tray = rect(window, "route-tray");
-            let bar = rect(window, "nt-bar");
-            assert_eq!(rect(window, "nt-box"), before, "the box never moves");
+            // The box keeps its place, rising only as far as the shell needs to stay in the window.
+            let screen = rect(window, "new-thread-screen");
+            let need = (folded.1 + folded.3 + super::super::subs::TRAY_OPEN_H + 8.0 - (screen.1 + screen.3)).max(0.0);
+            let now = rect(window, "nt-box");
+            assert!(now.0 == before.0 && now.1 <= before.1 && before.1 - now.1 <= need + 1.0, "the box keeps its place: {now:?} from {before:?}, needs {need}");
             assert_eq!(window.find("nt-model").expanded(), Some(true));
-            assert!((tray.1 - (bar.1 + bar.3)).abs() <= 1.0 && (tray.3 - super::super::subs::TRAY_OPEN_H).abs() <= 1.0, "unfolds under the chips: {tray:?}");
+            let boxr = rect(window, "nt-box");
+            assert!((tray.1 - (boxr.1 + boxr.3)).abs() <= 1.0 && (tray.3 - super::super::subs::TRAY_OPEN_H).abs() <= 1.0, "unfolds under the box: {tray:?}");
             let (who, model) = (rect(window, "tray-who"), rect(window, "tray-model"));
             assert!(who.0 + who.2 <= model.0 && (who.1 - model.1).abs() <= 1.0, "who answers left of the model");
             for id in ["tray-effort", "route-manage"] {
@@ -1567,22 +1932,23 @@ mod tests {
             assert_eq!(window.find(("route-cli", 1usize)).selected(), Some(true));
             window.click(("route-model", 0usize), cx);
             window.render_frame(cx);
-            assert!(window.try_find("route-tray").is_none(), "picking a model folds the tray");
+            // The drawer folds on the same curve it opened with, so the tray goes down with it.
+            assert_eq!(window.find("nt-model").expanded(), Some(false), "picking a model folds the tray");
             window.click("nt-model", cx);
             window.render_frame(cx);
             window.click("nt-model", cx);
             window.render_frame(cx);
-            assert!(window.try_find("route-tray").is_none(), "the chip folds it again");
+            assert_eq!(window.find("nt-model").expanded(), Some(false), "the chip folds it again");
         })
         .unwrap();
         assert_eq!(handle.update(cx, |c, _, _| c.start.route.as_ref().map(|r| r.provider.clone())).unwrap().as_deref(), Some("codex"));
     }
 
-    /// The stacked picker (Settings > Appearance > Model picker): folded, its card is tucked
-    /// behind the box with only the chips showing; open, it drops below the box, joined to it, and
-    /// holds picker v2; the box stays where it was (Charles, 23 Nov: it floated up and came apart).
+    /// The stacked picker (Settings > Appearance > Model picker): folded, nothing under the panel;
+    /// open, the shell itself grows a drawer under the panel holding picker v2 (Charles, 9 Dec:
+    /// "expand the surface, not a second card"), and the box stays where it was (Charles, 23 Nov).
     #[gpui_kit::test]
-    fn the_stacked_picker_drops_out_from_behind_the_box(cx: &mut TestAppContext) {
+    fn the_stacked_picker_grows_the_shell_under_the_box(cx: &mut TestAppContext) {
         let _prefs = super::super::thread::tests::prefs_guard();
         let (handle, _chats) = open(cx);
         let mut p = Prefs::load();
@@ -1591,33 +1957,63 @@ mod tests {
         handle.update(cx, |c, _, _| c.start.providers_loading = true).unwrap();
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
-            let front = rect(window, "nt-front");
-            let card = rect(window, "nt-card");
-            let tuck = super::super::subs::STACK_TUCK;
-            assert!((card.1 - (front.1 + front.3 - tuck)).abs() <= 1.0, "tucked under the box: {card:?} {front:?}");
-            assert!(card.0 > front.0 && card.0 + card.2 < front.0 + front.2, "narrower than the box");
-            assert!(window.try_find("nt-rim").is_none(), "two cards, no third (Charles, 20 Nov)");
+            let boxr = rect(window, "nt-box");
+            let folded = rect(window, "nt-front");
+            assert!(window.try_find("nt-card").is_none(), "nothing under the panel while folded");
             window.click("nt-model", cx);
             window.render_frame(cx);
-            let moved = rect(window, "nt-front");
-            // This window is short: the box gives only the few px the card needs to stay in view.
-            assert!(moved.1 <= front.1 && front.1 - moved.1 < 20.0 && moved.0 == front.0, "the box (nearly) stays put: {moved:?} from {front:?}");
+            let moved = rect(window, "nt-box");
             let card = rect(window, "nt-card");
-            assert!((card.1 - (moved.1 + moved.3 + super::super::subs::STACK_GAP)).abs() <= 1.0, "dropped out joined to the box: {card:?}");
+            let shell = rect(window, "nt-front");
             let screen = rect(window, "new-thread-screen");
-            assert!(card.1 + card.3 <= screen.1 + screen.3, "the whole stack stays in the window: {card:?} {screen:?}");
-            for id in ["pick-cols", "route-manage"] {
-                assert!(window.try_find(id).is_some(), "{id}");
+            // The box rises only as far as the shell needs to end inside the window (8px margin).
+            let need = (folded.1 + folded.3 + super::PICK_H + 8.0 - (screen.1 + screen.3)).max(0.0);
+            assert!(moved.0 == boxr.0 && moved.1 <= boxr.1 && boxr.1 - moved.1 <= need + 1.0, "the box (nearly) stays put: {moved:?} from {boxr:?}, needs {need}");
+            assert!((card.1 - (moved.1 + moved.3)).abs() <= 1.0, "right under the panel: {card:?}");
+            assert!(card.0 >= shell.0 && card.0 + card.2 <= shell.0 + shell.2 && card.1 + card.3 <= shell.1 + shell.3, "inside the shell: {card:?} {shell:?}");
+            assert!(card.1 + card.3 <= screen.1 + screen.3, "in the window: {card:?} {screen:?}");
+            for id in ["pick-rail", "pick-list", "route-manage"] {
+                assert!(window.try_find(id).is_some(), "the stream's picker: {id}");
             }
             assert!(window.try_find(("pick-trust", 0usize)).is_some(), "Access under the list");
-            assert!(window.try_find("pick-detail").is_none(), "no detail panel in the narrow box");
-            // Picker A: the dropped card is 420 wide, flush with the box's right edge less its inset.
-            assert!(card.0 > moved.0 && card.0 + card.2 < moved.0 + moved.2, "as wide as when folded, inside the box: {card:?} {moved:?}");
         })
         .unwrap();
         let mut p = Prefs::load();
         p.model_tray = None;
         p.save();
+    }
+
+    /// The effort chip drops the slider out under the box (Charles, 9 Dec); a level under the
+    /// track saves that effort, the model chip switches the card to the picker, and the effort
+    /// chip on the slider folds it.
+    #[gpui_kit::test]
+    fn the_effort_chip_drops_the_slider_and_a_level_saves(cx: &mut TestAppContext) {
+        let _prefs = super::super::thread::tests::prefs_guard();
+        let (handle, _chats) = open(cx);
+        handle.update(cx, |c, _, _| c.start.providers_loading = true).unwrap();
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            window.click("nt-effort", cx);
+            window.render_frame(cx);
+            assert_eq!(window.find(("effort-opt", 0usize)).selected(), Some(true), "Auto to start");
+            window.click(("effort-opt", 3usize), cx);
+            window.render_frame(cx);
+            assert_eq!(Prefs::load().cli_effort.as_deref(), Some("high"), "saved");
+            assert_eq!(window.find("nt-effort").label(), Some("Effort: High"));
+            // The prefs file is shared by the suite: put the effort back now.
+            let mut p = Prefs::load();
+            p.cli_effort = None;
+            p.save();
+            window.click("nt-model", cx);
+            window.render_frame(cx);
+            assert!(window.try_find("effort-panel").is_none() && window.try_find("pick-list").is_some(), "the model chip switches to the picker");
+            window.click("nt-effort", cx);
+            window.render_frame(cx);
+            window.click("nt-effort", cx);
+            window.render_frame(cx);
+            assert_eq!(window.find("nt-effort").expanded(), Some(false), "folding");
+        })
+        .unwrap();
     }
 
     /// Picker v2 in a stream: a tray on top of the chat box with the star and CLI rail, a family
