@@ -801,8 +801,9 @@ impl Cauldron {
                 }
             }
         }
-        // A stream with no folder yet goes where its ask points, as the new stream's card does.
-        if let Some(dir) = self.thread.as_ref().filter(|t| t.id == id && t.project.is_none()).and_then(|_| super::newthread::auto_folder(&text, &Prefs::load().projects)) {
+        // A new stream with no folder goes where its first ask points, as the new stream's card
+        // does. Never after its first turn (that would drop the CLI's session) or a pick by hand.
+        if let Some(dir) = self.thread.as_ref().filter(|t| t.id == id && self.auto_folder_open(t)).and_then(|_| super::newthread::auto_folder(&text, &Prefs::load().projects)) {
             self.point_stream_at(&id, Some(dir));
         }
         let Some((_, chats)) = self.core.as_ref() else { return };
@@ -828,6 +829,12 @@ impl Cauldron {
         }
         self.refresh();
         cx.notify();
+    }
+
+    /// Whether an open stream's folder still follows what is typed: no folder, no turn yet, and
+    /// none picked by hand in its header.
+    pub(super) fn auto_folder_open(&self, t: &Thread) -> bool {
+        t.project.is_none() && t.messages.is_empty() && !self.start.reply_forced.contains(&t.id)
     }
 
     /// Points a stream at a folder from its shell's "Looking at" menu, or the folder its first
@@ -858,7 +865,7 @@ impl Cauldron {
         let (fg, fg2, fg3) = (c(pal.fg), c(pal.fg2), c(pal.fg3));
         let input = self.composer.as_ref().expect("made in render").0.clone();
         let typed = input.read(cx).value().to_string();
-        let auto = t.project.is_none().then(|| super::newthread::auto_folder(&typed, &Prefs::load().projects)).flatten();
+        let auto = self.auto_folder_open(t).then(|| super::newthread::auto_folder(&typed, &Prefs::load().projects)).flatten();
         let shown = t.project.clone().or_else(|| auto.clone());
         let folder_name = shown.as_deref().map_or_else(|| "Cauldron workspace".to_string(), |p| p.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(p).to_string());
         let menu_open = self.start.reply_folder_menu;
@@ -1993,6 +2000,19 @@ pub(super) mod tests {
             cx.run_until_parked();
             assert!(!chats.peek(id).unwrap().messages.is_empty(), "{id} sent");
         }
+        // A stream with turns keeps having no folder: moving it would drop the CLI's session.
+        chats.set_project("t2", None).unwrap();
+        handle.update(cx, |c, _, _| c.refresh()).unwrap();
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            window.click("composer-input", cx);
+            window.input("Router again", cx);
+            window.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert_eq!(chats.peek("t2").unwrap().project, None, "a stream with turns stays where it is");
+        chats.set_project("t2", Some("/home/me/code/router".into())).unwrap();
         let mut p = Prefs::load();
         p.projects = saved;
         p.save();

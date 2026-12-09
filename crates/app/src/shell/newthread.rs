@@ -75,6 +75,8 @@ pub(crate) struct Start {
     pub(crate) reply_glow: std::rc::Rc<std::cell::Cell<(Option<Bounds<Pixels>>, bool)>>,
     /// The open stream's "Looking at" menu is open.
     pub(crate) reply_folder_menu: bool,
+    /// Open streams whose folder was picked by hand in the header: no more auto-picking.
+    pub(crate) reply_forced: std::collections::HashSet<String>,
     /// The folder was picked by hand (Cauldron workspace included): no more auto-picking it.
     pub(crate) folder_forced: bool,
     /// The dropped card shows the effort slider rather than the model picker.
@@ -919,7 +921,10 @@ impl Cauldron {
                         this.start.folder_menu = false;
                         this.start.reply_folder_menu = false;
                         match &sid {
-                            Some(id) => this.point_stream_at(id, p.clone()),
+                            Some(id) => {
+                                this.start.reply_forced.insert(id.clone());
+                                this.point_stream_at(id, p.clone());
+                            }
                             None => {
                                 this.start.folder = p.clone();
                                 this.start.folder_forced = true;
