@@ -721,6 +721,7 @@ impl Cauldron {
                 if this
                     .update(cx, |c, cx| {
                         c.refresh();
+                        c.auto_panel(cx);
                         cx.notify();
                     })
                     .is_err()

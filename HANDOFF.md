@@ -29,6 +29,18 @@ effort.rs, shared with the drawer's effort panel; its own bounds cell `pick_effo
 stream tray, the drawer and Settings' side picker all get it. Access stays a segmented control.
 Shots: `docs/screenshots/new-thread-card/`.
 
+**Session, 9 Dec 2026 (round 2): the side panel opens by itself for the stream on screen.**
+Charles picked "Auto-open, focused stream only" (the Open Vetta comparison advised that only the
+stream on screen may open the panel). `shell/autopanel.rs`: when the open stream's running reply
+finishes an edit, the support card opens on Changes; when a command it ran prints a localhost
+address, the card opens that page in the Browser (the page wins over the diff). A background stream
+never moves the screen; steps already there when you open a stream are history; if you shut the
+card a reply opened, that reply leaves it shut; a card already open on another tab stays put and
+the panel only joins its tabs. Hooked on core's change notice (`watch`), not on every render. Not
+done: the Open Vetta report's panel registry in place of `enum Panel`; Terminal is the dock, not a
+support panel, so a command does not open it. Shots: `docs/screenshots/auto-panel/` (the fake
+`claude` now commits a file and edits it so Changes has a diff).
+
 **Session, 9 Dec 2026: stream boxes move like Tuff UI's coding agent, bouncier and a little slower.**
 Charles: study tuffui.com/components/coding-agent (shell, action boxes that update in place,
 streaming, the work panel that opens beside the chat) and adapt it, keeping the house button
