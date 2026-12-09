@@ -1,5 +1,15 @@
 # Handoff: Backspace (ohMyHarness → Workbench), v0
 
+**Session, 9 Dec 2026: the new-stream card.** Charles sent a reference shot: a dark rounded card
+with a header status line, a large placeholder, a bar with +, a mode pill and the model, and a
+dotted border that lights up near the cursor. `shell/newthread.rs`: the box is now that card. The
+header has a grid mark, "{Mode} mode", the folder and the machine; the editor is 17px; the bar has
++, the mode pill (Ask / Plan / Act, the same `ask`/`plan` the stream composer uses, with a check
+menu), the model and effort, then Ask first, voice and Send. The fused tray under the box is gone,
+so the stacked picker's card only exists while open. `dot_edge` paints dots along the border and a
+sparse field inside it within 110px of the pointer; the screen repaints on mouse move only while the
+pointer is near the card. Shots: `docs/screenshots/new-thread-card/`.
+
 **Session, 26 Nov 2026: ADE parity audit, state stress test, one copy per channel.** Charles:
 bring the app up to other ADEs' standard, write a parity doc and a plan, stress-test every feature
 for implicit states and failure loops, and never run two copies of the live app (nightly beside
