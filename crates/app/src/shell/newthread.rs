@@ -663,55 +663,37 @@ impl Cauldron {
         });
         let effort_view = tray_open && self.start.effort_open;
         let card_h = if effort_view { super::effort::EFFORT_H } else { super::subs::STACK_OPEN_H };
-        let grow = if stacked || effort_view { card_h + super::subs::STACK_GAP } else { super::subs::TRAY_OPEN_H };
-        let nt_stack = if stacked {
-            // Stacked (Charles, 20 Nov, board round 2): opening the model drops a solid card out
-            // from behind the box and unfolds the picker in it. The chips now live in the box's
-            // bar, so folded there is no card. Drawn back to front, laid out top down.
-            let tuck = super::subs::STACK_TUCK;
-            let line = c(if self.painting { pal.line_strong } else { pal.line });
-            let (gap, tray_h) = (super::subs::STACK_GAP, card_h);
-            let fit = self.start.fit.clone();
-            let front = glass(div().id("nt-front").relative().flex().flex_col())
-                .child(dots())
-                .child(head)
-                .when_some(self.files_tray(pal, cx), |d, t| d.child(t))
-                .child(nt_box)
-                .when(!tray_open, |d| d.child(canvas(move |b, _, _| fit.set((f32::from(b.bottom()), fit.get().1)), |_, _, _, _| {}).absolute().inset_0()))
-                .test_support();
-            if tray_open {
-                // Solid, not glass (Charles, 20 Nov): the card reads as an object behind the box.
-                // As wide as the box less an inset; one column per CLI (board round 5, M2).
-                let route = self.start.route.clone();
-                let mid = div()
+        let grow = if stacked || effort_view { card_h } else { super::subs::TRAY_OPEN_H };
+        // The picker and the slider open inside the shell (Charles, 9 Dec: "expand the surface,
+        // not a second card"): a drawer under the panel grows the shell downward. One id for
+        // both views, so switching only resizes it and the box never jumps.
+        let drawer = tray_open.then(|| {
+            let route = self.start.route.clone();
+            if effort_view || stacked {
+                let body = if effort_view { self.effort_panel(pal, cx) } else { self.picker_columns(super::subs::PickFor::New, route.as_ref(), pal, cx).into_any_element() };
+                div()
                     .id("nt-card")
-                    .absolute()
-                    .left(px(14.))
-                    .right(px(14.))
-                    .bottom_0()
                     .flex()
                     .flex_col()
                     .overflow_hidden()
-                    .rounded(px(radius::SHELL))
-                    .border_1()
-                    .border_color(line)
-                    .bg(c(pal.raised))
-                    .shadow(vec![gpui::BoxShadow { color: gpui::black().opacity(0.45), offset: gpui::point(px(0.), px(10.)), blur_radius: px(28.), spread_radius: px(0.), inset: false }])
-                    .child(div().flex_1().min_h_0().child(if effort_view { self.effort_panel(pal, cx) } else { self.picker_columns(super::subs::PickFor::New, route.as_ref(), pal, cx).into_any_element() }))
+                    .child(div().flex_1().min_h_0().child(body))
                     .test_support()
-                    // Out from under the box: its top starts tucked behind it and the card unfolds.
-                    // One id for both views, so switching picker and slider only resizes the card
-                    // (the content fades in) and the box above never jumps.
-                    .with_animation("nt-card-drop", super::motion::anim(260.), move |d, t| d.pt(px(tuck * (1.0 - t))).h(px(tuck + (tray_h - tuck) * t)));
-                let spacer = div().id("nt-card-room").flex_none().with_animation("nt-card-room", super::motion::anim(260.), move |d, t| d.h(px((gap + tray_h) * t)));
-                nt_stack.flex_col().child(mid).child(front).child(spacer)
+                    .with_animation("nt-card-drop", super::motion::anim(260.), move |d, t| d.h(px(card_h * t)))
+                    .into_any_element()
             } else {
-                nt_stack.flex_col().child(front)
+                self.route_tray(pal, cx)
             }
-        } else {
-            glass(nt_stack.flex_col()).child(dots()).child(head).when_some(self.files_tray(pal, cx), |d, t| d.child(t)).child(nt_box).when_live(tray_open && !effort_view, |d| d.child(self.route_tray(pal, cx))).when(effort_view, |d| d.child(div().id("effort-tray").overflow_hidden().child(self.effort_panel(pal, cx)).with_animation("effort-tray", super::motion::anim(260.), move |d, t| d.h(px(card_h * t)))))
-        }
-        .test_support();
+        });
+        let fit = self.start.fit.clone();
+        let front = glass(div().id("nt-front").relative().flex().flex_col())
+            .child(dots())
+            .child(head)
+            .when_some(self.files_tray(pal, cx), |d, t| d.child(t))
+            .child(nt_box)
+            .children(drawer)
+            .when(!tray_open, |d| d.child(canvas(move |b, _, _| fit.set((f32::from(b.bottom()), fit.get().1)), |_, _, _, _| {}).absolute().inset_0()))
+            .test_support();
+        let nt_stack = nt_stack.flex_col().child(front).test_support();
         // The picker opens downward: the stack gives back its growth as a negative margin, so the
         // centred box above stays exactly where it was, and the lines under it hide meanwhile.
         // The stacked card is tall (picker v2): the box rides up as it drops, so the whole stack
@@ -721,7 +703,7 @@ impl Cauldron {
         // In a short window the box rises only as far as the card needs to stay in view.
         let give = if stacked || effort_view {
             let (box_bottom, screen_bottom) = self.start.fit.get();
-            let below = card_h + super::subs::STACK_GAP;
+            let below = card_h;
             let over = if screen_bottom > 0.0 { (box_bottom + below + 8.0 - screen_bottom).max(0.0) } else { 0.0 };
             // The column is centred, so growing it by 2px lifts the box by 1.
             (grow - 2.0 * over).max(0.0)
@@ -1910,10 +1892,11 @@ mod tests {
         assert_eq!(handle.update(cx, |c, _, _| c.start.route.as_ref().map(|r| r.provider.clone())).unwrap().as_deref(), Some("codex"));
     }
 
-    /// The stacked picker (Settings > Appearance > Model picker): folded, no card; open, it drops below the box, joined to it, and
-    /// holds picker v2; the box stays where it was (Charles, 23 Nov: it floated up and came apart).
+    /// The stacked picker (Settings > Appearance > Model picker): folded, nothing under the panel;
+    /// open, the shell itself grows a drawer under the panel holding picker v2 (Charles, 9 Dec:
+    /// "expand the surface, not a second card"), and the box stays where it was (Charles, 23 Nov).
     #[gpui_kit::test]
-    fn the_stacked_picker_drops_out_from_behind_the_box(cx: &mut TestAppContext) {
+    fn the_stacked_picker_grows_the_shell_under_the_box(cx: &mut TestAppContext) {
         let _prefs = super::super::thread::tests::prefs_guard();
         let (handle, _chats) = open(cx);
         let mut p = Prefs::load();
@@ -1922,28 +1905,25 @@ mod tests {
         handle.update(cx, |c, _, _| c.start.providers_loading = true).unwrap();
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
-            let front = rect(window, "nt-front");
-            // The chips moved into the box (Charles, 9 Dec): folded, there is no card behind it.
-            assert!(window.try_find("nt-card").is_none(), "no card while folded");
-            assert!(window.try_find("nt-rim").is_none(), "two cards, no third (Charles, 20 Nov)");
+            let boxr = rect(window, "nt-box");
+            let folded = rect(window, "nt-front");
+            assert!(window.try_find("nt-card").is_none(), "nothing under the panel while folded");
             window.click("nt-model", cx);
             window.render_frame(cx);
-            let moved = rect(window, "nt-front");
-            // This window is short: the box gives only the few px the card needs to stay in view.
+            let moved = rect(window, "nt-box");
             let card = rect(window, "nt-card");
+            let shell = rect(window, "nt-front");
             let screen = rect(window, "new-thread-screen");
-            // The box rises only as far as the card needs to end inside the window (8px margin).
-            let need = (front.1 + front.3 + super::super::subs::STACK_OPEN_H + 8.0 - (screen.1 + screen.3)).max(0.0);
-            assert!(moved.0 == front.0 && moved.1 <= front.1 && front.1 - moved.1 <= need + 1.0, "the box (nearly) stays put: {moved:?} from {front:?}, needs {need}");
-            assert!((card.1 - (moved.1 + moved.3 + super::super::subs::STACK_GAP)).abs() <= 1.0, "dropped out joined to the box: {card:?}");
-            assert!(card.1 + card.3 <= screen.1 + screen.3, "the whole stack stays in the window: {card:?} {screen:?}");
+            // The box rises only as far as the shell needs to end inside the window (8px margin).
+            let need = (folded.1 + folded.3 + super::super::subs::STACK_OPEN_H + 8.0 - (screen.1 + screen.3)).max(0.0);
+            assert!(moved.0 == boxr.0 && moved.1 <= boxr.1 && boxr.1 - moved.1 <= need + 1.0, "the box (nearly) stays put: {moved:?} from {boxr:?}, needs {need}");
+            assert!((card.1 - (moved.1 + moved.3)).abs() <= 1.0, "right under the panel: {card:?}");
+            assert!(card.0 >= shell.0 && card.0 + card.2 <= shell.0 + shell.2 && card.1 + card.3 <= shell.1 + shell.3, "inside the shell: {card:?} {shell:?}");
+            assert!(card.1 + card.3 <= screen.1 + screen.3, "in the window: {card:?} {screen:?}");
             for id in ["pick-cols", "route-manage"] {
                 assert!(window.try_find(id).is_some(), "{id}");
             }
             assert!(window.try_find(("pick-trust", 0usize)).is_some(), "Access under the list");
-            assert!(window.try_find("pick-detail").is_none(), "no detail panel in the narrow box");
-            // Picker A: the dropped card is 420 wide, flush with the box's right edge less its inset.
-            assert!(card.0 > moved.0 && card.0 + card.2 < moved.0 + moved.2, "as wide as when folded, inside the box: {card:?} {moved:?}");
         })
         .unwrap();
         let mut p = Prefs::load();

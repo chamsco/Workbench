@@ -1,8 +1,8 @@
 //! The effort slider in the new-stream card (Charles, 9 Dec: "the selector should be full with
 //! detail, and the higher you go, the more animated it looks"). After the archived Tauri shell's
 //! slider (ui/picker.js, itself after Egoist's mygo effort-slider, MIT): a track that fills with
-//! shimmering pixels up to a brain; each level adds density, speed and glow, and Max opens a
-//! galaxy of rays, sparkles and a burst around the brain.
+//! shimmering black-and-white pixels up to a button knob; each level adds density, speed and glow,
+//! and Max turns it violet with rays, sparkles and a burst around the knob, all inside the track.
 
 use super::*;
 use gpui_kit::prelude::FluentBuilder;
@@ -62,12 +62,22 @@ fn twinkle(a: f32, b: f32, s: f32) -> f32 {
     }
 }
 
-/// The knob's x as a fraction of the track: 6% in from each end, as the archive had it.
-fn pos(level: f32, n: usize) -> f32 {
-    0.06 + 0.88 * level / (n - 1) as f32
+/// The knob: a house button as tall as the track (Charles, 9 Dec: "a regular button, top to bottom").
+const KNOB_W: f32 = 26.0;
+
+/// Level `level` as a fraction of the way along the knob's run: at the last level the knob sits
+/// flush with the track's right end, so Max fills it all.
+fn frac(level: f32, n: usize) -> f32 {
+    level / (n - 1) as f32
 }
 
-const PINK: [Rgb; 3] = [Rgb(0xb0, 0x6f, 0x9a), Rgb(0xe4, 0x8b, 0xb4), Rgb(0xff, 0xc2, 0xdc)];
+/// The knob's centre x on a track `tw` wide.
+fn knob_x(level: f32, n: usize, tw: f32) -> f32 {
+    KNOB_W / 2.0 + frac(level, n) * (tw - KNOB_W)
+}
+
+/// Black and white below Max (Charles, 9 Dec); Max keeps the galaxy's colour.
+const GREY: [Rgb; 3] = [Rgb(0x6e, 0x6e, 0x72), Rgb(0xb4, 0xb4, 0xb8), Rgb(0xf4, 0xf4, 0xf5)];
 const GAL: [Rgb; 5] = [Rgb(0x67, 0xe8, 0xf9), Rgb(0xa7, 0x8b, 0xfa), Rgb(0xf4, 0x72, 0xb6), Rgb(0xff, 0xff, 0xff), Rgb(0x8b, 0x91, 0xfd)];
 const RAYS: [Rgb; 3] = [Rgb(0x5f, 0xb4, 0xbd), Rgb(0x9a, 0x9a, 0xac), Rgb(0xb3, 0xa8, 0xf0)];
 const BURST: [Rgb; 5] = [Rgb(0x5b, 0x3c, 0xf0), Rgb(0x67, 0xe8, 0xf9), Rgb(0xff, 0xff, 0xff), Rgb(0xf4, 0x72, 0xb6), Rgb(0xa7, 0x8b, 0xfa)];
@@ -77,13 +87,13 @@ const BURST: [Rgb; 5] = [Rgb(0x5b, 0x3c, 0xf0), Rgb(0x67, 0xe8, 0xf9), Rgb(0xff,
 fn paint_track(window: &mut Window, b: Bounds<Pixels>, lvl: f32, n: usize, heat: f32, top: f32, burst: Option<f32>, secs: f32) {
     let (x0, y0) = (f32::from(b.left()), f32::from(b.top()));
     let (tw, th) = (f32::from(b.size.width), f32::from(b.size.height));
-    let kx = x0 + pos(lvl, n) * tw;
+    let kx = x0 + knob_x(lvl, n, tw);
     let ky = y0 + th / 2.0;
     let q = |x: f32, y: f32, s: f32, col: Rgb, a: f32| fill(Bounds::new(point(px(x), px(y)), size(px(s), px(s))), ca(col, a.clamp(0.0, 1.0)));
-    // 1. The fill, rose turning violet toward Max.
+    // 1. The fill, grey turning violet at Max, up to the knob's far edge.
     let mix = |a: Rgb, b: Rgb, t: f32| Rgb((a.0 as f32 + (b.0 as f32 - a.0 as f32) * t) as u8, (a.1 as f32 + (b.1 as f32 - a.1 as f32) * t) as u8, (a.2 as f32 + (b.2 as f32 - a.2 as f32) * t) as u8);
-    let (l0, l1) = (mix(Rgb(0x4a, 0x2a, 0x3e), Rgb(0x1c, 0x18, 0x46), top), mix(Rgb(0x9f, 0x5a, 0x7a), Rgb(0x3b, 0x2b, 0xb0), top));
-    let fw = (kx - x0).max(0.0);
+    let (l0, l1) = (mix(Rgb(0x26, 0x26, 0x28), Rgb(0x1c, 0x18, 0x46), top), mix(Rgb(0x6a, 0x6a, 0x6e), Rgb(0x3b, 0x2b, 0xb0), top));
+    let fw = (kx + KNOB_W / 2.0 - x0).max(0.0);
     window.paint_quad(fill(Bounds::new(point(px(x0), px(y0)), size(px(fw), px(th))), linear_gradient(90., linear_color_stop(ca(l0, 0.85), 0.), linear_color_stop(ca(l1, 0.85), 1.))).corner_radii(px(9.)));
     // 2. Pixels: denser, brighter and faster with the level.
     let pitch = 4.0;
@@ -99,8 +109,8 @@ fn paint_track(window: &mut Window, b: Bounds<Pixels>, lvl: f32, n: usize, heat:
             }
             let bright = 0.12 + 0.88 * smooth(0.3, 0.95, u);
             let sh = 0.5 + 0.5 * ((secs * speed / (0.5 + hash(c as f32, r as f32, 1.0))) * std::f32::consts::TAU + hash(c as f32, r as f32, 2.0) * 6.28).sin();
-            let pink = PINK[if u > 0.75 { 2 } else if u > 0.4 { 1 } else { 0 }];
-            let col = if top > 0.5 { GAL[(hash(c as f32, r as f32, 7.0) * GAL.len() as f32) as usize % GAL.len()] } else { pink };
+            let grey = GREY[if u > 0.75 { 2 } else if u > 0.4 { 1 } else { 0 }];
+            let col = if top > 0.5 { GAL[(hash(c as f32, r as f32, 7.0) * GAL.len() as f32) as usize % GAL.len()] } else { grey };
             window.paint_quad(q(x, y0 + r as f32 * pitch + 1.0, 3.0, col, bright * (0.45 + 0.55 * sh)));
         }
         c += 1;
@@ -108,7 +118,7 @@ fn paint_track(window: &mut Window, b: Bounds<Pixels>, lvl: f32, n: usize, heat:
     // 3. A halo that breathes from High up.
     if heat > 0.55 {
         let pulse = 0.5 + 0.5 * (secs * (1.5 + 2.0 * heat)).sin();
-        let glow = if top > 0.5 { Rgb(0x7c, 0x74, 0xff) } else { Rgb(0xff, 0x6f, 0xae) };
+        let glow = if top > 0.5 { Rgb(0x7c, 0x74, 0xff) } else { Rgb(0xff, 0xff, 0xff) };
         for k in 0..6 {
             let r = 10.0 + k as f32 * 5.0;
             let a = (0.10 - k as f32 * 0.015) * (0.6 + 0.4 * pulse) * (heat - 0.4) * 2.0;
@@ -125,7 +135,7 @@ fn paint_track(window: &mut Window, b: Bounds<Pixels>, lvl: f32, n: usize, heat:
             let mut d = 0.0;
             while d < len {
                 let a = (1.0 - d / len) * 0.65 * lit * top;
-                window.paint_quad(q(kx + ang.cos() * (19.0 + d), ky + ang.sin() * (19.0 + d), 1.3, RAYS[i % 3], a));
+                window.paint_quad(q(kx + ang.cos() * (15.0 + d), ky + ang.sin() * (15.0 + d), 1.3, RAYS[i % 3], a));
                 d += 2.0;
             }
         }
@@ -168,7 +178,7 @@ impl Cauldron {
     }
 
     /// The slider panel in the dropped card: the level and what it means, the track with the
-    /// brain, and the five levels to click under it.
+    /// knob, and the five levels to click under it.
     pub(super) fn effort_panel(&self, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let (fg, fg2, fg3) = (c(pal.fg), c(pal.fg2), c(pal.fg3));
         let help = super::chipmenu::EFFORT_HELP;
@@ -189,6 +199,8 @@ impl Cauldron {
             .h(px(TRACK_H))
             .rounded(px(9.))
             .bg(ca(pal.fg, 0.06))
+            // Everything the slider draws stays inside it (Charles, 9 Dec).
+            .overflow_hidden()
             .cursor_pointer()
             .aria_label("Effort")
             .aria_description(help[now].0)
@@ -207,20 +219,34 @@ impl Cauldron {
                 .absolute()
                 .inset_0(),
             )
-            // The stops, then the brain riding the eased level.
-            .children((0..n).map(|i| div().absolute().top(px(TRACK_H / 2. - 2.)).left(relative(pos(i as f32, n))).ml(px(-2.)).size(px(4.)).rounded_full().bg(ca(pal.fg, if i as f32 <= lvl { 0.0 } else { 0.25 }))))
-            .child(
+            // The stops, then the knob riding the eased level.
+            .children((0..n).map(|i| {
+                let f = frac(i as f32, n);
+                div().absolute().top(px(TRACK_H / 2. - 2.)).left(relative(f)).ml(px(KNOB_W * (0.5 - f) - 2.)).size(px(4.)).rounded_full().bg(ca(pal.fg, if i as f32 <= lvl { 0.0 } else { 0.25 }))
+            }))
+            // The knob: the house button's face and lift, the track's full height, a grip on it.
+            .child({
+                let f = frac(lvl, n);
+                let grip = |d: Div| d.w(px(1.)).h(px(12.)).rounded_full().bg(ca(pal.fg, 0.35));
                 div()
+                    .id("effort-knob")
                     .absolute()
                     .top_0()
-                    .left(relative(pos(lvl, n)))
-                    .ml(px(-TRACK_H / 2.))
-                    .size(px(TRACK_H))
+                    .bottom_0()
+                    .left(relative(f))
+                    .ml(px(-KNOB_W * f))
+                    .w(px(KNOB_W))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(glyph("brain", if is_top { 24. } else { 18. + 4. * heat }, c(if is_top { Rgb::hex(0xa0_8a_f7) } else { Rgb::hex(0xfd_92_ba) }))),
-            )
+                    .gap(px(3.))
+                    .rounded(px(8.))
+                    .button_face(pal)
+                    .shadow(super::lift(super::Lift::Button, pal))
+                    .when(is_top, |d| d.border_1().border_color(ca(Rgb::hex(0xa0_8a_f7), 0.8)))
+                    .child(grip(div()))
+                    .child(grip(div()))
+            })
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.effort_at(e.position.x, n, cx)))
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
                 if e.pressed_button == Some(MouseButton::Left) {
@@ -233,7 +259,7 @@ impl Cauldron {
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(glyph("brain", 14., fg3))
+            .child(glyph("gauge", 14., fg3))
             .child(div().text_size(px(13.)).text_color(fg3).child("Effort"))
             .child(div().id("effort-level").text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(lvl_col).aria_label(help[now].0).child(help[now].0).test_support())
             .child(div().flex_1())
@@ -246,8 +272,8 @@ impl Cauldron {
                     .id(("effort-opt", i))
                     .absolute()
                     .top_0()
-                    .left(relative(pos(i as f32, n)))
-                    .ml(px(-30.))
+                    .left(relative(frac(i as f32, n)))
+                    .ml(px(KNOB_W * (0.5 - frac(i as f32, n)) - 30.))
                     .w(px(60.))
                     .h(px(22.))
                     .flex()
@@ -287,8 +313,9 @@ impl Cauldron {
     /// A press or drag at window x on the track: the nearest level.
     fn effort_at(&mut self, x: Pixels, n: usize, cx: &mut Context<Self>) {
         let Some(b) = self.start.effort_track.get() else { return };
-        let u = (f32::from(x) - f32::from(b.left())) / f32::from(b.size.width).max(1.0);
-        let i = (((u - 0.06) / 0.88) * (n - 1) as f32).round().clamp(0.0, (n - 1) as f32) as usize;
+        let run = (f32::from(b.size.width) - KNOB_W).max(1.0);
+        let u = (f32::from(x) - f32::from(b.left()) - KNOB_W / 2.0) / run;
+        let i = (u * (n - 1) as f32).round().clamp(0.0, (n - 1) as f32) as usize;
         self.set_effort(i, cx);
     }
 }

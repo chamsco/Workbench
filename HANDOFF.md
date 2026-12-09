@@ -17,7 +17,11 @@ the editor. The effort chip drops the card out with `shell/effort.rs`, the archi
 slider ported to GPUI: a track of shimmering pixels up to a brain knob that glides between levels,
 denser, brighter and faster per level, a breathing halo from High, and at Max a violet galaxy (rays,
 sparkles, a burst as it lands). The model chip switches the same card to the picker. Levels are the
-five the CLIs take (Auto, Low, Medium, High, Max). Shots: `docs/screenshots/new-thread-card/`.
+five the CLIs take (Auto, Low, Medium, High, Max). Round 4: the picker and the slider open in a
+drawer inside the shell under the panel (no second card; `STACK_TUCK`/`STACK_GAP` are gone); the
+slider's knob is a house button the track's height, Max fills the whole track, the pixels are black
+and white below Max (Max stays violet), and everything it draws is clipped to the track.
+Shots: `docs/screenshots/new-thread-card/`.
 
 **Session, 26 Nov 2026: ADE parity audit, state stress test, one copy per channel.** Charles:
 bring the app up to other ADEs' standard, write a parity doc and a plan, stress-test every feature
