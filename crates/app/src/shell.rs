@@ -2508,6 +2508,35 @@ impl Render for Cauldron {
             }
         }
 
+        // ---- the sidebar's separation from the rest, with no card (Charles, 10 Dec asked to see
+        // options): `CAULDRON_SEP=line|fade|tint|top|bar`. None by default until one is chosen.
+        if card_flat() && self.settings.is_none() {
+            if let (Some(sp), Ok(kind)) = (s.sidebar.filter(|sp| sp.rect.w > 0.0), std::env::var("CAULDRON_SEP")) {
+                let x = ((sp.rect.right() + s.main.x) / 2.0).floor();
+                let hair = ca(pal.fg, if dark { 0.10 } else { 0.12 });
+                let shade = if dark { hsla(0., 0., 0., 0.35) } else { hsla(0., 0., 1., 0.45) };
+                match kind.as_str() {
+                    "line" => root = root.child(abs(Rect::new(x, 0.0, 1.0, h)).id("side-sep").bg(hair)),
+                    "fade" => {
+                        let clear = Hsla { a: 0.0, ..hair };
+                        root = root.child(abs(Rect::new(x, 0.0, 1.0, h / 2.0)).id("side-sep").bg(linear_gradient(180., linear_color_stop(clear, 0.), linear_color_stop(hair, 1.))));
+                        root = root.child(abs(Rect::new(x, h / 2.0, 1.0, h / 2.0)).bg(linear_gradient(180., linear_color_stop(hair, 0.), linear_color_stop(clear, 1.))));
+                    }
+                    "tint" => root = root.child(abs(Rect::new(0.0, 0.0, x, h)).id("side-sep").bg(shade)),
+                    // The top bar across the rest of the window in the sidebar's darker shade, and
+                    // the hairline down the sidebar's edge under it.
+                    "bar" => {
+                        let top = s.main.y + metric::HEAD_H;
+                        root = root.child(abs(Rect::new(x, 0.0, w - x, top)).id("side-sep").bg(shade));
+                        root = root.child(abs(Rect::new(x, top, w - x, 1.0)).bg(hair));
+                        root = root.child(abs(Rect::new(x, top, 1.0, h - top)).bg(hair));
+                    }
+                    "top" => root = root.child(abs(Rect::new(x, s.main.y + metric::HEAD_H, w - x, 1.0)).id("side-sep").bg(hair)),
+                    _ => {}
+                }
+            }
+        }
+
         // ---- Mac: the native lights follow the board (sidebar's top row, or the stream header).
         #[cfg(target_os = "macos")]
         if let Some(l) = s.lights {
