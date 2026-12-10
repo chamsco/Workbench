@@ -2412,7 +2412,7 @@ impl Render for Cauldron {
                 moving = true;
             }
         }
-        // Canvas and Board handing over; a working canvas keeps its pill and lines moving.
+        // Reasoning and Lineage handing over; a working canvas keeps its pill and lines moving.
         if let Some((t0, _)) = self.board.swap {
             if crate::motion::run(now, t0, canvasview::swap_ms()) >= 1.0 {
                 self.board.swap = None;
@@ -2420,7 +2420,7 @@ impl Render for Cauldron {
                 moving = true;
             }
         }
-        if self.board.canvas && !self.board.view && self.open.is_some() && self.busy() {
+        if self.board.canvas && self.open.is_some() && self.busy() {
             moving = true;
         }
         if self.bg_wipe.as_ref().is_some_and(|(_, t)| t.elapsed().as_millis() < colours::WIPE_MS) {

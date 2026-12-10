@@ -1476,7 +1476,7 @@ impl Cauldron {
                                     .test_support(),
                             )
                         })
-                        // A reply that is a node links to it on the board, in the app (Charles, 22 Nov).
+                        // A reply that is a node links to it on the Canvas's Lineage (Charles, 22 Nov; 10 Dec).
                         .when(self.board.b.nodes.iter().any(|n| n.id == l.id), |d| {
                             let nid = l.id.clone();
                             d.child(
@@ -1491,9 +1491,9 @@ impl Cauldron {
                                     .cursor_pointer()
                                     .text_color(c(pal.accent))
                                     .hover(|d| d.bg(c(pal.hover)))
-                                    .aria_label("Open on the board")
+                                    .aria_label("Open on the canvas")
                                     .child(glyph("layout-dashboard", 13., c(pal.accent)))
-                                    .child("On the board")
+                                    .child("On the canvas")
                                     .on_click(cx.listener(move |this, _, _, cx| this.board_show_node(&nid, cx)))
                                     .test_support(),
                             )
