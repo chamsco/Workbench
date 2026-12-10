@@ -514,8 +514,12 @@ impl Cauldron {
                             .test_support(),
                     );
                 }
-                let mut diff = div().id("diff").mt(px(8.)).flex().flex_col().rounded(px(radius::CONTROL)).border_1().border_color(c(pal.line)).overflow_hidden().font_family(MONO).text_size(px(11.5)).line_height(px(19.));
-                diff = diff.bg(super::backdrop::surface(self.painting, pal.panel, super::backdrop::GLASS_TERM));
+                let mut diff = div().id("diff").mt(px(8.)).flex().flex_col().overflow_hidden().font_family(MONO).text_size(px(11.5)).line_height(px(19.));
+                // `CAULDRON_CODE_FLAT=1`: the variant Charles asked to compare (9 Dec), the code on
+                // the panel's own fill with no box of its own.
+                if std::env::var_os("CAULDRON_CODE_FLAT").is_none() {
+                    diff = diff.rounded(px(radius::CONTROL)).border_1().border_color(c(pal.line)).bg(super::backdrop::surface(self.painting, pal.panel, super::backdrop::GLASS_TERM));
+                }
                 for l in &ch.diff {
                     let (bg, color, sign) = match l.kind {
                         DiffKind::Hunk => (Some(c(pal.raised)), c(pal.fg4), ""),

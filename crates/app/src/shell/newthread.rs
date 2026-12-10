@@ -1989,6 +1989,10 @@ mod tests {
         })
         .unwrap();
         assert_eq!(handle.update(cx, |c, _, _| c.start.route.as_ref().map(|r| r.provider.clone())).unwrap().as_deref(), Some("codex"));
+        // Back to the default for the rest of the suite.
+        let mut p = Prefs::load();
+        p.model_tray = None;
+        p.save();
     }
 
     /// The stacked picker (Settings > Appearance > Model picker): folded, nothing under the panel;
@@ -2037,6 +2041,11 @@ mod tests {
     fn the_effort_chip_drops_the_slider_and_a_level_saves(cx: &mut TestAppContext) {
         let _prefs = super::super::thread::tests::prefs_guard();
         let (handle, _chats) = open(cx);
+        // The model chip opens the stacked picker (the default); another test may have left the
+        // shared prefs on "unfold".
+        let mut p = Prefs::load();
+        p.model_tray = None;
+        p.save();
         handle.update(cx, |c, _, _| c.start.providers_loading = true).unwrap();
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);

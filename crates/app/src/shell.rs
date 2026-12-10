@@ -164,7 +164,7 @@ impl Panel {
     }
     fn icon(self) -> &'static str {
         match self {
-            Panel::Highlights => "pin",
+            Panel::Highlights => "sparkles",
             Panel::Changes => "diff",
             Panel::Git => "git-branch",
             Panel::Trace => "activity",
@@ -231,6 +231,9 @@ pub(crate) struct Cauldron {
     drawer: Option<Panel>,
     /// The support card's tabs, in order, and whether its + menu is open.
     support_tabs: Vec<Panel>,
+    /// Pinned support tabs (Charles, 9 Dec, after Vetta): icon only, first in the row, no close
+    /// button; a right click pins or unpins. Highlights starts pinned.
+    support_pinned: Vec<Panel>,
     support_menu: bool,
     /// What the Changes, Git and Files panels read from the stream's folder, by panel and folder;
     /// and the folders open in the Files tree.
@@ -254,6 +257,8 @@ pub(crate) struct Cauldron {
     ask_answered: std::collections::HashSet<String>,
     fam_questions: std::collections::HashMap<String, Option<backspace_core::options::OptionSet>>,
     frost: backdrop::FrostLevel,
+    /// The sidebar a shade darker than the frame, besides the fading hairline (Settings).
+    sidebar_shade: bool,
     stream_bg: Option<std::path::PathBuf>,
     /// The picture that was behind the card, and when the new one started wiping over it.
     bg_wipe: Option<(Option<std::path::PathBuf>, std::time::Instant)>,
@@ -552,6 +557,7 @@ impl Cauldron {
         c.look_side = prefs.look.as_deref() == Some("floating-side");
         c.done_open = prefs.streams_show_done;
         c.frost = backdrop::FrostLevel::from_pref(&prefs);
+        c.sidebar_shade = prefs.sidebar_shade;
         set_notch(prefs.window_style.as_deref() == Some("notch"));
         if c.painting {
             Self::warm_glass(cx);
@@ -791,7 +797,7 @@ impl Cauldron {
     }
 
     pub(crate) fn new() -> Self {
-        Cauldron { motion: ShellMotion::default(), section: 0, section_from: 0.0, section_since: None, swap: None, action_since: None, busy_shown: false, open_since: None, bubble_since: None, mine_for: None, mine_n_shown: 0, drawer_last: Some(Panel::Highlights), sidebar_open: true, drawer: None, support_tabs: vec![Panel::Highlights], support_menu: false, support_data: Default::default(), diff_since: None, restore_ask: false, files_open: Default::default(), painting: false, glass: Default::default(), plane: Default::default(), mark_ticker: None, ask_hover: false, ask_open: None, ask_answered: Default::default(), fam_questions: Default::default(), frost: backdrop::FrostLevel::Heavy, stream_bg: None, bg_wipe: None, stream_menu: None, closed_sides: Default::default(), sides_folded: Default::default(), groups_folded: Default::default(), done_open: true, snooze_open: false, done_card: Default::default(), ask_card: Default::default(), board: Default::default(), archive_open: false, color_target: theme::Target::Sidebar, hex_input: None, theme_mode: String::new(), root_focus: None, plan: false, open_in_menu: false, open_in: thread::OpenIn::Folder, search_open: false, spot: None, sfilter: Default::default(), sfilter_open: false, restart: None, crash: if cfg!(test) { None } else { backspace_core::crash::pending() }, lib_open: Default::default(), indent: false, indent_run: (0.0, None), indent_to: 0.0, sidebar_w: metric::SIDEBAR_W, look_float: false, look_side: false, sidebar_drag: None, support_w: 0.0, support_drag: None, link: None, link_menu: None, link_hover: Default::default(), browser: Default::default(), browser_slot: Default::default(), usage: Default::default(), usage_page: false, section_page: false, pages: Default::default(), usage_hover: false, usage_card_hover: false, settings: None, accounts_file: None, terminal: false, term_blocks: Vec::new(), term_runs: Default::default(), term_cache: Default::default(), act_open: Default::default(), fold_at: Default::default(), auto: Default::default(), act_tick: None, term_input: None, term_note: None, term_scroll: ScrollHandle::new(), panes: Split::default(), layout_since: None, pane_drag: None, pane_content: [panes::Content::Thread, panes::Content::Empty, panes::Content::Empty], pane_focus: Vec::new(), thread_box: std::cell::Cell::new((0.0, 0.0)), transcript_scroll: ScrollHandle::new(), transcript_seen: Default::default(), transcript_fit: Default::default(), paced: Default::default(), pace_behind: Default::default(), unfurls: Default::default(), coordinator: None, familiar: None, fam_views: Vec::new(), fam_live: Vec::new(), fam_watch: Vec::new(), fam_driving: Default::default(), fam_error: None, fam_composer: None, fam_fixture: false, inbox: Vec::new(), inbox_open: false, update: Default::default(), update_open: false, cli_rows: Vec::new(), inbox_toast: None, fam_from: (0.0, 0.0), fam_to: None, fam_since: None, fam_hl: 0, agents: Vec::new(), idle: Vec::new(), active: 0, reveal: false, tab_window: 0, wheel: 0.0, tab_menu: false, tab_slide: Default::default(), tab_focus: None, tip: None, tip_shown: false, tip_warm_until: None, tip_wait: None, tab_first: 0, threads: Threads::Ready(Vec::new()), selected: None, query: String::new(), search: None, list_focus: None, core: None, watch: None, open: None, thread: None, steps: Default::default(), composer: None, send_error: None, start: Default::default(), err_open: Default::default(), side_root: None, sides: Vec::new(), side_win: false, side_input: None, side_ctx: Default::default(), block_hover: None, bar_hover: false, block_menu: None, sel: None, copied: None, ask: false, reply_files: Vec::new(), slash_sel: 0, slash_closed: false, slash_cmds: Default::default(), plan_open: false, plan_flips: 0, chip_menu: None, plan_hover: None, plan_edit: None, autos: Default::default(), agent_open: None, autos_page: false, session_pick: None, image_view: None, map_pick: None, map_hover: false, flow_edit: None }
+        Cauldron { motion: ShellMotion::default(), section: 0, section_from: 0.0, section_since: None, swap: None, action_since: None, busy_shown: false, open_since: None, bubble_since: None, mine_for: None, mine_n_shown: 0, drawer_last: Some(Panel::Highlights), sidebar_open: true, drawer: None, support_tabs: vec![Panel::Highlights], support_pinned: vec![Panel::Highlights], support_menu: false, support_data: Default::default(), diff_since: None, restore_ask: false, files_open: Default::default(), painting: false, glass: Default::default(), plane: Default::default(), mark_ticker: None, ask_hover: false, ask_open: None, ask_answered: Default::default(), fam_questions: Default::default(), frost: backdrop::FrostLevel::Heavy, sidebar_shade: false, stream_bg: None, bg_wipe: None, stream_menu: None, closed_sides: Default::default(), sides_folded: Default::default(), groups_folded: Default::default(), done_open: true, snooze_open: false, done_card: Default::default(), ask_card: Default::default(), board: Default::default(), archive_open: false, color_target: theme::Target::Sidebar, hex_input: None, theme_mode: String::new(), root_focus: None, plan: false, open_in_menu: false, open_in: thread::OpenIn::Folder, search_open: false, spot: None, sfilter: Default::default(), sfilter_open: false, restart: None, crash: if cfg!(test) { None } else { backspace_core::crash::pending() }, lib_open: Default::default(), indent: false, indent_run: (0.0, None), indent_to: 0.0, sidebar_w: metric::SIDEBAR_W, look_float: false, look_side: false, sidebar_drag: None, support_w: 0.0, support_drag: None, link: None, link_menu: None, link_hover: Default::default(), browser: Default::default(), browser_slot: Default::default(), usage: Default::default(), usage_page: false, section_page: false, pages: Default::default(), usage_hover: false, usage_card_hover: false, settings: None, accounts_file: None, terminal: false, term_blocks: Vec::new(), term_runs: Default::default(), term_cache: Default::default(), act_open: Default::default(), fold_at: Default::default(), auto: Default::default(), act_tick: None, term_input: None, term_note: None, term_scroll: ScrollHandle::new(), panes: Split::default(), layout_since: None, pane_drag: None, pane_content: [panes::Content::Thread, panes::Content::Empty, panes::Content::Empty], pane_focus: Vec::new(), thread_box: std::cell::Cell::new((0.0, 0.0)), transcript_scroll: ScrollHandle::new(), transcript_seen: Default::default(), transcript_fit: Default::default(), paced: Default::default(), pace_behind: Default::default(), unfurls: Default::default(), coordinator: None, familiar: None, fam_views: Vec::new(), fam_live: Vec::new(), fam_watch: Vec::new(), fam_driving: Default::default(), fam_error: None, fam_composer: None, fam_fixture: false, inbox: Vec::new(), inbox_open: false, update: Default::default(), update_open: false, cli_rows: Vec::new(), inbox_toast: None, fam_from: (0.0, 0.0), fam_to: None, fam_since: None, fam_hl: 0, agents: Vec::new(), idle: Vec::new(), active: 0, reveal: false, tab_window: 0, wheel: 0.0, tab_menu: false, tab_slide: Default::default(), tab_focus: None, tip: None, tip_shown: false, tip_warm_until: None, tip_wait: None, tab_first: 0, threads: Threads::Ready(Vec::new()), selected: None, query: String::new(), search: None, list_focus: None, core: None, watch: None, open: None, thread: None, steps: Default::default(), composer: None, send_error: None, start: Default::default(), err_open: Default::default(), side_root: None, sides: Vec::new(), side_win: false, side_input: None, side_ctx: Default::default(), block_hover: None, bar_hover: false, block_menu: None, sel: None, copied: None, ask: false, reply_files: Vec::new(), slash_sel: 0, slash_closed: false, slash_cmds: Default::default(), plan_open: false, plan_flips: 0, chip_menu: None, plan_hover: None, plan_edit: None, autos: Default::default(), agent_open: None, autos_page: false, session_pick: None, image_view: None, map_pick: None, map_hover: false, flow_edit: None }
     }
 
     /// Opens core off the main thread (the sidebar shows Loading meanwhile), then keeps the thread
@@ -1879,8 +1885,24 @@ impl Cauldron {
         add
     }
 
-    /// Closes a support tab; closing the last one folds the card.
+    /// Pins a support tab or unpins it. Pinned tabs lead the row, so the tab moves to the end of the
+    /// pinned run either way.
+    fn toggle_pin(&mut self, p: Panel) {
+        if let Some(k) = self.support_pinned.iter().position(|q| *q == p) {
+            self.support_pinned.remove(k);
+        } else {
+            self.support_pinned.push(p);
+        }
+        self.support_tabs.retain(|q| *q != p);
+        let at = self.support_tabs.iter().take_while(|q| self.support_pinned.contains(q)).count();
+        self.support_tabs.insert(at, p);
+    }
+
+    /// Closes a support tab; closing the last one folds the card. A pinned tab stays.
     fn close_support_tab(&mut self, p: Panel) {
+        if self.support_pinned.contains(&p) {
+            return;
+        }
         let Some(i) = self.support_tabs.iter().position(|q| *q == p) else { return };
         self.support_tabs.remove(i);
         if self.drawer == Some(p) {
@@ -2024,8 +2046,57 @@ const CLOSE_W: f32 = 18.0 + CLOSE_GAP + 2.0;
 /// The + after the tabs, as tall as a tab.
 const ADD_W: f32 = metric::TAB_H;
 
+/// Half the Chat | Canvas | Board switch's width and a gap: the group's tabs end left of it.
+const VIEW_SWITCH_HALF: f32 = 136.0;
+
 /// The support card's tab row, under the window's row: the tabs and 5px above them.
 const SUPPORT_TAB_ROW: f32 = metric::TAB_H + metric::HEAD_IN - 1.0;
+
+/// The concave foot's radius where the open support tab meets the body.
+const FOOT: f32 = 10.0;
+
+/// The support tabs sit in the window's row, beside the caption buttons (Charles, 10 Dec).
+/// `CAULDRON_TABS_UNDER=1` puts them back in a row of their own under it, for comparing.
+fn tabs_top() -> bool {
+    std::env::var_os("CAULDRON_TABS_UNDER").is_none()
+}
+
+/// No stream card: every page sits on the frame's frost (Charles, 10 Dec: "make it default").
+/// `CAULDRON_CARD=1` brings the card back, for comparing.
+fn card_flat() -> bool {
+    std::env::var_os("CAULDRON_CARD").is_none()
+}
+
+/// How opaque the frame's own tint gets at the bottom of the New stream screen with no card.
+const NEW_FROST_DEEP: f32 = 0.9;
+
+/// One concave foot beside the open support tab's bottom corner: the body's fill in the corner,
+/// cut by a quarter circle, so the tab's side curves out into the body's top edge.
+fn tab_foot(left: bool, fill: Hsla) -> impl IntoElement {
+    canvas(|_, _, _| {}, move |b, _, window, _| {
+        let (x0, y0, r) = (f32::from(b.origin.x), f32::from(b.origin.y), FOOT);
+        let at = |x: f32, y: f32| point(px(x), px(y));
+        // The corner square's inner corner (next to the tab) and the quarter circle's centre (away
+        // from it, at the top).
+        let (inner_x, outer_x) = if left { (x0 + r, x0) } else { (x0, x0 + r) };
+        let mut pb = PathBuilder::fill();
+        pb.move_to(at(inner_x, y0));
+        pb.line_to(at(inner_x, y0 + r));
+        pb.line_to(at(outer_x, y0 + r));
+        // The arc from the bottom of the far side back up to the tab's side; this control point
+        // makes it hug the circle centred on the square's far top corner.
+        pb.curve_to(at(inner_x, y0), at(inner_x, y0 + r));
+        pb.close();
+        if let Ok(path) = pb.build() {
+            window.paint_path(path, fill);
+        }
+    })
+    .absolute()
+    .bottom_0()
+    .size(px(FOOT))
+    .left(px(if left { -FOOT } else { 0.0 }))
+    .when_live(!left, |d| d.left(relative(1.)))
+}
 /// The new stream's bar at the bottom of its card: usage and the stages.
 const STAGE_H: f32 = 32.0;
 /// The pinned coordinator tab is at most this wide.
@@ -2425,6 +2496,35 @@ impl Render for Cauldron {
             root = root
                 .child(img(img_src).id("backdrop").absolute().size_full().object_fit(ObjectFit::Cover).test_support())
                 .child(div().absolute().size_full().bg(backdrop::frame_tint_at(pal, dark, self.frost)));
+            // With no card (the variant), the New stream screen's frost deepens down the window
+            // (Charles, 10 Dec): the picture shows most at the top and fades out towards the box.
+            let new_page = self.open.is_none() && self.active == 0 && self.settings.is_none() && self.familiar.is_none() && !self.paged();
+            if card_flat() && new_page {
+                // The light frost the cards use, across the whole window, then the frame's tint
+                // coming back in from the top down.
+                if let Some(layers) = self.glass_under("new-page", Rect::new(0.0, 0.0, w, h), (w, h), dark, pal, moving, window) {
+                    root = root.children(layers);
+                }
+                let k = backdrop::frame_tint_at(pal, dark, self.frost);
+                let (top, bottom) = (Hsla { a: 0.0, ..k }, Hsla { a: NEW_FROST_DEEP, ..k });
+                root = root.child(div().id("new-frost").absolute().size_full().bg(linear_gradient(180., linear_color_stop(top, 0.), linear_color_stop(bottom, 1.))).test_support());
+            }
+        }
+
+        // ---- the sidebar's separation from the rest, with no card (Charles, 10 Dec): a hairline
+        // that fades out at the top and bottom, and, as a setting, the sidebar a shade darker.
+        if card_flat() && self.settings.is_none() {
+            if let Some(sp) = s.sidebar.filter(|sp| sp.rect.w > 0.0) {
+                let x = ((sp.rect.right() + s.main.x) / 2.0).floor();
+                let hair = ca(pal.fg, if dark { 0.10 } else { 0.12 });
+                if self.sidebar_shade {
+                    let shade = if dark { hsla(0., 0., 0., 0.35) } else { hsla(0., 0., 0., 0.05) };
+                    root = root.child(abs(Rect::new(0.0, 0.0, x, h)).id("side-shade").bg(shade).test_support());
+                }
+                let clear = Hsla { a: 0.0, ..hair };
+                root = root.child(abs(Rect::new(x, 0.0, 1.0, h / 2.0)).id("side-sep").bg(linear_gradient(180., linear_color_stop(clear, 0.), linear_color_stop(hair, 1.))).test_support());
+                root = root.child(abs(Rect::new(x, h / 2.0, 1.0, h / 2.0)).bg(linear_gradient(180., linear_color_stop(hair, 0.), linear_color_stop(clear, 1.))));
+            }
         }
 
         // ---- Mac: the native lights follow the board (sidebar's top row, or the stream header).
@@ -2552,11 +2652,11 @@ impl Render for Cauldron {
         // within an equal share of the room (TAB_MIN to TAB_MAX); when TAB_MIN no longer fits, arrows appear beside +
         // and the row shows a window of 72px tabs. No figures (Charles, 13 Nov).
         let mut tab_row = None;
-        // A coordinator's group (Charles, 22 Nov): Chat | Board takes the tabs' place in the header,
-        // on the tools' line, and the tabs drop to a band under it.
+        // A coordinator's group (Charles, 22 Nov): Chat | Canvas | Board sits centred in the header.
+        // The tabs stay on that same line, left of it (Charles, 9 Dec, after Vetta): no band under
+        // the header, which read as a tab inside another pane.
         let group = self.board.group && self.open.is_some() && self.familiar.is_none() && self.settings.is_none() && self.agent_open.is_none() && !self.paged();
-        let band_w = s.main.w - 2.0;
-        let tabs_r = if group { Rect::new(s.main.x + 1.0 + metric::HEAD_IN + 4.0, s.main.y + 1.0 + metric::HEAD_H, band_w - 2.0 * (metric::HEAD_IN + 4.0), metric::TAB_H) } else { s.tabs };
+        let tabs_r = if group { Rect::new(s.tabs.x, s.tabs.y, (s.main.x + s.main.w / 2.0 - VIEW_SWITCH_HALF - s.tabs.x).clamp(TAB_MIN + ADD_W, s.tabs.w.max(TAB_MIN + ADD_W)), s.tabs.h) } else { s.tabs };
         // Where the stream card's tab sits, from the card's left edge, and how wide (tabshape.rs).
         let mut bump: Option<(f32, f32)> = None;
         // A familiar's tabs are its own folder tabs on its stream card (familiar.rs).
@@ -2884,7 +2984,7 @@ impl Render for Cauldron {
             (s.tools.bottom() + metric::HEAD_IN - (s.main.y + 1.0 + metric::HEAD_H)).max(0.0).ceil()
         } else {
             0.0
-        } + if group { metric::TAB_H + 6.0 } else { 0.0 };
+        };
         let body_h = s.main.h - 2.0 - metric::HEAD_H - tools_band - if new_screen { STAGE_H } else { 0.0 };
         // Split (direction B): under the head the card holds up to four panes;
         // a shape that no longer fits steps back.
@@ -2932,7 +3032,10 @@ impl Render for Cauldron {
                 let cut = false;
                 // Split panes are cards of their own on the frame, like the support card (Charles,
                 // 21 Nov 05:10Z): the host card paints nothing under them.
-                let under = if split { None } else { self.glass_under("main", card_r, (w, h), dark, pal, moving, window) };
+                // `CAULDRON_CARD_FLAT=1` (a variant Charles asked to compare, 9 Dec): the stream sits
+                // on the frame itself, no fill, border or shadow of its own.
+                let flat = card_flat() && !split;
+                let under = if split || flat { None } else { self.glass_under("main", card_r, (w, h), dark, pal, moving, window) };
                 let plane = if split { None } else { self.plane_under(card_r, under.is_none() && self.settings.is_none() && self.familiar.is_none() && !self.paged(), new_screen, dark, moving, window, cx) };
 
                 let glass = under.is_some();
@@ -2955,13 +3058,13 @@ impl Render for Cauldron {
                     // Pushed by the folded sidebar's band: rounder corners on the left, so the
                     // card reads as tucked under the band.
                     .when_live(push > 0.5 && !cut, |d| d.rounded_tl(px(radius::INSET)).rounded_bl(px(radius::INSET)))
-                    .when_live(!glass && !split, |d| d.bg(backdrop::card_bg(self.painting, pal)))
-                    .when_live(!split, |d| d.shadow(lift(Lift::Frame, pal)))
+                    .when_live(!glass && !split && !flat, |d| d.bg(backdrop::card_bg(self.painting, pal)))
+                    .when_live(!split && !flat, |d| d.shadow(lift(Lift::Frame, pal)))
                     .children(under.unwrap_or_default())
                     .children(fog)
                     .children(plane)
                     .border_1()
-                    .border_color(if split { gpui_kit::transparent_black() } else { c(pal.line_strong) })
+                    .border_color(if split || flat { gpui_kit::transparent_black() } else { c(pal.line_strong) })
                     .text_color(fg3)
                     .child(head.test_support())
                     .child(div().id("tools-band").w(px(body_w)).h(px(tools_band)).flex_none().test_support())
@@ -3037,7 +3140,8 @@ impl Render for Cauldron {
             // a hairline between them.
             // The tabs sit on the app's frame, not on a card (Charles, 9 Dec, after Vetta): only the
             // body is a card, and the open tab wears the body's fill and border and runs into it.
-            let tab_fill = backdrop::card_bg(self.painting, pal);
+            // Solid, as Vetta's panel: no picture through the body or the open tab.
+            let tab_fill = c(pal.panel);
             // The tabs get a row of their own under the window's row (Charles, 9 Dec: "the tabs
             // right under it ... I don't mind having that gap on top"): the top row stays empty, a
             // drag area under the caption buttons, so long tabs never run under them.
@@ -3049,18 +3153,24 @@ impl Render for Cauldron {
                 .items_end()
                 .gap(px(2.))
                 .pl(px(metric::HEAD_IN - 1.0))
-                .pr(px(metric::HEAD_IN - 1.0));
+                // Up in the window's row (a variant Charles asked to see, 9 Dec), the row stops
+                // short of the caption buttons.
+                .pr(px(metric::HEAD_IN - 1.0 + if tabs_top() { s.notch.map_or_else(|| s.caps.map_or(0.0, |cp| cp.rect.w), |n| n.w) } else { 0.0 }));
             // The open tab stays in view: when it is past the first three it takes the third place.
             let open_at = self.support_tabs.iter().position(|q| Some(*q) == self.drawer);
             // The floating look shows every open panel as a card, so the header carries no tabs.
-            let mut shown: Vec<Panel> = if self.look_float { Vec::new() } else { self.support_tabs.iter().copied().take(SUPPORT_TABS_SHOWN).collect() };
-            if let Some(i) = open_at.filter(|i| !self.look_float && *i >= SUPPORT_TABS_SHOWN) {
-                shown[SUPPORT_TABS_SHOWN - 1] = self.support_tabs[i];
+            // Pinned tabs are only an icon wide and always show; the limit counts the others.
+            let pins = self.support_tabs.iter().take_while(|q| self.support_pinned.contains(q)).count();
+            let cap = pins + SUPPORT_TABS_SHOWN;
+            let mut shown: Vec<Panel> = if self.look_float { Vec::new() } else { self.support_tabs.iter().copied().take(cap).collect() };
+            if let Some(i) = open_at.filter(|i| !self.look_float && *i >= cap) {
+                shown[cap - 1] = self.support_tabs[i];
             }
             let on_at = shown.iter().position(|q| self.drawer == Some(*q));
             for (k, q) in shown.iter().copied().enumerate() {
                 let i = self.support_tabs.iter().position(|t| *t == q).unwrap_or(0);
                 let on = self.drawer == Some(q);
+                let pinned = self.support_pinned.contains(&q);
                 // A hairline between two flat tabs, none beside the open one.
                 let rule = k > 0 && on_at != Some(k) && on_at != Some(k - 1);
                 shead = shead.child(
@@ -3070,30 +3180,36 @@ impl Render for Cauldron {
                         .id(("st", i))
                         .relative()
                         .h(px(metric::TAB_H))
-                        .flex_shrink_1()
-                        .min_w(px(TAB_PAD * 2.0 + 13.0))
-                        .max_w(px(180.))
-                        .overflow_hidden()
+                        .when_live(!pinned, |d| d.flex_shrink_1().min_w(px(TAB_PAD * 2.0 + 13.0)).max_w(px(180.)).pl(px(TAB_PAD + 2.0)).pr(px(TAB_PAD - 2.0)))
+                        .when_live(pinned, |d| d.flex_none().w(px(metric::TAB_H + 8.0)).justify_center())
+                        .when_live(!on, |d| d.overflow_hidden())
                         .flex()
                         .items_center()
                         .gap(px(CLOSE_GAP))
-                        .pl(px(TAB_PAD + 2.0))
-                        .pr(px(TAB_PAD - 2.0))
                         .rounded(px(radius::CONTROL))
-                        .when_live(on, |d| d.rounded_b(px(0.)).bg(tab_fill))
+                        // The open tab and the body are one piece (Charles, 9 Dec): its square bottom
+                        // runs into the body, and a concave foot on each side curves into the body's
+                        // top edge, as a browser's open tab does.
+                        .when_live(on, |d| d.rounded_t(px(FOOT)).rounded_b(px(0.)).bg(tab_fill).child(tab_foot(true, tab_fill)).child(tab_foot(false, tab_fill)))
                         .when_live(!on, |d| d.mb(px(4.)).hover(|d| d.bg(ca(pal.fg, 0.05))))
                         .when_live(rule, |d| d.child(div().absolute().left_0().top(px(8.)).bottom(px(8.)).w(px(1.)).bg(c(pal.line))))
                         .occlude()
                         .cursor_pointer()
                         .aria_selected(on)
                         .aria_label(q.title())
+                        .aria_description(if pinned { "Pinned. Right click to unpin." } else { "Right click to pin." })
                         .text_size(px(12.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(if on { fg } else { fg3 })
                         .child(glyph(q.icon(), 13., if on { fg2 } else { fg3 }))
-                        .child(div().flex_1().min_w(px(0.)).truncate().child(q.title()))
-                        // Every tab can be closed, as a browser's; the open one always shows its x.
-                        .child(
+                        .when_live(!pinned, |d| d.child(div().flex_1().min_w(px(0.)).truncate().child(q.title())))
+                        .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.toggle_pin(q);
+                            cx.notify();
+                        }))
+                        // Every other tab can be closed, as a browser's; the open one always shows its x.
+                        .when_live(!pinned, |d| d.child(
                             div()
                                 .id(("st-close", i))
                                 .size(px(16.))
@@ -3112,7 +3228,7 @@ impl Render for Cauldron {
                                     cx.notify();
                                 }))
                                 .test_support(),
-                        )
+                        ))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if this.drawer != Some(q) {
                                 this.toggle_panel(q);
@@ -3151,12 +3267,17 @@ impl Render for Cauldron {
             if self.look_float {
                 shead = shead.child(div().flex_1().pl(px(4.)).mb(px(9.)).text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(fg3).child("Cards"));
             }
-            shead = shead.child(self.panel_add("support-add", Side::Below, pal, cx).test_support());
-            // Hides the card and keeps its tabs for next time; on the right, as a browser's tab strip
-            // ends in its own controls.
+            // On the right, as Vetta's: how many tabs are open, then the + that adds one (a plugin's
+            // panel among them), then the button that hides the card and keeps its tabs.
             shead = shead.child(div().flex_1());
+            if !self.look_float {
+                let n = self.support_tabs.len();
+                shead = shead.child(div().id("support-count").h(px(metric::TAB_H)).mb(px(4.)).flex().items_center().text_size(px(12.)).font_features(tnum()).text_color(fg3).aria_label(format!("{n} tabs open")).child(n.to_string()).test_support());
+            }
+            shead = shead.child(div().mb(px(4.)).child(self.panel_add("support-add", Side::Below, pal, cx).test_support()));
             shead = shead.child(
                 self.tipped("support-fold", fold_button("support-fold", "Hide panels", pal, true), "Hide panels", Side::Below, pal, cx)
+                    .mb(px(4.))
                     .occlude()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.fold_support();
@@ -3181,7 +3302,8 @@ impl Render for Cauldron {
                 // The frame's glass crop is cut for the whole rect; the body card is shorter, so it
                 // takes the card's own fill, which the open tab matches.
                 let _ = (under, glass);
-                let head_h = metric::HEAD_H + SUPPORT_TAB_ROW;
+                // Under the window's row, or (the variant) in it, centred on the caption buttons.
+                let head_h = if tabs_top() { metric::HEAD_H + 1.0 } else { metric::HEAD_H + SUPPORT_TAB_ROW };
                 pane("support", r)
                     .opacity(dp.alpha)
                     .flex()
@@ -3206,7 +3328,7 @@ impl Render for Cauldron {
                             .test_support(),
                     )
                     // The tabs over the body's top edge, the open one flush with it.
-                    .child(div().id("support-head").absolute().left_0().right_0().top(px(metric::HEAD_H)).child(shead.test_support()).test_support())
+                    .child(div().id("support-head").absolute().left_0().right_0().top(px(head_h - SUPPORT_TAB_ROW)).child(shead.test_support()).test_support())
             };
             root = root.child(d.test_support());
             // The card's left edge drags its width, in the gap before it (Charles, 23 Nov).
@@ -3604,8 +3726,33 @@ mod tests {
         }
     }
 
+    /// With no card (Charles, 10 Dec): a line that fades out at the top and bottom parts the
+    /// sidebar from the stream; Settings can also shade the sidebar a little darker.
+    #[gpui_kit::test]
+    fn a_fading_line_parts_the_sidebar_and_the_shade_is_a_setting(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        cx.update(|cx| cx.set_reduce_motion(true));
+        let handle = cx.add_window(|_, _| Cauldron { open: Some("s".into()), ..Cauldron::new() });
+        cx.simulate_window_resize(handle.into(), size(px(W), px(H)));
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            let (sep, side, main) = (rect(window, "side-sep"), rect(window, "sidebar"), rect(window, "main"));
+            assert!(sep.x >= side.right() && sep.x <= main.x, "the line sits in the gap between sidebar and stream");
+            assert!(window.try_find("side-shade").is_none(), "the sidebar keeps the frame's shade by default");
+        })
+        .unwrap();
+        handle.update(cx, |c, _, _| c.sidebar_shade = true).unwrap();
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("side-sep").is_some(), "the line stays");
+            let (shade, sep) = (rect(window, "side-shade"), rect(window, "side-sep"));
+            assert!(shade.x == 0.0 && shade.right() == sep.x, "the shade covers the sidebar up to the line");
+        })
+        .unwrap();
+    }
+
     /// The support card (Tight tiles rule 2): a rail button opens it on that panel and adds its tab;
-    /// three tabs show, the rest collapse into "+N"; the open tab's rail button folds it, its tabs
+    /// pinned tabs and three more show, the rest collapse into "+N"; the open tab's rail button folds it, its tabs
     /// kept; the + menu adds History; closing the last tab folds it.
     #[gpui_kit::test]
     fn the_support_card_has_its_own_tabs_and_a_plus_menu(cx: &mut TestAppContext) {
@@ -3637,7 +3784,7 @@ mod tests {
             for i in [4usize, 6, 1] {
                 open_panel(window, cx, i);
             }
-            assert_eq!(window.find("support-more").label(), Some("+2"), "five tabs: three in view, +2");
+            assert_eq!(window.find("support-more").label(), Some("+1"), "five tabs: pinned Highlights and three more in view, +1");
             assert_eq!(window.find(("st", 4usize)).selected(), Some(true), "the open tab stays in view");
             window.click("support-add", cx);
             assert_eq!(window.find(("support-menu-item", 8usize)).label(), Some("History"));
@@ -3668,7 +3815,17 @@ mod tests {
                 for p in c.support_tabs.clone() {
                     c.close_support_tab(p);
                 }
-                assert!(c.drawer.is_none() && c.support_tabs.is_empty(), "closing the last tab folds the card");
+                assert_eq!(c.support_tabs, vec![Panel::Highlights], "a pinned tab cannot be closed");
+                c.toggle_panel(Panel::Changes);
+                c.toggle_pin(Panel::Changes);
+                assert_eq!(c.support_tabs, vec![Panel::Highlights, Panel::Changes], "pinned tabs lead the row");
+                c.toggle_pin(Panel::Highlights);
+                assert_eq!(c.support_tabs, vec![Panel::Changes, Panel::Highlights], "an unpinned tab leaves the pinned run");
+                c.toggle_pin(Panel::Changes);
+                for p in c.support_tabs.clone() {
+                    c.close_support_tab(p);
+                }
+                assert!(c.drawer.is_none() && c.support_tabs.is_empty(), "once unpinned, closing the last tab folds the card");
             })
             .unwrap();
     }
