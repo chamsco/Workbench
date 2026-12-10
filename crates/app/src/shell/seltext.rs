@@ -3,7 +3,7 @@
 //! runs a reply line already has (bold, inline code), so selecting keeps how the line looks. The
 //! window-wide selection layer it joins is mounted by `Root`.
 
-use crate::gpui::{App, Bounds, Corners, Edges, Element, ElementId, GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, IntoElement, LayoutId, PaintQuad, Pixels, Point, SharedString, StyledText, Window};
+use crate::gpui::{App, Bounds, Corners, CursorStyle, Edges, Element, ElementId, GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, IntoElement, LayoutId, PaintQuad, Pixels, Point, SharedString, StyledText, Window};
 use gpui_kit::base::{TextSelection, TextSelectionHandle, TextSelectionRegistration, TextSelectionRun};
 use std::ops::Range;
 
@@ -69,7 +69,10 @@ impl Element for SelText {
         hitbox
     }
 
-    fn paint(&mut self, gid: Option<&GlobalElementId>, iid: Option<&InspectorElementId>, bounds: Bounds<Pixels>, handle: &mut TextSelectionHandle, _: &mut Hitbox, window: &mut Window, cx: &mut App) {
+    fn paint(&mut self, gid: Option<&GlobalElementId>, iid: Option<&InspectorElementId>, bounds: Bounds<Pixels>, handle: &mut TextSelectionHandle, hitbox: &mut Hitbox, window: &mut Window, cx: &mut App) {
+        // The text cursor over text you can select (Charles, 10 Dec: it was selectable but the
+        // pointer stayed an arrow, so nothing said so).
+        window.set_cursor_style(CursorStyle::IBeam, hitbox);
         let layout = self.styled.layout().clone();
         let before = TextSelection::selected_text(window, cx);
         let proj = handle.update_runs(&[TextSelectionRun::new(self.text.clone(), layout.clone(), bounds)], cx);

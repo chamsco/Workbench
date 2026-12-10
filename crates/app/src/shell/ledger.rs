@@ -483,9 +483,7 @@ impl Cauldron {
                             .child("Stop")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
-                                if let (Some(id), Some((_, chats))) = (this.open.clone(), this.core.as_ref()) {
-                                    chats.stop(&id);
-                                }
+                                this.stop_open();
                                 this.refresh();
                                 cx.notify();
                             }))
@@ -781,9 +779,7 @@ impl Cauldron {
                                 .child("Stop")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     cx.stop_propagation();
-                                    if let (Some(id), Some((_, chats))) = (this.open.clone(), this.core.as_ref()) {
-                                        chats.stop(&id);
-                                    }
+                                    this.stop_open();
                                     this.refresh();
                                     cx.notify();
                                 })),

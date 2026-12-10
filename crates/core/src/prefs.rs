@@ -50,8 +50,8 @@ pub struct Prefs {
     pub chat_view: String,
     /// The footer's "Motion": "full" or "reduced".
     pub motion: String,
-    /// The Workbench body: "canvases" (tabs of split canvases), "wall"
-    /// (every agent's session tiled) or "inbox" (what needs you, then what runs).
+    /// The Workbench body: "canvases" (tabs of split canvases) or "wall"
+    /// (every agent's session tiled).
     pub wb_view: String,
     /// The phone companion's link (docs/companion.md).
     pub companion: CompanionCfg,

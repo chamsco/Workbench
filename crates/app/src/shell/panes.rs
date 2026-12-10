@@ -20,49 +20,26 @@ const HEAD_H: f32 = 32.0;
 pub(crate) enum Content {
     /// The thread (or the New thread screen): always in some pane.
     Thread,
-    /// A new pane: the "Open a surface" list.
+    /// A new pane: the panels' list, as the side panel's + menu.
     Empty,
-    Surface(Surface),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Surface {
-    Browser,
-    Terminal,
-    Files,
-    Diff,
-    PullRequest,
-    LinkedPrs,
-    Device,
-}
-
-/// The list in a new pane (Charles's screenshot, 13 Nov): icon, name, key, and whether it can open
-/// yet. Diff and the pull requests wait for core.
-const SURFACES: [(Surface, &str, &str, &str, bool); 7] = [
-    (Surface::Browser, "globe", "Browser", "B", true),
-    (Surface::Terminal, "terminal", "Terminal", "T", true),
-    (Surface::Files, "files", "Files", "F", true),
-    (Surface::Diff, "diff", "Diff", "D", false),
-    (Surface::PullRequest, "git-pull-request", "Pull request", "P", false),
-    (Surface::LinkedPrs, "link", "Linked pull requests", "L", false),
-    (Surface::Device, "smartphone", "Device", "M", true),
-];
-
-impl Surface {
-    fn name(self) -> &'static str {
-        SURFACES.iter().find(|s| s.0 == self).map_or("", |s| s.2)
-    }
-    fn icon(self) -> &'static str {
-        SURFACES.iter().find(|s| s.0 == self).map_or("square", |s| s.1)
-    }
+    /// One of the side panel's panels, drawn the way the side panel draws it (Charles, 10 Dec:
+    /// a split pane and the side panel must be the same thing).
+    Panel(Panel),
 }
 
 impl Content {
     fn title(self) -> &'static str {
         match self {
-            Content::Thread => "Thread",
-            Content::Empty => "New pane",
-            Content::Surface(s) => s.name(),
+            Content::Thread => "Stream",
+            Content::Empty => "New tab",
+            Content::Panel(p) => p.title(),
+        }
+    }
+    fn icon(self) -> &'static str {
+        match self {
+            Content::Thread => "message-square",
+            Content::Empty => "plus",
+            Content::Panel(p) => p.icon(),
         }
     }
 }
@@ -182,9 +159,12 @@ impl Cauldron {
         self.set_shape(p);
     }
 
-    fn open_surface(&mut self, slot: usize, s: Surface) {
-        if SURFACES.iter().any(|x| x.0 == s && x.4) {
-            self.pane_content[slot] = Content::Surface(s);
+    /// A row of the new pane's list: a panel opens in the pane, Terminal docks under the stream
+    /// as it does from the side panel's +.
+    fn open_in_pane(&mut self, slot: usize, item: Option<Panel>) {
+        match item {
+            Some(p) => self.pane_content[slot] = Content::Panel(p),
+            None => self.terminal = true,
         }
     }
 
@@ -194,7 +174,6 @@ impl Cauldron {
     pub(super) fn pane_stage(&mut self, pal: &'static Palette, area: Rect, shape: Shape, body: AnyElement, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let sp = panes::Split { shape, ..self.panes };
         let local = |r: Rect| Rect::new(r.x - area.x, r.y - area.y, r.w, r.h);
-        let ring = c(pal.line);
         let (fg, fg2, fg3) = (c(pal.fg), c(pal.fg2), c(pal.fg3));
         let accent = c(pal.accent);
         let mut stage = div().id("pane-stage").relative().size_full();
@@ -207,115 +186,139 @@ impl Cauldron {
         let drawer_open = self.drawer.is_some();
         for (slot, r) in panes::rects(area, sp).into_iter().enumerate() {
             let content = self.pane_content[slot];
+            if let Content::Panel(p) = content {
+                self.load_panel(p, cx);
+            }
             let title = content.title();
+            // A pane wears the side panel's look (Charles, 10 Dec): its name is an open tab on the
+            // frame that runs into a solid card under it, with the side panel's fill and lift.
+            let fill = if content == Content::Thread { backdrop::card_bg(self.painting, pal) } else { c(pal.panel) };
+            let tab = div()
+                .id(("pane-grip", slot))
+                .relative()
+                .h(px(metric::TAB_H))
+                .min_w(px(0.))
+                .max_w(px(200.))
+                .flex_shrink_1()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .ml(px(super::FOOT + 2.0))
+                .pl(px(super::TAB_PAD + 2.0))
+                .pr(px(if content == Content::Thread { super::TAB_PAD + 2.0 } else { super::TAB_PAD - 2.0 }))
+                .rounded_t(px(super::FOOT))
+                .bg(fill)
+                .child(super::tab_foot(true, fill))
+                .child(super::tab_foot(false, fill))
+                .cursor_grab()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(fg)
+                .aria_label(title)
+                .child(glyph(content.icon(), 13., fg2))
+                .child(div().min_w_0().truncate().child(title))
+                // The tab is the handle: drag it onto another pane to swap the two.
+                .on_drag(PaneDrag(slot), move |_, _, _, cx| cx.new(|_| DragChip(title, pal)))
+                .when_live(content != Content::Thread, |d| {
+                    d.child(
+                        div()
+                            .id(("pane-close", slot))
+                            .size(px(16.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(radius::TAG))
+                            .cursor_pointer()
+                            .hover(|d| d.bg(ca(pal.fg, 0.08)))
+                            .aria_label("Close pane")
+                            .child(glyph("x", 12., fg3))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.close_pane(slot);
+                                cx.notify();
+                            }))
+                            .test_support(),
+                    )
+                })
+                .test_support();
             let head = div()
                 .id(("pane-head", slot))
                 .h(px(HEAD_H))
                 .flex_none()
                 .flex()
-                .items_center()
+                .items_end()
                 .gap(px(2.))
-                .px(px(4.))
-                .border_b_1()
-                .border_color(ring)
-                .child(head_button(("pane-add", slot), "plus", "Add a pane", can_add.is_some(), pal).when_live(can_add.is_some(), |d| {
-                    d.on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(s) = this.panes.shape.add() {
-                            this.set_shape(s);
-                        }
-                        cx.notify();
-                    }))
-                }).test_support())
-                // The name is the handle: drag it onto another pane to swap the two.
+                .pr(px(4.))
+                .child(tab)
+                .child(div().flex_1())
                 .child(
                     div()
-                        .id(("pane-grip", slot))
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
+                        .h(px(metric::TAB_H))
+                        .mb(px(4.))
                         .flex()
                         .items_center()
-                        .px(px(4.))
-                        .cursor_grab()
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(fg2)
-                        .aria_label(title)
-                        .child(div().min_w_0().truncate().child(title))
-                        .on_drag(PaneDrag(slot), move |_, _, _, cx| cx.new(|_| DragChip(title, pal)))
-                        .test_support(),
-                )
-                .child(head_button(("pane-expand", slot), "maximize-2", "Expand", true, pal).on_click(cx.listener(move |this, _, _, cx| {
-                    // This pane alone: it moves first and the card goes back to one pane.
-                    this.pane_content.swap(0, slot);
-                    this.set_shape(Shape::One);
-                    cx.notify();
-                })).test_support())
-                .child(head_button(("pane-down", slot), "panel-bottom", "Split bottom", can_down.is_some(), pal).when_live(can_down.is_some(), |d| {
-                    d.on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(s) = this.panes.shape.split_down() {
-                            this.set_shape(s);
-                        }
-                        cx.notify();
-                    }))
-                }).test_support())
-                .child(head_button(("pane-drawer", slot), "panel-right", if drawer_open { "Hide support" } else { "Show support" }, true, pal).on_click(cx.listener(|this, _, _, cx| {
-                    let p = this.drawer.or(this.drawer_last).unwrap_or(Panel::Highlights);
-                    this.toggle_panel(p);
-                    cx.notify();
-                })).test_support())
-                .when_live(content != Content::Thread, |d| {
-                    d.child(head_button(("pane-close", slot), "x", "Close pane", true, pal).on_click(cx.listener(move |this, _, _, cx| {
-                        this.close_pane(slot);
-                        cx.notify();
-                    })).test_support())
-                });
+                        .gap(px(2.))
+                        .child(head_button(("pane-add", slot), "plus", "Add a pane", can_add.is_some(), pal).when_live(can_add.is_some(), |d| {
+                            d.on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(s) = this.panes.shape.add() {
+                                    this.set_shape(s);
+                                }
+                                cx.notify();
+                            }))
+                        }).test_support())
+                        .child(head_button(("pane-expand", slot), "maximize-2", "Expand", true, pal).on_click(cx.listener(move |this, _, _, cx| {
+                            // This pane alone: it moves first and the card goes back to one pane.
+                            this.pane_content.swap(0, slot);
+                            this.set_shape(Shape::One);
+                            cx.notify();
+                        })).test_support())
+                        .child(head_button(("pane-down", slot), "panel-bottom", "Split bottom", can_down.is_some(), pal).when_live(can_down.is_some(), |d| {
+                            d.on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(s) = this.panes.shape.split_down() {
+                                    this.set_shape(s);
+                                }
+                                cx.notify();
+                            }))
+                        }).test_support())
+                        .child(head_button(("pane-drawer", slot), "panel-right", if drawer_open { "Hide panels" } else { "Show panels" }, true, pal).on_click(cx.listener(|this, _, _, cx| {
+                            let p = this.drawer.or(this.drawer_last).unwrap_or(Panel::Highlights);
+                            this.toggle_panel(p);
+                            cx.notify();
+                        })).test_support()),
+                );
             let inner: AnyElement = match content {
                 Content::Thread => body.take().unwrap_or_else(|| div().into_any_element()),
                 Content::Empty => {
-                    let mut list = div().id(("surfaces", slot)).w_full().max_w(px(300.)).flex().flex_col().gap(px(2.));
-                    for (i, (s, icon, name, key, ok)) in SURFACES.into_iter().enumerate() {
-                        let col = if ok { fg } else { c(pal.fg4) };
-                        let mut row = div()
-                            .id(("surface", slot * 10 + i))
-                            .h(px(32.))
-                            .flex()
-                            .items_center()
-                            .gap(px(10.))
-                            .px(px(8.))
-                            .rounded(px(radius::INNER))
-                            .text_size(px(13.))
-                            .text_color(col)
-                            .aria_label(name)
-                            .child(glyph(icon, 15., if ok { fg2 } else { c(pal.fg4) }))
-                            .child(div().flex_1().min_w_0().truncate().child(name));
-                        if s == Surface::Browser {
-                            row = row.child(glyph("chevron-down", 13., fg3));
-                        }
-                        row = row.child(
+                    // The side panel's + menu, as a list in the pane: the same panels, the same order.
+                    let mut list = div().id(("surfaces", slot)).w_full().max_w(px(260.)).flex().flex_col().gap(px(2.));
+                    for (i, item) in super::SUPPORT_MENU.into_iter().enumerate() {
+                        let (icon, name) = match item {
+                            Some(q) => (q.icon(), q.title()),
+                            None => ("terminal", "Terminal"),
+                        };
+                        list = list.child(
                             div()
-                                .flex_none()
-                                .w(px(20.))
-                                .h(px(20.))
+                                .id(("surface", slot * 10 + i))
+                                .h(px(30.))
                                 .flex()
                                 .items_center()
-                                .justify_center()
-                                .rounded(px(radius::TAG))
-                                .bg(c(pal.inset))
-                                .border_1()
-                                .border_color(ring)
-                                .font_family("Geist Mono")
-                                .text_size(px(11.))
-                                .text_color(if ok { fg3 } else { c(pal.fg4) })
-                                .child(key),
+                                .gap(px(8.))
+                                .px(px(8.))
+                                .rounded(px(radius::CONTROL))
+                                .cursor_pointer()
+                                .hover(|d| d.bg(c(pal.hover)))
+                                .text_size(px(12.5))
+                                .text_color(fg2)
+                                .aria_label(name)
+                                .child(glyph(icon, 14., fg3))
+                                .child(div().flex_1().min_w_0().truncate().child(name))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.open_in_pane(slot, item);
+                                    cx.notify();
+                                }))
+                                .test_support(),
                         );
-                        if ok {
-                            row = row.cursor_pointer().hover(|d| d.bg(c(pal.hover))).on_click(cx.listener(move |this, _, _, cx| {
-                                this.open_surface(slot, s);
-                                cx.notify();
-                            }));
-                        }
-                        list = list.child(row.test_support());
                     }
                     let focus = self.pane_focus[slot].clone();
                     div()
@@ -327,54 +330,40 @@ impl Cauldron {
                         .flex_col()
                         .items_center()
                         .justify_center()
-                        .gap(px(12.))
+                        .gap(px(10.))
                         .p(px(12.))
                         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| this.pane_focus[slot].focus(window, cx)))
-                        .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, _, cx| {
-                            let k = ev.keystroke.key.to_uppercase();
-                            if let Some(s) = SURFACES.iter().find(|x| x.3 == k) {
-                                this.open_surface(slot, s.0);
-                                cx.notify();
-                            }
-                        }))
-                        .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(fg).child("Open a surface"))
+                        .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(fg).child("Open a panel"))
                         .child(list)
                         .into_any_element()
                 }
-                Content::Surface(s) => div()
-                    .id(("surface-body", slot))
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(6.))
-                    .p(px(12.))
-                    .aria_label(s.name())
-                    .child(glyph(s.icon(), 20., fg3))
-                    .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(fg2).child(s.name()))
-                    .child(div().max_w_full().text_size(px(12.)).text_color(fg3).text_center().child(format!("The {} surface arrives in a later milestone.", s.name().to_lowercase())))
-                    .test_support()
-                    .into_any_element(),
+                Content::Panel(p) => self.support_body(p, pal, window, cx),
             };
             let p = abs(local(r))
                 .id(("pane", slot))
                 .flex()
                 .flex_col()
-                .overflow_hidden()
-                .rounded(px(radius::PANEL))
-                .bg(backdrop::card_bg(self.painting, pal))
-                .shadow(lift(Lift::Frame, pal))
-                .border_1()
-                .border_color(ring)
                 .aria_label(title)
-                .drag_over::<PaneDrag>(move |d, _, _, _| d.border_color(accent))
                 .on_drop(cx.listener(move |this, d: &PaneDrag, _, cx| {
                     this.pane_content.swap(d.0, slot);
                     cx.notify();
                 }))
                 .child(head)
-                .child(div().flex_1().min_h_0().overflow_hidden().child(inner));
+                .child(
+                    div()
+                        .id(("pane-body", slot))
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_hidden()
+                        .rounded(px(radius::PANEL))
+                        .bg(fill)
+                        .shadow(lift(Lift::Card, pal))
+                        .border_1()
+                        .border_color(gpui_kit::transparent_black())
+                        .drag_over::<PaneDrag>(move |d, _, _, _| d.border_color(accent))
+                        .child(inner)
+                        .test_support(),
+                );
             stage = stage.child(p.test_support());
         }
         let _ = window;
@@ -436,7 +425,8 @@ impl Cauldron {
 mod tests {
     use super::super::tests::{rect, W, H};
     use super::super::Cauldron;
-    use super::{Content, Surface};
+    use super::super::Panel;
+    use super::Content;
     use cauldron_chrome::panes::Shape;
     use gpui_kit::test::TestWindowExt;
     use gpui_kit::{point, px, size, AppContext, TestAppContext, Window, WindowHandle};
@@ -484,24 +474,32 @@ mod tests {
         .unwrap();
     }
 
-    /// A new pane is the "Open a surface" list (Charles's screenshot): seven rows with a key each,
-    /// Diff and the pull requests dimmed. Opening a row loads it; a dimmed row does nothing.
+    /// A new pane offers what the side panel's + offers (Charles, 10 Dec: one kind of pane), in
+    /// the same order; a panel opens in the pane itself, Terminal docks under the stream as it
+    /// does from the +.
     #[gpui_kit::test]
-    fn a_new_pane_offers_the_surfaces(cx: &mut TestAppContext) {
+    fn a_new_pane_offers_the_side_panels(cx: &mut TestAppContext) {
         let handle = open(cx);
         handle.update(cx, |c, _, _| c.panes.shape = Shape::Cols).unwrap();
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
-            assert_eq!(window.find(("pane", 1usize)).label(), Some("New pane"));
-            let names: Vec<String> = (0..7usize).map(|i| window.find(("surface", 10 + i)).label().unwrap().to_string()).collect();
-            assert_eq!(names, ["Browser", "Terminal", "Files", "Diff", "Pull request", "Linked pull requests", "Device"]);
-            window.click(("surface", 13usize), cx);
-            assert_eq!(window.find(("pane", 1usize)).label(), Some("New pane"), "Diff is not available yet");
-            window.click(("surface", 11usize), cx);
-            assert_eq!(window.find(("pane", 1usize)).label(), Some("Terminal"));
+            let n = super::super::SUPPORT_MENU.len();
+            let names: Vec<String> = (0..n).map(|i| window.find(("surface", 10 + i)).label().unwrap().to_string()).collect();
+            let menu: Vec<String> = super::super::SUPPORT_MENU.iter().map(|q| q.map_or("Terminal", |q| q.title()).to_string()).collect();
+            assert_eq!(names, menu);
+            let files = super::super::SUPPORT_MENU.iter().position(|q| *q == Some(Panel::Files)).unwrap();
+            window.click(("surface", 10 + files), cx);
         })
         .unwrap();
-        assert_eq!(handle.update(cx, |c, _, _| c.pane_content[1]).unwrap(), Content::Surface(Surface::Terminal));
+        assert_eq!(handle.update(cx, |c, _, _| (c.pane_content[1], c.drawer)).unwrap(), (Content::Panel(Panel::Files), None), "in the pane, not the side panel");
+        handle.update(cx, |c, _, _| c.pane_content[1] = Content::Empty).unwrap();
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            let term = super::super::SUPPORT_MENU.iter().position(|q| q.is_none()).unwrap();
+            window.click(("surface", 10 + term), cx);
+        })
+        .unwrap();
+        assert!(handle.update(cx, |c, _, _| c.terminal).unwrap(), "Terminal docks under the stream");
     }
 
     /// Panes sit 4px apart and keep 200 x 120; closing one returns to the shape before, and the
@@ -535,13 +533,11 @@ mod tests {
         handle.update(cx, |c, _, _| c.panes.shape = Shape::OneTwo).unwrap();
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
-            assert_eq!(window.find(("pane", 0usize)).label(), Some("Thread"));
             window.drag_to(("pane-grip", 0usize), ("pane", 2usize), cx);
             window.render_frame(cx);
-            assert_eq!(window.find(("pane", 2usize)).label(), Some("Thread"), "the thread moved to the bottom right");
-            assert_eq!(window.find(("pane", 0usize)).label(), Some("New pane"));
         })
         .unwrap();
+        assert_eq!(handle.update(cx, |c, _, _| (c.pane_content[2], c.pane_content[0])).unwrap(), (Content::Thread, Content::Empty), "the stream moved to the bottom right");
     }
 
     /// Every line drags its split with the pointer and stops at 200px; a double-click evens it.

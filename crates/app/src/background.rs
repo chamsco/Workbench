@@ -76,19 +76,11 @@ mod tray {
     const OPEN: &str = "cauldron-open";
     const QUIT: &str = "cauldron-quit";
 
-    /// The app's purple disc, drawn at 32 px (the sidebar's mark), so no image file ships for it.
+    /// The pufferfish tile at 32 px (tools/brand/build.py), as the app icon has it.
     fn icon() -> Option<Icon> {
-        const S: u32 = 32;
-        let mut rgba = Vec::with_capacity((S * S * 4) as usize);
-        let (r, c) = (13.0f32, (S as f32 - 1.0) / 2.0);
-        for y in 0..S {
-            for x in 0..S {
-                let d = ((x as f32 - c).powi(2) + (y as f32 - c).powi(2)).sqrt();
-                let a = (r + 0.5 - d).clamp(0.0, 1.0);
-                rgba.extend_from_slice(&[0x7c, 0x5c, 0xff, (a * 255.0) as u8]);
-            }
-        }
-        Icon::from_rgba(rgba, S, S).ok()
+        let img = image::load_from_memory_with_format(include_bytes!("../assets/brand/pufferfish-tray.png"), image::ImageFormat::Png).ok()?.into_rgba8();
+        let (w, h) = img.dimensions();
+        Icon::from_rgba(img.into_raw(), w, h).ok()
     }
 
     pub(super) fn install(window: AnyWindowHandle, cx: &mut App) {
