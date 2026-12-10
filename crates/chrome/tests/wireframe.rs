@@ -308,3 +308,25 @@ fn the_sidebar_drags_and_the_band_pushes_the_card() {
     assert_eq!(pushed.main.right(), rest.main.right(), "the card narrows, its right edge stays");
     assert_eq!(pushed.sidebar_button.x, rest.sidebar_button.x + 76.0, "the header moves with the card");
 }
+
+/// The top row sits inside the stream card (the surface, Charles 10 Dec): the sidebar button, the
+/// tools and, where drawn, the caption buttons are inside the card's rect in every state. The logo
+/// and search are the sidebar's, and sit on the same line as the utilities.
+#[test]
+fn the_top_row_is_inside_the_surface() {
+    for platform in [Platform::Mac, Platform::Windows, Platform::WindowsNotch] {
+        for st in all_states() {
+            let s = solve(1200.0, 760.0, st, platform);
+            assert!(inside(s.main, s.sidebar_button), "{platform:?} {st:?}: sidebar button inside the card");
+            assert!(inside(s.main, s.tools), "{platform:?} {st:?}: tools inside the card");
+            if let Some(caps) = s.caps {
+                assert!(inside(s.main, caps) || s.support.is_some_and(|sp| inside(sp, caps)), "{platform:?} {st:?}: caption buttons inside a card");
+            }
+            if let (Some(sb), Some(t)) = (s.sidebar, s.title) {
+                let row_mid = s.sidebar_button.y + metric::SBTN / 2.0;
+                assert!((t.y + 16.0 - row_mid).abs() <= 1.0, "{platform:?} {st:?}: logo mark centred on the utilities' line");
+                assert!((s.search_button.y + metric::SBTN / 2.0 - row_mid).abs() < 0.5 && inside(sb, s.search_button), "{platform:?} {st:?}: search on the line, in the sidebar");
+            }
+        }
+    }
+}
