@@ -284,11 +284,12 @@ fn heuristic_with_note(d: &Decision, what: &str) {
 #[test]
 fn a_request_that_never_left_releases_its_hold_and_records_nothing() {
     env();
-    // Nothing is listening: the connection is refused before anything is sent.
-    let closed = {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
+    // Nothing is listening: the connection is refused before anything is sent. The port stays
+    // bound (without listening) for the whole test, so a server another test starts meanwhile
+    // can't be handed the same port and answer in Jev's place.
+    let held = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+    held.bind(&std::net::SocketAddr::from(([127, 0, 0, 1], 0)).into()).unwrap();
+    let closed = held.local_addr().unwrap().as_socket().unwrap().port();
     let live = jev();
     for (what, endpoint) in [("a refused connection", format!("http://127.0.0.1:{closed}/route")), ("an endpoint that is not a URL", "not a url".to_string())] {
         let (table, books) = (Arc::new(Reservations::default()), Arc::new(Books::default()));
