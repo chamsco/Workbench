@@ -175,6 +175,22 @@ fn describe(a: &Act, thinking: Option<&str>) -> (String, String, Option<String>)
     }
 }
 
+/// The reply's text without the app directives some CLIs write on a line of their own, such as
+/// Codex's `::browser-complete{title="Checked browser availability"}` (Charles, 10 Dec: it showed
+/// raw in a Pong reply). They are meant for the CLI's own app, not for people.
+pub(super) fn directives_out(s: &str) -> std::borrow::Cow<'_, str> {
+    fn directive(l: &str) -> bool {
+        let Some(r) = l.trim().strip_prefix("::") else { return false };
+        let name_end = r.find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')).unwrap_or(r.len());
+        let rest = &r[name_end..];
+        name_end > 0 && r.as_bytes()[0].is_ascii_alphabetic() && (rest.is_empty() || (rest.starts_with('{') && rest.ends_with('}')))
+    }
+    if !s.lines().any(directive) {
+        return s.into();
+    }
+    s.split_inclusive('\n').filter(|l| !directive(l)).collect::<String>().into()
+}
+
 /// The reply as text and steps. Several finished steps of one kind in a row, with no text between,
 /// become one line ("Read 3 files"). `running` is whether this reply is still being written: a step
 /// with no end in a reply that is not running ended with it.
@@ -187,6 +203,7 @@ pub(super) fn parts(m: &Msg, running: bool) -> Vec<Part> {
     let mut first_think = true;
     let mut merged: Option<(&'static str, usize, u64, u64)> = None;
     let push_text = |out: &mut Vec<Part>, s: &str| {
+        let s = directives_out(s);
         let t = s.trim();
         if !t.is_empty() {
             out.push(Part::Text(t.to_string()));
@@ -920,6 +937,14 @@ mod tests {
         assert!(matches!(&p[0], Part::Text(t) if t == "Looking."));
         assert!(matches!(&p[1], Part::Step(s) if s.done == "Read b.rs" && s.live == "Reading b.rs"));
         assert!(matches!(&p[2], Part::Text(t) if t == "Found it."));
+    }
+
+    /// Charles's Pong reply (10 Dec) showed Codex's `::browser-complete{...}` line as text.
+    #[::core::prelude::v1::test]
+    fn a_codex_directive_line_is_not_shown() {
+        let m = msg("Looking.\n\n::browser-complete{title=\"Checked browser availability\"}\nBuilt it. Use a::b{} here.", vec![act("Read", r#"{"file_path":"/a/b.rs"}"#, 10, 1000, Some(1500))]);
+        let p = parts(&m, false);
+        assert!(matches!(&p[2], Part::Text(t) if t == "Built it. Use a::b{} here."), "{p:?}");
     }
 
     #[::core::prelude::v1::test]

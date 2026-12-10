@@ -84,9 +84,34 @@ fn groups(blocks: &[Block]) -> Vec<usize> {
 }
 
 fn inline(s: &str) -> (String, Vec<(Range<usize>, bool)>) {
-    let (mut out, mut spans) = (String::new(), Vec::new());
+    let (out, spans, _) = inline_links(s);
+    (out, spans)
+}
+
+/// A Markdown link at the start of `s`: `[label](target)`, as (label, target, bytes it takes).
+fn md_link(s: &str) -> Option<(&str, &str, usize)> {
+    let r = s.strip_prefix('[')?;
+    let close = r.find(']')?;
+    let label = &r[..close];
+    let t = r[close + 1..].strip_prefix('(')?;
+    let end = t.find(')')?;
+    let target = t[..end].trim();
+    (!label.is_empty() && !label.contains('[') && !target.is_empty() && !target.contains('\n')).then_some((label, target, 1 + close + 2 + end + 1))
+}
+
+/// `inline`, and the Markdown links it found: the label is shown, the target kept (Charles,
+/// 10 Dec: "[index.html](C:\\Users\\...)" read as raw text under a Pong reply).
+fn inline_links(s: &str) -> (String, Vec<(Range<usize>, bool)>, Vec<(Range<usize>, String)>) {
+    let (mut out, mut spans, mut links) = (String::new(), Vec::new(), Vec::new());
     let mut rest = s;
     while !rest.is_empty() {
+        if let Some((label, target, n)) = rest.starts_with('[').then(|| md_link(rest)).flatten() {
+            let at = out.len();
+            out.push_str(label.trim_matches('`'));
+            links.push((at..out.len(), target.to_string()));
+            rest = &rest[n..];
+            continue;
+        }
         let (open, code) = if rest.starts_with("**") {
             ("**", false)
         } else if rest.starts_with('`') {
@@ -105,7 +130,7 @@ fn inline(s: &str) -> (String, Vec<(Range<usize>, bool)>) {
             rest = &rest[n..];
         }
     }
-    (out, spans)
+    (out, spans, links)
 }
 
 /// A line still arriving, without a marker that has not closed yet: no flash of `**` or a lone
@@ -191,9 +216,24 @@ fn styled(s: &str, tail: Option<Tail>, dir: Option<&std::path::Path>, pal: &'sta
 
 /// `styled` before it becomes a `StyledText`: the shown text, its runs and its links.
 fn styled_parts(s: &str, tail: Option<Tail>, dir: Option<&std::path::Path>, pal: &'static Palette) -> (String, Vec<(Range<usize>, HighlightStyle)>, Vec<(Range<usize>, super::links::Link)>) {
-    let (mut text, spans) = inline(&if tail.is_some() { settle(s) } else { s.to_string() });
+    let (mut text, spans, md) = inline_links(&if tail.is_some() { settle(s) } else { s.to_string() });
     let code: Vec<Range<usize>> = spans.iter().filter(|(_, c)| *c).map(|(r, _)| r.clone()).collect();
-    let links = super::links::find(&text, &code, dir);
+    let mut links = super::links::find(&text, &code, dir);
+    // A Markdown link opens its target: a page, or a file the reply names (shown by its label).
+    for (r, target) in md {
+        let l = if target.starts_with("http://") || target.starts_with("https://") {
+            Some(super::links::Link::Url(target))
+        } else {
+            let p = std::path::PathBuf::from(target.trim_start_matches("file://"));
+            let full = if p.is_absolute() { p } else { dir.map_or(p.clone(), |d| d.join(&p)) };
+            full.exists().then_some(super::links::Link::File(full))
+        };
+        if let Some(l) = l {
+            links.retain(|(o, _)| !(o.start < r.end && r.start < o.end));
+            links.push((r, l));
+        }
+    }
+    links.sort_by_key(|(r, _)| r.start);
     let mut hl: Vec<(Range<usize>, HighlightStyle)> = spans
         .into_iter()
         .filter(|(r, _)| !links.iter().any(|(l, _)| l.start < r.end && r.start < l.end))
@@ -603,7 +643,7 @@ impl Cauldron {
 
 #[cfg(test)]
 mod tests {
-    use super::{groups, inline, parse, settle, Block};
+    use super::{groups, inline, inline_links, parse, settle, Block};
 
     #[test]
     fn replies_split_into_blocks() {
@@ -635,5 +675,13 @@ mod tests {
         assert_eq!(inline("a **b** `c` d"), ("a b c d".to_string(), vec![(2..3, false), (4..5, true)]));
         assert_eq!(inline("2 ** 3 and `open"), ("2 ** 3 and `open".to_string(), vec![]));
         assert_eq!(inline("é**ü**"), ("éü".to_string(), vec![(2..4, false)]));
+    }
+
+    /// The Pong reply (10 Dec): a Markdown link to a Windows path showed as raw brackets.
+    #[test]
+    fn a_markdown_link_shows_its_label_and_keeps_its_target() {
+        let (text, _, links) = inline_links(r"Built it in [index.html](C:\Users\c\pong\index.html). See [x] (y).");
+        assert_eq!(text, "Built it in index.html. See [x] (y).");
+        assert_eq!(links, vec![(12..22, r"C:\Users\c\pong\index.html".to_string())]);
     }
 }

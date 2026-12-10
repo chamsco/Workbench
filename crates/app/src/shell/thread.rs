@@ -96,7 +96,7 @@ fn collapse_repeats(lines: Vec<String>) -> Vec<String> {
 }
 
 pub(super) fn lines(t: &Thread) -> Vec<Line> {
-    t.messages.iter().map(|m| Line { id: m.id.clone(), mine: m.role == Role::User, text: if m.role == Role::User { super::plan::strip(&m.text) } else { m.text.clone() }, status: m.status, error: m.error.clone(), meta: meta(m), model: model(m, t), parts: reply_parts(m), at: m.at, wait: m.wait.clone() }).collect()
+    t.messages.iter().map(|m| Line { id: m.id.clone(), mine: m.role == Role::User, text: if m.role == Role::User { super::plan::strip(&m.text) } else { super::ledger::directives_out(&m.text).into_owned() }, status: m.status, error: m.error.clone(), meta: meta(m), model: model(m, t), parts: reply_parts(m), at: m.at, wait: m.wait.clone() }).collect()
 }
 
 fn model(m: &Msg, t: &Thread) -> Option<String> {
@@ -1419,7 +1419,7 @@ impl Cauldron {
                 };
             }
             // Previews: an app it has running (as soon as it runs), the pictures it made.
-            if let Some(pv) = self.previews_el(i, &l.parts, pal, cx) {
+            if let Some(pv) = self.previews_el(i, &l.parts, &l.text, l.at..next_at.get(i).copied().unwrap_or(u64::MAX), pal, cx) {
                 say = say.child(pv);
             }
             // Link previews under a finished reply, once its text has all been drawn.
@@ -1476,7 +1476,7 @@ impl Cauldron {
                                     .test_support(),
                             )
                         })
-                        // A reply that is a node links to it on the board, in the app (Charles, 22 Nov).
+                        // A reply that is a node links to it on the Canvas's Lineage (Charles, 22 Nov; 10 Dec).
                         .when(self.board.b.nodes.iter().any(|n| n.id == l.id), |d| {
                             let nid = l.id.clone();
                             d.child(
@@ -1491,9 +1491,9 @@ impl Cauldron {
                                     .cursor_pointer()
                                     .text_color(c(pal.accent))
                                     .hover(|d| d.bg(c(pal.hover)))
-                                    .aria_label("Open on the board")
+                                    .aria_label("Open on the canvas")
                                     .child(glyph("layout-dashboard", 13., c(pal.accent)))
-                                    .child("On the board")
+                                    .child("On the canvas")
                                     .on_click(cx.listener(move |this, _, _, cx| this.board_show_node(&nid, cx)))
                                     .test_support(),
                             )
@@ -1698,7 +1698,7 @@ impl Cauldron {
                     // picture (the Harbour or the user's), where a band of the card's colour would cover it.
                     // Nor with no card (the default since 10 Dec): the card's colour is not the frost behind,
                     // so the fade showed as a hard band across the whole width.
-                    .when_live(!self.painting && self.stream_bg.is_none() && !super::card_flat(), |d| {
+                    .when_live(!self.painting && self.stream_bg.is_none() && !self.shell_flat, |d| {
                         let bg = super::backdrop::card_bg(false, pal);
                         d.child(div().id("composer-fade").absolute().left_0().right_0().top(px(-40.)).h(px(40.)).bg(linear_gradient(180., linear_color_stop(bg.opacity(0.), 0.), linear_color_stop(bg, 1.))).test_support())
                     })
@@ -2259,13 +2259,12 @@ pub(super) mod tests {
             window.render_frame(cx);
             assert!(window.try_find("nt-box").is_some(), "no thread open: the New thread screen");
             window.click(("thread", 0usize), cx);
-            // A coordinator: Chat | Canvas | Board centred in the card's header, the stream's tab on
-            // the same line left of it, no band under the header (Charles, 9 Dec).
+            // A coordinator: Chat | Canvas in the window's top row, the stream's tab in a row of
+            // its own under it (Charles, 10 Dec: "It should be like a row under").
             assert_eq!(window.find(("tab", 0usize)).label(), Some("Get M3 through review"));
             let (tab, head, sw) = (super::super::tests::rect(window, ("tab", 0usize)), super::super::tests::rect(window, "card-head"), super::super::tests::rect(window, "view-switch"));
-            assert!(sw.y >= head.y && sw.bottom() <= head.bottom(), "Chat | Board sits in the card header");
-            assert!(tab.x >= head.x && tab.y >= head.y && tab.bottom() <= head.bottom(), "the title tab sits in the header");
-            assert!(tab.right() <= sw.x, "left of the switch, not under it");
+            assert!(tab.x >= head.x && tab.y >= head.y && tab.bottom() <= head.bottom(), "the title tab sits in the stream's header row");
+            assert!(tab.y >= sw.bottom(), "the tabs' row is under the switch, never beside or under it");
             // The stream's status mark sits inside its tab, left of the title (Charles, 21 Nov).
             let mk = super::super::tests::rect(window, ("tab-mark", 0usize));
             assert!(mk.x >= tab.x && mk.right() <= tab.right() && mk.y >= tab.y && mk.bottom() <= tab.bottom(), "the mark is inside the tab");
