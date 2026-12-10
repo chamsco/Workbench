@@ -2058,6 +2058,14 @@ fn tabs_top() -> bool {
     std::env::var_os("CAULDRON_TABS_TOP").is_some()
 }
 
+/// `CAULDRON_CARD_FLAT=1`: no stream card, the pages sit on the frame.
+fn card_flat() -> bool {
+    std::env::var_os("CAULDRON_CARD_FLAT").is_some()
+}
+
+/// How opaque the frame's own tint gets at the bottom of the New stream screen with no card.
+const NEW_FROST_DEEP: f32 = 0.9;
+
 /// One concave foot beside the open support tab's bottom corner: the body's fill in the corner,
 /// cut by a quarter circle, so the tab's side curves out into the body's top edge.
 fn tab_foot(left: bool, fill: Hsla) -> impl IntoElement {
@@ -2484,6 +2492,19 @@ impl Render for Cauldron {
             root = root
                 .child(img(img_src).id("backdrop").absolute().size_full().object_fit(ObjectFit::Cover).test_support())
                 .child(div().absolute().size_full().bg(backdrop::frame_tint_at(pal, dark, self.frost)));
+            // With no card (the variant), the New stream screen's frost deepens down the window
+            // (Charles, 10 Dec): the picture shows most at the top and fades out towards the box.
+            let new_page = self.open.is_none() && self.active == 0 && self.settings.is_none() && self.familiar.is_none() && !self.paged();
+            if card_flat() && new_page {
+                // The light frost the cards use, across the whole window, then the frame's tint
+                // coming back in from the top down.
+                if let Some(layers) = self.glass_under("new-page", Rect::new(0.0, 0.0, w, h), (w, h), dark, pal, moving, window) {
+                    root = root.children(layers);
+                }
+                let k = backdrop::frame_tint_at(pal, dark, self.frost);
+                let (top, bottom) = (Hsla { a: 0.0, ..k }, Hsla { a: NEW_FROST_DEEP, ..k });
+                root = root.child(div().id("new-frost").absolute().size_full().bg(linear_gradient(180., linear_color_stop(top, 0.), linear_color_stop(bottom, 1.))).test_support());
+            }
         }
 
         // ---- Mac: the native lights follow the board (sidebar's top row, or the stream header).
@@ -2993,7 +3014,7 @@ impl Render for Cauldron {
                 // 21 Nov 05:10Z): the host card paints nothing under them.
                 // `CAULDRON_CARD_FLAT=1` (a variant Charles asked to compare, 9 Dec): the stream sits
                 // on the frame itself, no fill, border or shadow of its own.
-                let flat = std::env::var_os("CAULDRON_CARD_FLAT").is_some() && !split;
+                let flat = card_flat() && !split;
                 let under = if split || flat { None } else { self.glass_under("main", card_r, (w, h), dark, pal, moving, window) };
                 let plane = if split { None } else { self.plane_under(card_r, under.is_none() && self.settings.is_none() && self.familiar.is_none() && !self.paged(), new_screen, dark, moving, window, cx) };
 
