@@ -1,7 +1,6 @@
 //! The typed event bus (PRD §3.4): an app publishes what happened, as a typed
 //! event; every subscriber gets its own copy. A subscriber that is gone is
-//! forgotten on the next publish. In-process only: what must outlive the
-//! process goes to the inbox ([`crate::notify`]).
+//! forgotten on the next publish. In-process only.
 
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Mutex;
