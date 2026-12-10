@@ -253,11 +253,15 @@ fn layout_at(w: f32, h: f32, state: ShellState, platform: Platform, frame: f32, 
             let sbtn = Rect::new(main.x + HEAD_IN, row_y, SBTN, SBTN);
             (lights, sbtn, None, None, sbtn.x + 36.0 + SBTN + 10.0)
         }
-        // Open: the sidebar's top row holds the lights or the logo, then search and the button.
+        // Open: the sidebar's top row holds the lights or the logo, and search at its right; the
+        // sidebar button sits at the start of the app's own top row (Charles, 10 Dec).
         (Some(sb), _) => {
             let lights = (!windows).then(|| Rect::new(sb.x + 12.0, sb.y + 17.0, LIGHTS_W, LIGHTS_H));
-            let title = windows.then(|| Rect::new(sb.x + 14.0, sb.y + 9.0, SBTN, SBTN));
-            (lights, Rect::new(sb.right() - 40.0, sb.y + 9.0, SBTN, SBTN), None, title, main.x + HEAD_IN)
+            // The logo's 32px box sits 2px above the row, so its mark centres on the same line as the
+            // utilities (Charles, 10 Dec: "not aligned with the rest of the icons").
+            let title = windows.then(|| Rect::new(sb.x + 14.0, row_y - 2.0, SBTN, 32.0));
+            let sbtn = Rect::new(main.x + HEAD_IN, row_y, SBTN, SBTN);
+            (lights, sbtn, None, title, sbtn.right() + 10.0)
         }
         // macOS folded: lights, sidebar button, New stream, tabs.
         (None, Platform::Mac) => {
@@ -274,6 +278,9 @@ fn layout_at(w: f32, h: f32, state: ShellState, platform: Platform, frame: f32, 
     };
     let search_button = if (platform == Platform::Windows && sidebar.is_none()) || slim {
         Rect::new(sidebar_button.x + 36.0, sidebar_button.y, SBTN, SBTN)
+    } else if let Some(sb) = sidebar {
+        // Search on the same line as the utilities.
+        Rect::new(sb.right() - 40.0, row_y, SBTN, SBTN)
     } else {
         Rect::new(sidebar_button.x - 36.0, sidebar_button.y, SBTN, SBTN)
     };

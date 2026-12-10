@@ -65,6 +65,11 @@ fn solver_matches_every_golden_state_and_size() {
                 if key == "rail" {
                     continue;
                 }
+                // With the sidebar open its button left the sidebar for the app's top row, ahead of the tabs
+                // (Charles, 10 Dec), so the board's place for it no longer holds.
+                if (key == "sbtn" || key == "tabs") && flags.sidebar_open {
+                    continue;
+                }
                 let got = pick(&shell, key);
                 if r["visible"].as_bool().unwrap() {
                     let got = got.unwrap_or_else(|| panic!("{w}x{h} {name}: {key} should be visible"));
@@ -225,9 +230,12 @@ fn windows_folded_puts_the_sidebar_button_left_of_the_tabs() {
     assert!(inside(win.main, win.sidebar_button), "button in the main card");
     assert_eq!(win.sidebar_button.x, win.main.x + 6.0);
     assert!(win.tabs.x > win.sidebar_button.right(), "tabs after the button");
-    for platform in [Platform::Mac, Platform::WindowsNotch] {
+    // Open, too, the button starts the app's top row, and search sits at the sidebar's right
+    // (Charles, 10 Dec: "the sidebar button needs to be inside").
+    for platform in [Platform::Mac, Platform::WindowsNotch, Platform::Windows] {
         let open = solve(1200.0, 760.0, state(true, true, false), platform);
-        assert!(inside(open.sidebar.unwrap(), open.sidebar_button), "{platform:?}: open, the button in the sidebar");
+        assert!(inside(open.main, open.sidebar_button) && open.sidebar_button.x == open.main.x + 6.0, "{platform:?}: open, the button at the app's left edge");
+        assert!(inside(open.sidebar.unwrap(), open.search_button), "{platform:?}: search in the sidebar");
     }
     let mac = solve(1200.0, 760.0, st, Platform::Mac);
     assert!(mac.sidebar_button.x > mac.lights.unwrap().right(), "Mac: button after the lights");
@@ -265,9 +273,8 @@ fn windows_has_no_strip_and_its_buttons_sit_in_the_card() {
         }
         match win.sidebar {
             Some(sb) => {
-                for r in [win.sidebar_button, win.search_button] {
-                    assert!(inside(sb, r), "{st:?}: {r:?} in the sidebar's top row");
-                }
+                assert!(inside(sb, win.search_button), "{st:?}: search in the sidebar's top row");
+                assert!(inside(win.main, win.sidebar_button) && !overlaps(win.tabs, win.sidebar_button), "{st:?}: the button in the card's top-left, before the tabs");
             }
             None => {
                 for r in [win.sidebar_button, win.search_button] {
@@ -280,7 +287,7 @@ fn windows_has_no_strip_and_its_buttons_sit_in_the_card() {
     }
 }
 
-/// The sidebar drags between the six-app tray's width and 420; its button keeps to its right
+/// The sidebar drags between the six-app tray's width and 420; search keeps to its right
 /// edge. Folded, the hover band pushes the stream card (and its header) over by `push`.
 #[test]
 fn the_sidebar_drags_and_the_band_pushes_the_card() {
@@ -289,8 +296,8 @@ fn the_sidebar_drags_and_the_band_pushes_the_card() {
     let s = solve_at(1440.0, 900.0, open, Platform::Mac, Sidebar { w: 320.0, push: 0.0, support: 0.0 });
     assert_eq!(s.sidebar.unwrap().w, 320.0);
     assert_eq!(s.main.x, 320.0 + metric::GAP);
-    assert_eq!(s.sidebar_button.right(), 320.0 - 12.0, "the button stays 12px in from the edge");
-    assert_eq!(solve(1440.0, 900.0, open, Platform::Mac).sidebar_button.x, 196.0, "the default is where it was");
+    assert_eq!(s.search_button.right(), 320.0 - 12.0, "search stays 12px in from the edge");
+    assert_eq!(s.sidebar_button.x, s.main.x + metric::HEAD_IN, "the sidebar button starts the app's top row");
     assert_eq!((sidebar_width(100.0, Platform::Mac), sidebar_width(200.0, Platform::Mac), sidebar_width(900.0, Platform::Mac)), (72.0, metric::SIDEBAR_MIN_W, metric::SIDEBAR_MAX_W), "below the snap it is the rail");
     let slim = solve_at(1440.0, 900.0, open, Platform::Mac, Sidebar { w: 100.0, push: 0.0, support: 0.0 });
     assert_eq!((slim.sidebar.unwrap().w, slim.main.x), (72.0, 72.0 + metric::GAP), "the card sits beside the rail");
@@ -300,4 +307,26 @@ fn the_sidebar_drags_and_the_band_pushes_the_card() {
     assert_eq!(pushed.main.x, rest.main.x + 76.0);
     assert_eq!(pushed.main.right(), rest.main.right(), "the card narrows, its right edge stays");
     assert_eq!(pushed.sidebar_button.x, rest.sidebar_button.x + 76.0, "the header moves with the card");
+}
+
+/// The top row sits inside the stream card (the surface, Charles 10 Dec): the sidebar button, the
+/// tools and, where drawn, the caption buttons are inside the card's rect in every state. The logo
+/// and search are the sidebar's, and sit on the same line as the utilities.
+#[test]
+fn the_top_row_is_inside_the_surface() {
+    for platform in [Platform::Mac, Platform::Windows, Platform::WindowsNotch] {
+        for st in all_states() {
+            let s = solve(1200.0, 760.0, st, platform);
+            assert!(inside(s.main, s.sidebar_button), "{platform:?} {st:?}: sidebar button inside the card");
+            assert!(inside(s.main, s.tools), "{platform:?} {st:?}: tools inside the card");
+            if let Some(caps) = s.caps {
+                assert!(inside(s.main, caps) || s.support.is_some_and(|sp| inside(sp, caps)), "{platform:?} {st:?}: caption buttons inside a card");
+            }
+            if let (Some(sb), Some(t)) = (s.sidebar, s.title) {
+                let row_mid = s.sidebar_button.y + metric::SBTN / 2.0;
+                assert!((t.y + 16.0 - row_mid).abs() <= 1.0, "{platform:?} {st:?}: logo mark centred on the utilities' line");
+                assert!((s.search_button.y + metric::SBTN / 2.0 - row_mid).abs() < 0.5 && inside(sb, s.search_button), "{platform:?} {st:?}: search on the line, in the sidebar");
+            }
+        }
+    }
 }
