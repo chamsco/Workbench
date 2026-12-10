@@ -556,9 +556,7 @@ impl Cauldron {
                     .aria_label("Stop")
                     .child(glyph("square", 11., fg3))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        if let (Some(id), Some((_, chats))) = (this.open.clone(), this.core.as_ref()) {
-                            chats.stop(&id);
-                        }
+                        this.stop_open();
                         this.refresh();
                         cx.notify();
                     }))

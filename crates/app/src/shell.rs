@@ -30,6 +30,7 @@ mod captain;
 mod crashcard;
 mod slash;
 mod plan;
+mod queue;
 mod donecard;
 mod askcard;
 mod effort;
@@ -317,6 +318,12 @@ pub(crate) struct Cauldron {
     /// when (the push eases over `INDENT_MS`).
     indent_run: (f32, Option<std::time::Instant>),
     indent_to: f32,
+    /// The band's hide, waiting out `INDENT_LINGER` after the pointer left it; coming back drops it.
+    indent_hide: Option<Task<()>>,
+    /// Queued messages per stream (`queue.rs`): sent in order as each turn ends, or at once to steer.
+    queued: std::collections::HashMap<String, Vec<queue::Queued>>,
+    /// Streams the user stopped: their queue holds until they send again (a Stop must stop).
+    queue_paused: std::collections::HashSet<String>,
     /// The sidebar's width (prefs `sidebar_w`), and the drag in progress: where it started, at
     /// what width.
     sidebar_w: f32,
@@ -793,7 +800,7 @@ impl Cauldron {
     }
 
     pub(crate) fn new() -> Self {
-        Cauldron { motion: ShellMotion::default(), section: 0, section_from: 0.0, section_since: None, swap: None, action_since: None, busy_shown: false, open_since: None, bubble_since: None, mine_for: None, mine_n_shown: 0, drawer_last: Some(Panel::Highlights), sidebar_open: true, drawer: None, support_tabs: vec![Panel::Highlights], support_pinned: vec![Panel::Highlights], support_menu: false, support_data: Default::default(), diff_since: None, restore_ask: false, files_open: Default::default(), painting: false, glass: Default::default(), plane: Default::default(), mark_ticker: None, ask_hover: false, ask_open: None, ask_answered: Default::default(), fam_questions: Default::default(), frost: backdrop::FrostLevel::Heavy, sidebar_shade: false, stream_bg: None, bg_wipe: None, stream_menu: None, closed_sides: Default::default(), sides_folded: Default::default(), groups_folded: Default::default(), done_open: true, snooze_open: false, done_card: Default::default(), ask_card: Default::default(), board: Default::default(), archive_open: false, color_target: theme::Target::Sidebar, hex_input: None, theme_mode: String::new(), root_focus: None, plan: false, open_in_menu: false, open_in: thread::OpenIn::Folder, search_open: false, spot: None, sfilter: Default::default(), sfilter_open: false, restart: None, crash: if cfg!(test) { None } else { backspace_core::crash::pending() }, lib_open: Default::default(), indent: false, indent_run: (0.0, None), indent_to: 0.0, sidebar_w: metric::SIDEBAR_W, look_float: false, look_side: false, sidebar_drag: None, support_w: 0.0, support_drag: None, link: None, link_menu: None, link_hover: Default::default(), browser: Default::default(), browser_slot: Default::default(), usage: Default::default(), usage_page: false, section_page: false, pages: Default::default(), usage_hover: false, usage_card_hover: false, settings: None, accounts_file: None, terminal: false, term_blocks: Vec::new(), term_runs: Default::default(), term_cache: Default::default(), act_open: Default::default(), fold_at: Default::default(), auto: Default::default(), act_tick: None, term_input: None, term_note: None, term_scroll: ScrollHandle::new(), panes: Split::default(), layout_since: None, pane_drag: None, pane_content: [panes::Content::Thread, panes::Content::Empty, panes::Content::Empty], pane_focus: Vec::new(), thread_box: std::cell::Cell::new((0.0, 0.0)), transcript_scroll: ScrollHandle::new(), transcript_seen: Default::default(), transcript_fit: Default::default(), paced: Default::default(), pace_behind: Default::default(), unfurls: Default::default(), coordinator: None, familiar: None, fam_views: Vec::new(), fam_live: Vec::new(), fam_watch: Vec::new(), fam_driving: Default::default(), fam_error: None, fam_composer: None, fam_fixture: false, update: Default::default(), update_open: false, cli_rows: Vec::new(), fam_from: (0.0, 0.0), fam_to: None, fam_since: None, fam_hl: 0, agents: Vec::new(), idle: Vec::new(), active: 0, reveal: false, tab_window: 0, wheel: 0.0, tab_menu: false, tab_slide: Default::default(), tab_focus: None, tip: None, tip_shown: false, tip_warm_until: None, tip_wait: None, tab_first: 0, threads: Threads::Ready(Vec::new()), selected: None, query: String::new(), search: None, list_focus: None, core: None, watch: None, open: None, thread: None, steps: Default::default(), composer: None, send_error: None, start: Default::default(), err_open: Default::default(), side_root: None, sides: Vec::new(), side_win: false, side_input: None, side_ctx: Default::default(), block_hover: None, bar_hover: false, block_menu: None, sel: None, copied: None, ask: false, reply_files: Vec::new(), slash_sel: 0, slash_closed: false, slash_cmds: Default::default(), plan_open: false, plan_flips: 0, chip_menu: None, plan_hover: None, plan_edit: None, autos: Default::default(), agent_open: None, autos_page: false, session_pick: None, image_view: None, map_pick: None, map_hover: false, flow_edit: None }
+        Cauldron { motion: ShellMotion::default(), section: 0, section_from: 0.0, section_since: None, swap: None, action_since: None, busy_shown: false, open_since: None, bubble_since: None, mine_for: None, mine_n_shown: 0, drawer_last: Some(Panel::Highlights), sidebar_open: true, drawer: None, support_tabs: vec![Panel::Highlights], support_pinned: vec![Panel::Highlights], support_menu: false, support_data: Default::default(), diff_since: None, restore_ask: false, files_open: Default::default(), painting: false, glass: Default::default(), plane: Default::default(), mark_ticker: None, ask_hover: false, ask_open: None, ask_answered: Default::default(), fam_questions: Default::default(), frost: backdrop::FrostLevel::Heavy, sidebar_shade: false, stream_bg: None, bg_wipe: None, stream_menu: None, closed_sides: Default::default(), sides_folded: Default::default(), groups_folded: Default::default(), done_open: true, snooze_open: false, done_card: Default::default(), ask_card: Default::default(), board: Default::default(), archive_open: false, color_target: theme::Target::Sidebar, hex_input: None, theme_mode: String::new(), root_focus: None, plan: false, open_in_menu: false, open_in: thread::OpenIn::Folder, search_open: false, spot: None, sfilter: Default::default(), sfilter_open: false, restart: None, crash: if cfg!(test) { None } else { backspace_core::crash::pending() }, lib_open: Default::default(), indent: false, indent_run: (0.0, None), indent_to: 0.0, indent_hide: None, queued: Default::default(), queue_paused: Default::default(), sidebar_w: metric::SIDEBAR_W, look_float: false, look_side: false, sidebar_drag: None, support_w: 0.0, support_drag: None, link: None, link_menu: None, link_hover: Default::default(), browser: Default::default(), browser_slot: Default::default(), usage: Default::default(), usage_page: false, section_page: false, pages: Default::default(), usage_hover: false, usage_card_hover: false, settings: None, accounts_file: None, terminal: false, term_blocks: Vec::new(), term_runs: Default::default(), term_cache: Default::default(), act_open: Default::default(), fold_at: Default::default(), auto: Default::default(), act_tick: None, term_input: None, term_note: None, term_scroll: ScrollHandle::new(), panes: Split::default(), layout_since: None, pane_drag: None, pane_content: [panes::Content::Thread, panes::Content::Empty, panes::Content::Empty], pane_focus: Vec::new(), thread_box: std::cell::Cell::new((0.0, 0.0)), transcript_scroll: ScrollHandle::new(), transcript_seen: Default::default(), transcript_fit: Default::default(), paced: Default::default(), pace_behind: Default::default(), unfurls: Default::default(), coordinator: None, familiar: None, fam_views: Vec::new(), fam_live: Vec::new(), fam_watch: Vec::new(), fam_driving: Default::default(), fam_error: None, fam_composer: None, fam_fixture: false, update: Default::default(), update_open: false, cli_rows: Vec::new(), fam_from: (0.0, 0.0), fam_to: None, fam_since: None, fam_hl: 0, agents: Vec::new(), idle: Vec::new(), active: 0, reveal: false, tab_window: 0, wheel: 0.0, tab_menu: false, tab_slide: Default::default(), tab_focus: None, tip: None, tip_shown: false, tip_warm_until: None, tip_wait: None, tab_first: 0, threads: Threads::Ready(Vec::new()), selected: None, query: String::new(), search: None, list_focus: None, core: None, watch: None, open: None, thread: None, steps: Default::default(), composer: None, send_error: None, start: Default::default(), err_open: Default::default(), side_root: None, sides: Vec::new(), side_win: false, side_input: None, side_ctx: Default::default(), block_hover: None, bar_hover: false, block_menu: None, sel: None, copied: None, ask: false, reply_files: Vec::new(), slash_sel: 0, slash_closed: false, slash_cmds: Default::default(), plan_open: false, plan_flips: 0, chip_menu: None, plan_hover: None, plan_edit: None, autos: Default::default(), agent_open: None, autos_page: false, session_pick: None, image_view: None, map_pick: None, map_hover: false, flow_edit: None }
     }
 
     /// Opens core off the main thread (the sidebar shows Loading meanwhile), then keeps the thread
@@ -1640,6 +1647,32 @@ impl Cauldron {
         Some(bar)
     }
 
+    /// The pointer reached the window's edge or came back to the band: show it, and keep it.
+    fn indent_enter(&mut self, cx: &mut Context<Self>) {
+        self.indent_hide = None;
+        if !self.indent {
+            self.indent = true;
+            cx.notify();
+        }
+    }
+
+    /// The pointer left the band: it hides after `INDENT_LINGER` unless the pointer comes back.
+    fn indent_leave(&mut self, cx: &mut Context<Self>) {
+        if !self.indent || self.indent_hide.is_some() {
+            return;
+        }
+        self.indent_hide = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(INDENT_LINGER).await;
+            this.update(cx, |this, cx| {
+                if this.indent_hide.take().is_some() {
+                    this.indent = false;
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
+
     /// Opens the stream's folder in `how`, and remembers it for the split button's left half.
     fn open_folder(&mut self, how: thread::OpenIn, cx: &mut Context<Self>) {
         self.open_in = how;
@@ -2020,9 +2053,16 @@ const USAGE_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 /// reads as sliding under the band (Charles, 22 Nov: "about 320ms").
 const INDENT_MS: u64 = 200;
 
-/// The folded sidebar's hover indent: wide enough for the lights on macOS, one button on Windows.
+/// How long the band stays after the pointer leaves it (Charles, 10 Dec: it hid "really, really
+/// pixel sensitive"), so a pointer that overshoots or wobbles keeps it.
+const INDENT_LINGER: Duration = Duration::from_millis(450);
+/// The window-edge strip that brings the band out: wide enough to hit without aiming.
+const INDENT_ZONE: f32 = 20.0;
+
+/// The folded sidebar's hover indent: the rail's width and a little more (Charles, 10 Dec:
+/// "slightly wider"), so its buttons do not sit on the window's edge.
 fn indent_w(plat: Platform) -> f32 {
-    layout::rail_width(plat)
+    layout::rail_width(plat) + 12.0
 }
 
 /// Agent tabs share the room between these widths; below TAB_MIN the row scrolls.
@@ -3016,12 +3056,7 @@ impl Render for Cauldron {
         let mut card_el = pane("main", card_r)
             // The hover indent sits over this card's left edge: any move over the card itself means
             // the pointer left the band, even in one jump.
-            .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| {
-                if this.indent {
-                    this.indent = false;
-                    cx.notify();
-                }
-            }))
+            .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| this.indent_leave(cx)))
             .child({
                 // Pills, not a tab cut into the card (board round 5, P): the card keeps its own shape.
                 bump = None;
@@ -3508,14 +3543,13 @@ impl Render for Cauldron {
                     .absolute()
                     .left_0()
                     .top(px(by))
-                    .w(px(8.))
+                    .w(px(INDENT_ZONE))
                     .h(px(h - by))
-                    // It overlaps the card's first 4px; the card must not see the pointer here.
+                    // It overlaps the card's first pixels; the card must not see the pointer here.
                     .occlude()
                     .on_hover(cx.listener(|this, on: &bool, _, cx| {
-                        if *on && !this.indent {
-                            this.indent = true;
-                            cx.notify();
+                        if *on {
+                            this.indent_enter(cx);
                         }
                     }))
                     .test_support(),
@@ -3536,9 +3570,10 @@ impl Render for Cauldron {
                     .bg(frame)
                     .occlude()
                     .on_hover(cx.listener(|this, on: &bool, _, cx| {
-                        if !*on && this.indent {
-                            this.indent = false;
-                            cx.notify();
+                        if *on {
+                            this.indent_enter(cx);
+                        } else {
+                            this.indent_leave(cx);
                         }
                     }));
                 if let Some(img_src) = layer.clone() {
@@ -3551,6 +3586,7 @@ impl Render for Cauldron {
             }
         } else if self.indent {
             self.indent = false;
+            self.indent_hide = None;
         }
 
         // ---- window ring, drawn last so it sits on top of every pane edge
@@ -3634,14 +3670,19 @@ mod tests {
                 ..Cauldron::new()
             });
             cx.simulate_window_resize(handle.into(), size(px(W), px(H)));
+            // The test pointer starts in the folded sidebar's edge zone, whose band pushes the
+            // card: move it onto the card, and wait out the band's linger.
+            if !state.sidebar_open {
+                cx.update_window(handle.into(), |_, window, cx| {
+                    window.render_frame(cx);
+                    window.hover("card", cx);
+                })
+                .unwrap();
+                cx.executor().advance_clock(super::INDENT_LINGER * 2);
+                cx.run_until_parked();
+            }
             cx.update_window(handle.into(), |_, window, cx| {
                 window.render_frame(cx);
-                // The test pointer starts in the folded sidebar's edge zone, whose band pushes the
-                // card: move it onto the card first.
-                if !state.sidebar_open {
-                    window.hover("card", cx);
-                    window.render_frame(cx);
-                }
                 let s = Frame::at_rest(&layout::solve(W, H, state, platform()));
                 assert_rect(window, "main", s.main, state);
                 assert_rect(window, "sbtn-slot", s.sidebar_button, state);
@@ -4214,17 +4255,22 @@ mod tests {
         })
         .unwrap();
         let handle = open(cx, Cauldron { sidebar_open: false, ..with_threads() });
+        // The test pointer starts at the window's corner, inside the edge zone: move it away first.
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
-            // The test pointer starts at the window's corner, inside the edge zone: move it away first.
             window.hover("card", cx);
+        })
+        .unwrap();
+        cx.executor().advance_clock(super::INDENT_LINGER * 2);
+        cx.run_until_parked();
+        cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
             assert!(window.try_find("indent").is_none(), "hidden until the pointer comes");
             let main = rect(window, "main");
             window.hover("indent-zone", cx);
             window.render_frame(cx);
             let band = rect(window, "indent");
-            assert_eq!((band.x, band.w), (0.0, if platform() == layout::Platform::Mac { 72.0 } else { 48.0 }), "72 on macOS, 48 on Windows");
+            assert_eq!((band.x, band.w), (0.0, if platform() == layout::Platform::Mac { 84.0 } else { 60.0 }), "the rail and 12px more: 84 on macOS, 60 on Windows");
             // The band stays put and pushes the card over (Charles, 22 Nov); reduced motion, no ease.
             window.render_frame(cx);
             let pushed = rect(window, "main");
@@ -4238,7 +4284,29 @@ mod tests {
             }
             window.hover("card", cx);
             window.render_frame(cx);
-            assert!(window.try_find("indent").is_none(), "leaving the band hides it");
+            assert!(window.try_find("indent").is_some(), "it lingers after the pointer leaves");
+        })
+        .unwrap();
+        cx.executor().advance_clock(super::INDENT_LINGER / 2);
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.hover("indent", cx);
+            window.render_frame(cx);
+            window.hover("card", cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+        cx.executor().advance_clock(super::INDENT_LINGER / 2 + std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("indent").is_some(), "coming back restarts the wait");
+        })
+        .unwrap();
+        cx.executor().advance_clock(super::INDENT_LINGER);
+        cx.run_until_parked();
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("indent").is_none(), "then it hides");
         })
         .unwrap();
     }
