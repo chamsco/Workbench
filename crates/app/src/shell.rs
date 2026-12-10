@@ -2103,6 +2103,18 @@ fn card_flat() -> bool {
     std::env::var_os("CAULDRON_CARD").is_none()
 }
 
+/// The stream as a rounded surface under a utility row (a variant Charles asked to see, 10 Dec):
+/// the window's top row keeps only the utilities (Chat | Canvas | Board, the tools, the caption
+/// buttons) on the frame, and the stream card starts under it, its own first row holding the
+/// stream's name and its side streams. With the sidebar the frame reads as an L-shaped shell
+/// round the card. `CAULDRON_SURFACE=1` turns it on.
+fn surface_look() -> bool {
+    std::env::var_os("CAULDRON_SURFACE").is_some()
+}
+
+/// How far the stream card drops under the utility row with [`surface_look`]: the row and a gap.
+const SURFACE_DROP: f32 = metric::HEAD_H;
+
 /// How opaque the frame's own tint gets at the bottom of the New stream screen with no card.
 const NEW_FROST_DEEP: f32 = 0.9;
 
@@ -2692,7 +2704,16 @@ impl Render for Cauldron {
         // The tabs stay on that same line, left of it (Charles, 9 Dec, after Vetta): no band under
         // the header, which read as a tab inside another pane.
         let group = self.board.group && self.open.is_some() && self.familiar.is_none() && self.settings.is_none() && self.agent_open.is_none() && !self.paged();
-        let tabs_r = if group { Rect::new(s.tabs.x, s.tabs.y, (s.main.x + s.main.w / 2.0 - VIEW_SWITCH_HALF - s.tabs.x).clamp(TAB_MIN + ADD_W, s.tabs.w.max(TAB_MIN + ADD_W)), s.tabs.h) } else { s.tabs };
+        let surf = surface_look() && self.familiar.is_none();
+        let drop = if surf { SURFACE_DROP } else { 0.0 };
+        let tabs_r = if surf {
+            // Their own row at the card's top: the whole width, nothing else on it.
+            Rect::new(s.tabs.x, s.tabs.y + drop, (s.main.right() - 1.0 - metric::HEAD_PR - s.tabs.x).max(TAB_MIN + ADD_W), s.tabs.h)
+        } else if group {
+            Rect::new(s.tabs.x, s.tabs.y, (s.main.x + s.main.w / 2.0 - VIEW_SWITCH_HALF - s.tabs.x).clamp(TAB_MIN + ADD_W, s.tabs.w.max(TAB_MIN + ADD_W)), s.tabs.h)
+        } else {
+            s.tabs
+        };
         // Where the stream card's tab sits, from the card's left edge, and how wide (tabshape.rs).
         let mut bump: Option<(f32, f32)> = None;
         // A familiar's tabs are its own folder tabs on its stream card (familiar.rs).
@@ -3009,7 +3030,7 @@ impl Render for Cauldron {
                     .child(head_title)
                     .test_support(),
             );
-            title_el = Some(abs(Rect::new(s.tabs.x, s.main.y + tabshape::PILL_IN, pill_w, tabshape::PILL_H)).child(pill.size_full()));
+            title_el = Some(abs(Rect::new(s.tabs.x, s.main.y + drop + tabshape::PILL_IN, pill_w, tabshape::PILL_H)).child(pill.size_full()));
         }
         let new_screen = self.open.is_none() && self.active == 0 && self.settings.is_none() && self.familiar.is_none() && !self.paged();
         // The body under the header.
@@ -3021,10 +3042,10 @@ impl Render for Cauldron {
         } else {
             0.0
         };
-        let body_h = s.main.h - 2.0 - metric::HEAD_H - tools_band - if new_screen { STAGE_H } else { 0.0 };
+        let body_h = s.main.h - drop - 2.0 - metric::HEAD_H - tools_band - if new_screen { STAGE_H } else { 0.0 };
         // Split (direction B): under the head the card holds up to four panes;
         // a shape that no longer fits steps back.
-        let area = Rect::new(s.main.x + 1.0, s.main.y + 1.0 + metric::HEAD_H + tools_band, body_w, body_h);
+        let area = Rect::new(s.main.x + 1.0, s.main.y + drop + 1.0 + metric::HEAD_H + tools_band, body_w, body_h);
         let shape = if self.settings.is_some() || self.familiar.is_some() || self.paged() { Shape::One } else { cauldron_chrome::panes::effective(area, self.panes.shape) };
         let split = shape != Shape::One;
         // The thread view drops what does not fit its pane, so it needs that pane's size first.
@@ -3051,7 +3072,7 @@ impl Render for Cauldron {
         };
         // With the floating sidebar the card also runs under it, from the frame's left edge.
         let left = if side_float { 4.0_f32.min(s.main.x) } else { s.main.x };
-        let card_r = Rect::new(left, s.main.y, right - left, s.main.h);
+        let card_r = Rect::new(left, s.main.y + drop, right - left, s.main.h - drop);
         let card_dx = s.main.x - left;
         let mut card_el = pane("main", card_r)
             // The hover indent sits over this card's left edge: any move over the card itself means
@@ -3065,7 +3086,7 @@ impl Render for Cauldron {
                 // 21 Nov 05:10Z): the host card paints nothing under them.
                 // `CAULDRON_CARD_FLAT=1` (a variant Charles asked to compare, 9 Dec): the stream sits
                 // on the frame itself, no fill, border or shadow of its own.
-                let flat = card_flat() && !split;
+                let flat = card_flat() && !split && !surf;
                 let under = if split || flat { None } else { self.glass_under("main", card_r, (w, h), dark, pal, moving, window) };
                 let plane = if split { None } else { self.plane_under(card_r, under.is_none() && self.settings.is_none() && self.familiar.is_none() && !self.paged(), new_screen, dark, moving, window, cx) };
 
