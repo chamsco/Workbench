@@ -96,7 +96,7 @@ fn collapse_repeats(lines: Vec<String>) -> Vec<String> {
 }
 
 pub(super) fn lines(t: &Thread) -> Vec<Line> {
-    t.messages.iter().map(|m| Line { id: m.id.clone(), mine: m.role == Role::User, text: if m.role == Role::User { super::plan::strip(&m.text) } else { m.text.clone() }, status: m.status, error: m.error.clone(), meta: meta(m), model: model(m, t), parts: reply_parts(m), at: m.at, wait: m.wait.clone() }).collect()
+    t.messages.iter().map(|m| Line { id: m.id.clone(), mine: m.role == Role::User, text: if m.role == Role::User { super::plan::strip(&m.text) } else { super::ledger::directives_out(&m.text).into_owned() }, status: m.status, error: m.error.clone(), meta: meta(m), model: model(m, t), parts: reply_parts(m), at: m.at, wait: m.wait.clone() }).collect()
 }
 
 fn model(m: &Msg, t: &Thread) -> Option<String> {
@@ -1419,7 +1419,7 @@ impl Cauldron {
                 };
             }
             // Previews: an app it has running (as soon as it runs), the pictures it made.
-            if let Some(pv) = self.previews_el(i, &l.parts, pal, cx) {
+            if let Some(pv) = self.previews_el(i, &l.parts, &l.text, l.at..next_at.get(i).copied().unwrap_or(u64::MAX), pal, cx) {
                 say = say.child(pv);
             }
             // Link previews under a finished reply, once its text has all been drawn.

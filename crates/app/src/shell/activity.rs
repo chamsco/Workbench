@@ -258,10 +258,10 @@ impl Cauldron {
     /// Previews under a reply (Charles, 27 Nov): an app it has running, as a card that opens it
     /// beside the stream; the pictures it made, as thumbnails that open full size.
     #[inline(never)]
-    pub(super) fn previews_el(&self, i: usize, parts: &[Part], pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let apps = local_apps(parts);
+    pub(super) fn previews_el(&self, i: usize, parts: &[Part], text: &str, during: std::ops::Range<u64>, pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let dir = self.thread.as_ref().and_then(|t| t.project.clone()).map(std::path::PathBuf::from);
-        let pics: Vec<std::path::PathBuf> = pictures(parts)
+        let apps = super::appcard::web_apps(parts, text, dir.as_deref(), during);
+        let mut pics: Vec<std::path::PathBuf> = pictures(parts)
             .into_iter()
             .map(|f| {
                 let p = std::path::PathBuf::from(&f);
@@ -272,38 +272,12 @@ impl Cauldron {
         if apps.is_empty() && pics.is_empty() {
             return None;
         }
-        let (fg, fg3) = (c(pal.fg), c(pal.fg3));
+        let fg3 = c(pal.fg3);
         let mut col = div().id(("previews", i)).flex().flex_col().gap(px(8.)).max_w(px(560.));
-        for (k, u) in apps.into_iter().enumerate() {
-            let open = u.clone();
-            col = col.child(
-                div()
-                    .id(("app-preview", i * 10 + k))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .h(px(48.))
-                    .px(px(12.))
-                    .rounded(px(radius::CONTROL))
-                    .border_1()
-                    .border_color(c(pal.line))
-                    .bg(c(pal.panel))
-                    .cursor_pointer()
-                    .hover(|d| d.bg(c(pal.hover)))
-                    .aria_label(format!("App running at {u}"))
-                    .child(div().size(px(28.)).flex_none().flex().items_center().justify_center().rounded(px(radius::TAG)).bg(c(pal.inset)).child(glyph("globe", 14., c(pal.fg2))))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .min_w_0()
-                            .child(div().flex().items_center().gap(px(6.)).text_size(px(13.)).text_color(fg).child(div().size(px(6.)).rounded_full().bg(c(pal.ok))).child("App running"))
-                            .child(div().text_size(px(11.5)).font_family(MONO).text_color(fg3).overflow_hidden().whitespace_nowrap().text_ellipsis().child(u.clone())),
-                    )
-                    .child(div().ml_auto().flex_none().flex().items_center().gap(px(5.)).h(px(26.)).px(px(10.)).rounded(px(radius::INNER)).border_1().border_color(c(pal.line_strong)).text_size(px(12.)).text_color(fg).child("Open preview").child(glyph("external-link", 11., fg3)))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_link(super::links::Link::Url(open.clone()), true, cx)))
-                    .test_support(),
-            );
+        // The newest picture the reply took is the app's preview, and is not shown twice.
+        let shot = (!apps.is_empty()).then(|| (!pics.is_empty()).then(|| pics.remove(0))).flatten();
+        for (k, app) in apps.into_iter().enumerate() {
+            col = col.child(self.app_card(i * 10 + k, app, if k == 0 { shot.clone() } else { None }, pal, cx));
         }
         if !pics.is_empty() {
             let mut row = div().flex().flex_wrap().gap(px(8.));

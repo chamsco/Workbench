@@ -57,6 +57,7 @@ pub mod sandbox;
 pub mod policy_guard;
 pub mod trace;
 pub mod prefs;
+pub mod preview;
 pub mod project;
 pub mod projects;
 pub mod provider;
