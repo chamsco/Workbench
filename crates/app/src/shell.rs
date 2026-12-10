@@ -2082,9 +2082,6 @@ const CLOSE_W: f32 = 18.0 + CLOSE_GAP + 2.0;
 /// The + after the tabs, as tall as a tab.
 const ADD_W: f32 = metric::TAB_H;
 
-/// Half the Chat | Canvas | Board switch's width and a gap: the group's tabs end left of it.
-const VIEW_SWITCH_HALF: f32 = 136.0;
-
 /// The support card's tab row, under the window's row: the tabs and 5px above them.
 const SUPPORT_TAB_ROW: f32 = metric::TAB_H + metric::HEAD_IN - 1.0;
 
@@ -2104,15 +2101,15 @@ fn card_flat() -> bool {
 }
 
 /// The stream as a rounded surface under a utility row (a variant Charles asked to see, 10 Dec):
-/// the window's top row keeps only the utilities (Chat | Canvas | Board, the tools, the caption
+/// the window's top row keeps only the utilities (Chat | Canvas, the tools, the caption
 /// buttons) on the frame, and the stream card starts under it, its own first row holding the
-/// stream's name and its side streams. With the sidebar the frame reads as an L-shaped shell
+/// stream's name and its side streams (an open stream's tabs are in that row without it too). With the sidebar the frame reads as an L-shaped shell
 /// round the card. `CAULDRON_SURFACE=1` turns it on.
 fn surface_look() -> bool {
     std::env::var_os("CAULDRON_SURFACE").is_some()
 }
 
-/// How far the stream card drops under the utility row with [`surface_look`]: the row and a gap.
+/// How far the stream's tabs and body drop under the utility row: the row and a gap.
 const SURFACE_DROP: f32 = metric::HEAD_H;
 
 /// How opaque the frame's own tint gets at the bottom of the New stream screen with no card.
@@ -2705,12 +2702,14 @@ impl Render for Cauldron {
         // the header, which read as a tab inside another pane.
         let group = self.board.group && self.open.is_some() && self.familiar.is_none() && self.settings.is_none() && self.agent_open.is_none() && !self.paged();
         let surf = surface_look() && self.familiar.is_none();
-        let drop = if surf { SURFACE_DROP } else { 0.0 };
-        let tabs_r = if surf {
+        // An open stream's tabs get a row of their own under the window's row (Charles, 10 Dec:
+        // "you put the name of the main thread with the badge on top in the same line as chat,
+        // board ... It should be like a row under"): the top row keeps Chat | Canvas and the tools.
+        let under = surf || group;
+        let drop = if under { SURFACE_DROP } else { 0.0 };
+        let tabs_r = if under {
             // Their own row at the card's top: the whole width, nothing else on it.
             Rect::new(s.tabs.x, s.tabs.y + drop, (s.main.right() - 1.0 - metric::HEAD_PR - s.tabs.x).max(TAB_MIN + ADD_W), s.tabs.h)
-        } else if group {
-            Rect::new(s.tabs.x, s.tabs.y, (s.main.x + s.main.w / 2.0 - VIEW_SWITCH_HALF - s.tabs.x).clamp(TAB_MIN + ADD_W, s.tabs.w.max(TAB_MIN + ADD_W)), s.tabs.h)
         } else {
             s.tabs
         };
