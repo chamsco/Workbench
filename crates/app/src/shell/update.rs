@@ -459,7 +459,8 @@ impl Cauldron {
                         .border_color(c(pal.line_strong))
                         .shadow(vec![drop(tokens::shadow::MENU)])
                         .aria_label("Updating Cauldron")
-                        .child(div().size(px(34.)).rounded_full().bg(c(pal.accent)))
+                        // The pufferfish, not a purple disc (Charles, 10 Dec).
+                        .child(self.app_mark(40., pal))
                         .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(fg).child("Updating Cauldron"))
                         .child(
                             div()

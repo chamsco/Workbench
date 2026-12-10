@@ -18,6 +18,9 @@ pub struct Prefs {
     /// Closing the window keeps Cauldron running in the notification area, so automations and
     /// replies carry on (Charles, 22 Nov: "always on, in the background"). Quit from the tray icon.
     pub keep_running: bool,
+    /// Quit from the tray icon asks first, unless nothing is running (Charles, 10 Dec: tick
+    /// "Don't ask when nothing is running" and a quit with no stream or app working goes straight).
+    pub quit_skip_idle: bool,
     /// Cauldron starts when you sign in to the computer (autostart.rs).
     pub start_at_login: bool,
     pub tabs: Vec<TabSpec>,
@@ -190,6 +193,7 @@ impl Default for Prefs {
             share: Share::default(),
             check_updates: true,
             keep_running: true,
+            quit_skip_idle: false,
             start_at_login: true,
             tabs: TabSpec::defaults(),
             active_tab: 0,
