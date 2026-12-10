@@ -143,6 +143,26 @@ impl Cauldron {
         None
     }
 
+    /// Asks the open stream to start the app at `url` again. While the stream works the message
+    /// queues like any other (queue.rs).
+    pub(super) fn restart_app(&mut self, url: &str, cx: &mut Context<Self>) {
+        let Some(id) = self.open.clone() else { return };
+        let text = format!("The app at {url} has stopped. Start it again and tell me when it is running.");
+        if self.busy() {
+            self.queued.entry(id).or_default().push(super::queue::Queued { text, files: Vec::new() });
+        } else {
+            match self.send_with_files(&id, &text, &[]) {
+                Ok(()) => {
+                    self.queue_paused.remove(&id);
+                    self.send_error = None;
+                }
+                Err(e) => self.send_error = Some(e.to_string()),
+            }
+            self.refresh();
+        }
+        cx.notify();
+    }
+
     /// Ends the app's server, and closes the Browser panel when it shows that app.
     pub(super) fn stop_app(&mut self, dir: &Path, cx: &mut Context<Self>) {
         let Some(s) = self.served.remove(dir) else { return };
@@ -213,8 +233,13 @@ impl Cauldron {
                     actions = actions.child(btn("app-stop").button_face(pal).text_color(fg2).aria_label(format!("Stop {}", app.name)).child(div().size(px(9.)).rounded(px(2.)).bg(fg2)).child("Stop").on_click(cx.listener(move |this, _, _, cx| this.stop_app(&dir, cx))).pressed());
                 }
             }
-            // A server the reply started and that has since stopped: Cauldron can't start it again.
-            (Source::Running(_), false) => {}
+            // A server the reply started and that has since stopped: Cauldron doesn't know the
+            // command, so the stream is asked to start it again (Charles, 10 Dec: "a way to
+            // restart it, because it stopped").
+            (Source::Running(u), false) => {
+                let url = u.clone();
+                actions = actions.child(btn("app-restart").button_face(pal).font_weight(FontWeight::SEMIBOLD).text_color(fg).aria_label(format!("Restart {}", app.name)).child(glyph("refresh-cw", 12., fg2)).child("Restart").on_click(cx.listener(move |this, _, _, cx| this.restart_app(&url, cx))).pressed());
+            }
             (Source::Folder { .. }, false) => {
                 let src = app.source.clone();
                 actions = actions.child(btn("app-start").primary_face(pal).font_weight(FontWeight::SEMIBOLD).text_color(ink).aria_label(format!("Start {}", app.name)).child(glyph("play", 12., ink)).child("Start").on_click(cx.listener(move |this, _, _, cx| this.play_app(src.clone(), cx))).pressed());

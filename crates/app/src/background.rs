@@ -47,6 +47,15 @@ pub fn come_forward_on_ask(window: AnyWindowHandle, instance: std::sync::Arc<bac
     .detach();
 }
 
+/// The tray's Quit was pressed and the shell has not asked about it yet. The shell polls this
+/// (it owns the confirm card), so the tray never ends the app over a running stream unasked.
+static QUIT_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// True once per Quit press from the tray.
+pub fn take_quit_ask() -> bool {
+    QUIT_ASKED.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// What the tray asked for.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Ask {
@@ -60,8 +69,11 @@ pub fn handle(ask: Ask, window: AnyWindowHandle, cx: &mut AsyncApp) {
         Ask::Open => {
             let _ = window.update(cx, |_, window, cx| show(window, cx));
         }
+        // The window comes forward with the question: Quit from a hidden window would otherwise
+        // ask where nobody can see it.
         Ask::Quit => {
-            let _ = cx.update(|cx| cx.quit());
+            let _ = window.update(cx, |_, window, cx| show(window, cx));
+            QUIT_ASKED.store(true, std::sync::atomic::Ordering::Relaxed);
         }
     }
 }
