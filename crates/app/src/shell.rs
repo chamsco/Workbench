@@ -3064,7 +3064,11 @@ impl Render for Cauldron {
         };
         // With the floating sidebar the card also runs under it, from the frame's left edge.
         let left = if side_float { 4.0_f32.min(s.main.x) } else { s.main.x };
-        let card_r = Rect::new(left, s.main.y + drop, right - left, s.main.h - drop);
+        // The surface takes the top row in too (Charles, 10 Dec: Chat | Canvas, the tools, the
+        // window buttons and the sidebar button "need to be inside the surface"): the card starts
+        // at the top and the row is its first, over the stream's own. Flat drops only the tabs.
+        let lift_row = if surf { drop } else { 0.0 };
+        let card_r = Rect::new(left, s.main.y + drop - lift_row, right - left, s.main.h - drop + lift_row);
         let card_dx = s.main.x - left;
         let mut card_el = pane("main", card_r)
             // The hover indent sits over this card's left edge: any move over the card itself means
@@ -3110,6 +3114,7 @@ impl Render for Cauldron {
                     .border_1()
                     .border_color(if split || flat { gpui_kit::transparent_black() } else { c(pal.line_strong) })
                     .text_color(fg3)
+                    .child(div().id("top-row").w(px(body_w)).h(px(lift_row)).flex_none().window_control_area(WindowControlArea::Drag).test_support())
                     .child(head.test_support())
                     .child(div().id("tools-band").w(px(body_w)).h(px(tools_band)).flex_none().test_support())
                     .child(div().w(px(body_w)).h(px(body_h)).flex_none().child(inside))
@@ -3117,7 +3122,7 @@ impl Render for Cauldron {
             });
         if new_screen {
             // The bar sits at the card's content origin, which the floating sidebar moves right.
-            card_el = card_el.child(div().absolute().left(px(card_dx)).top_0().size_full().child(self.stage_bar(1.0 + metric::HEAD_H + tools_band + body_h, body_w, fg3)));
+            card_el = card_el.child(div().absolute().left(px(card_dx)).top_0().size_full().child(self.stage_bar(1.0 + lift_row + metric::HEAD_H + tools_band + body_h, body_w, fg3)));
         }
         root = root.child(card_el.test_support());
         root = root.children(after_main);
@@ -3656,12 +3661,6 @@ mod tests {
     pub(super) const W: f32 = 1240.0;
     pub(super) const H: f32 = 702.0;
 
-    /// The solver's stream column as the surface theme (the default) draws its card: under the
-    /// window's top row of utilities.
-    fn surface(r: Rect) -> Rect {
-        Rect::new(r.x, r.y + super::SURFACE_DROP, r.w, r.h - super::SURFACE_DROP)
-    }
-
     fn assert_rect(window: &Window, id: &'static str, want: Rect, state: ShellState) {
         let b = window.find(id).bounds();
         let got = Rect::new(f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height));
@@ -3703,7 +3702,7 @@ mod tests {
             cx.update_window(handle.into(), |_, window, cx| {
                 window.render_frame(cx);
                 let s = Frame::at_rest(&layout::solve(W, H, state, platform()));
-                assert_rect(window, "main", surface(s.main), state);
+                assert_rect(window, "main", s.main, state);
                 assert_rect(window, "sbtn-slot", s.sidebar_button, state);
                 assert_rect(window, "tools", s.tools, state);
                 for (id, r) in [("sidebar", s.sidebar), ("support", s.support), ("terminal", s.dock), ("caps", s.caps), ("newb-slot", s.new_button)] {
@@ -3945,8 +3944,7 @@ mod tests {
             assert!(window.try_find("tabs").is_none() && window.try_find(("tab", 0usize)).is_none(), "no tab before the stream exists");
             assert!(window.try_find("tab-add").is_none(), "no +");
             let card = rect(window, "card");
-            let m = surface(s.main);
-            assert_eq!((card.x, card.y, card.w, card.h), (m.x, m.y, m.w, m.h), "the card is the solver's main, under the top row");
+            assert_eq!((card.x, card.y, card.w, card.h), (s.main.x, s.main.y, s.main.w, s.main.h), "the card is the solver's main, the top row inside it");
             // Core has no stages or usage yet, so usage is an empty state and no stage is current:
             // plain fg3 labels, nothing to click.
             let bar = rect(window, "stage-bar");
@@ -3966,7 +3964,7 @@ mod tests {
             }
             assert!(bar.right() - last <= 13.0, "the stages end at the bar's right padding");
             let head = rect(window, "card-head");
-            assert_eq!((head.x, head.y, head.w, head.h), (card.x + 1.0, card.y + 1.0, card.w - 2.0, 38.0), "head");
+            assert_eq!((head.x, head.y, head.w, head.h), (card.x + 1.0, card.y + 1.0 + super::SURFACE_DROP, card.w - 2.0, 38.0), "head, under the surface's top row");
             assert_eq!(window.find("card-title").label(), Some("New stream"));
             assert_eq!(rect(window, "card-title").x, s.main.x + layout::metric::HEAD_IN + 1.0 + 10.0, "the title where a tab's label would start, inside its pill's border");
         })
@@ -4002,7 +4000,7 @@ mod tests {
             assert_eq!((add.y, add.h), (row.y, 28.0), "+ keeps the row's height");
             window.click(("tab", 2usize), cx);
             assert!(on(window, 2) && !on(window, 0), "a click opens the tab");
-            assert_eq!(rect(window, "card").y, surface(s.main).y, "the card stays put");
+            assert_eq!(rect(window, "card").y, s.main.y, "the card stays put");
         })
         .unwrap();
     }
@@ -4271,7 +4269,7 @@ mod tests {
             let (b, sb, side_r, main) = (rect(window, "search-btn"), rect(window, "sbtn"), rect(window, "sidebar"), rect(window, "main"));
             // Search at the sidebar's right; the sidebar button starts the app's top row (Charles, 10 Dec).
             assert!(b.x >= side_r.x && b.right() <= side_r.right(), "search in the sidebar");
-            assert!(sb.x >= main.x && sb.right() <= main.right() && sb.bottom() <= main.y, "the sidebar button in the app's top row, over the card");
+            assert!(sb.x >= main.x && sb.right() <= main.right() && sb.y >= main.y && sb.bottom() <= main.y + layout::metric::HEAD_H, "the sidebar button in the surface's top row");
             window.click("search-btn", cx);
             window.render_frame(cx);
             assert!(window.try_find("spotlight").is_some(), "the button opens the search overlay");

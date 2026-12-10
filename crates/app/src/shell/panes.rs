@@ -450,10 +450,10 @@ mod tests {
         let handle = open(cx);
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
-            // In the window's top row over the stream card (the surface theme, 10 Dec).
+            // In the surface's top row, inside the stream card (10 Dec).
             let card = rect(window, "card");
             let b = rect(window, "layout");
-            assert!(b.x >= card.x && b.right() <= card.right() && b.bottom() <= card.y, "the button sits in the top row over the stream card");
+            assert!(b.x >= card.x && b.right() <= card.right() && b.y >= card.y && b.bottom() <= card.y + cauldron_chrome::layout::metric::HEAD_H, "the button sits in the stream card's top row");
             assert_eq!(count(window), 0, "one pane: the card as it was, no pane frames");
             let mut seen = Vec::new();
             for _ in 0..6 {
