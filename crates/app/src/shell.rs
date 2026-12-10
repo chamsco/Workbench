@@ -2052,15 +2052,16 @@ const SUPPORT_TAB_ROW: f32 = metric::TAB_H + metric::HEAD_IN - 1.0;
 /// The concave foot's radius where the open support tab meets the body.
 const FOOT: f32 = 10.0;
 
-/// Variants Charles asked to compare (9 Dec), on for a run with the variable set:
-/// `CAULDRON_TABS_TOP=1` puts the support tabs in the window's row.
+/// The support tabs sit in the window's row, beside the caption buttons (Charles, 10 Dec).
+/// `CAULDRON_TABS_UNDER=1` puts them back in a row of their own under it, for comparing.
 fn tabs_top() -> bool {
-    std::env::var_os("CAULDRON_TABS_TOP").is_some()
+    std::env::var_os("CAULDRON_TABS_UNDER").is_none()
 }
 
-/// `CAULDRON_CARD_FLAT=1`: no stream card, the pages sit on the frame.
+/// No stream card: every page sits on the frame's frost (Charles, 10 Dec: "make it default").
+/// `CAULDRON_CARD=1` brings the card back, for comparing.
 fn card_flat() -> bool {
-    std::env::var_os("CAULDRON_CARD_FLAT").is_some()
+    std::env::var_os("CAULDRON_CARD").is_none()
 }
 
 /// How opaque the frame's own tint gets at the bottom of the New stream screen with no card.
