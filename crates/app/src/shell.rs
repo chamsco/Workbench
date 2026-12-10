@@ -463,6 +463,8 @@ pub(crate) struct Cauldron {
     image_view: Option<std::path::PathBuf>,
     /// Web apps a stream built, served while their card says Running (appcard.rs).
     served: std::collections::HashMap<std::path::PathBuf, backspace_core::preview::Served>,
+    /// Whether each app card's address answers, checked every 2 s while the card is drawn.
+    app_alive: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Option<bool>>>>,
     /// Where the stream's map sat last frame (thread.rs), for a click or drag on it.
     /// The pointer is over the stream's navigator: it is drawn open.
     map_hover: bool,
@@ -803,7 +805,7 @@ impl Cauldron {
     }
 
     pub(crate) fn new() -> Self {
-        Cauldron { motion: ShellMotion::default(), section: 0, section_from: 0.0, section_since: None, swap: None, action_since: None, busy_shown: false, open_since: None, bubble_since: None, mine_for: None, mine_n_shown: 0, drawer_last: Some(Panel::Highlights), sidebar_open: true, drawer: None, support_tabs: vec![Panel::Highlights], support_pinned: vec![Panel::Highlights], support_menu: false, support_data: Default::default(), diff_since: None, restore_ask: false, files_open: Default::default(), painting: false, glass: Default::default(), plane: Default::default(), mark_ticker: None, ask_hover: false, ask_open: None, ask_answered: Default::default(), fam_questions: Default::default(), frost: backdrop::FrostLevel::Heavy, sidebar_shade: false, stream_bg: None, bg_wipe: None, stream_menu: None, closed_sides: Default::default(), sides_folded: Default::default(), groups_folded: Default::default(), done_open: true, snooze_open: false, done_card: Default::default(), ask_card: Default::default(), board: Default::default(), archive_open: false, color_target: theme::Target::Sidebar, hex_input: None, theme_mode: String::new(), root_focus: None, plan: false, open_in_menu: false, open_in: thread::OpenIn::Folder, search_open: false, spot: None, sfilter: Default::default(), sfilter_open: false, restart: None, crash: if cfg!(test) { None } else { backspace_core::crash::pending() }, lib_open: Default::default(), indent: false, indent_run: (0.0, None), indent_to: 0.0, indent_hide: None, queued: Default::default(), queue_paused: Default::default(), sidebar_w: metric::SIDEBAR_W, look_float: false, look_side: false, sidebar_drag: None, support_w: 0.0, support_drag: None, link: None, link_menu: None, link_hover: Default::default(), browser: Default::default(), browser_slot: Default::default(), usage: Default::default(), usage_page: false, section_page: false, pages: Default::default(), usage_hover: false, usage_card_hover: false, settings: None, accounts_file: None, terminal: false, term_blocks: Vec::new(), term_runs: Default::default(), term_cache: Default::default(), act_open: Default::default(), fold_at: Default::default(), auto: Default::default(), act_tick: None, term_input: None, term_note: None, term_scroll: ScrollHandle::new(), panes: Split::default(), layout_since: None, pane_drag: None, pane_content: [panes::Content::Thread, panes::Content::Empty, panes::Content::Empty], pane_focus: Vec::new(), thread_box: std::cell::Cell::new((0.0, 0.0)), transcript_scroll: ScrollHandle::new(), transcript_seen: Default::default(), transcript_fit: Default::default(), paced: Default::default(), pace_behind: Default::default(), unfurls: Default::default(), coordinator: None, familiar: None, fam_views: Vec::new(), fam_live: Vec::new(), fam_watch: Vec::new(), fam_driving: Default::default(), fam_error: None, fam_composer: None, fam_fixture: false, update: Default::default(), update_open: false, cli_rows: Vec::new(), fam_from: (0.0, 0.0), fam_to: None, fam_since: None, fam_hl: 0, agents: Vec::new(), idle: Vec::new(), active: 0, reveal: false, tab_window: 0, wheel: 0.0, tab_menu: false, tab_slide: Default::default(), tab_focus: None, tip: None, tip_shown: false, tip_warm_until: None, tip_wait: None, tab_first: 0, threads: Threads::Ready(Vec::new()), selected: None, query: String::new(), search: None, list_focus: None, core: None, watch: None, open: None, thread: None, steps: Default::default(), composer: None, send_error: None, start: Default::default(), err_open: Default::default(), side_root: None, sides: Vec::new(), side_win: false, side_input: None, side_ctx: Default::default(), block_hover: None, bar_hover: false, block_menu: None, sel: None, copied: None, ask: false, reply_files: Vec::new(), slash_sel: 0, slash_closed: false, slash_cmds: Default::default(), plan_open: false, plan_flips: 0, chip_menu: None, plan_hover: None, plan_edit: None, autos: Default::default(), agent_open: None, autos_page: false, session_pick: None, image_view: None, served: Default::default(), map_pick: None, map_hover: false, flow_edit: None }
+        Cauldron { motion: ShellMotion::default(), section: 0, section_from: 0.0, section_since: None, swap: None, action_since: None, busy_shown: false, open_since: None, bubble_since: None, mine_for: None, mine_n_shown: 0, drawer_last: Some(Panel::Highlights), sidebar_open: true, drawer: None, support_tabs: vec![Panel::Highlights], support_pinned: vec![Panel::Highlights], support_menu: false, support_data: Default::default(), diff_since: None, restore_ask: false, files_open: Default::default(), painting: false, glass: Default::default(), plane: Default::default(), mark_ticker: None, ask_hover: false, ask_open: None, ask_answered: Default::default(), fam_questions: Default::default(), frost: backdrop::FrostLevel::Heavy, sidebar_shade: false, stream_bg: None, bg_wipe: None, stream_menu: None, closed_sides: Default::default(), sides_folded: Default::default(), groups_folded: Default::default(), done_open: true, snooze_open: false, done_card: Default::default(), ask_card: Default::default(), board: Default::default(), archive_open: false, color_target: theme::Target::Sidebar, hex_input: None, theme_mode: String::new(), root_focus: None, plan: false, open_in_menu: false, open_in: thread::OpenIn::Folder, search_open: false, spot: None, sfilter: Default::default(), sfilter_open: false, restart: None, crash: if cfg!(test) { None } else { backspace_core::crash::pending() }, lib_open: Default::default(), indent: false, indent_run: (0.0, None), indent_to: 0.0, indent_hide: None, queued: Default::default(), queue_paused: Default::default(), sidebar_w: metric::SIDEBAR_W, look_float: false, look_side: false, sidebar_drag: None, support_w: 0.0, support_drag: None, link: None, link_menu: None, link_hover: Default::default(), browser: Default::default(), browser_slot: Default::default(), usage: Default::default(), usage_page: false, section_page: false, pages: Default::default(), usage_hover: false, usage_card_hover: false, settings: None, accounts_file: None, terminal: false, term_blocks: Vec::new(), term_runs: Default::default(), term_cache: Default::default(), act_open: Default::default(), fold_at: Default::default(), auto: Default::default(), act_tick: None, term_input: None, term_note: None, term_scroll: ScrollHandle::new(), panes: Split::default(), layout_since: None, pane_drag: None, pane_content: [panes::Content::Thread, panes::Content::Empty, panes::Content::Empty], pane_focus: Vec::new(), thread_box: std::cell::Cell::new((0.0, 0.0)), transcript_scroll: ScrollHandle::new(), transcript_seen: Default::default(), transcript_fit: Default::default(), paced: Default::default(), pace_behind: Default::default(), unfurls: Default::default(), coordinator: None, familiar: None, fam_views: Vec::new(), fam_live: Vec::new(), fam_watch: Vec::new(), fam_driving: Default::default(), fam_error: None, fam_composer: None, fam_fixture: false, update: Default::default(), update_open: false, cli_rows: Vec::new(), fam_from: (0.0, 0.0), fam_to: None, fam_since: None, fam_hl: 0, agents: Vec::new(), idle: Vec::new(), active: 0, reveal: false, tab_window: 0, wheel: 0.0, tab_menu: false, tab_slide: Default::default(), tab_focus: None, tip: None, tip_shown: false, tip_warm_until: None, tip_wait: None, tab_first: 0, threads: Threads::Ready(Vec::new()), selected: None, query: String::new(), search: None, list_focus: None, core: None, watch: None, open: None, thread: None, steps: Default::default(), composer: None, send_error: None, start: Default::default(), err_open: Default::default(), side_root: None, sides: Vec::new(), side_win: false, side_input: None, side_ctx: Default::default(), block_hover: None, bar_hover: false, block_menu: None, sel: None, copied: None, ask: false, reply_files: Vec::new(), slash_sel: 0, slash_closed: false, slash_cmds: Default::default(), plan_open: false, plan_flips: 0, chip_menu: None, plan_hover: None, plan_edit: None, autos: Default::default(), agent_open: None, autos_page: false, session_pick: None, image_view: None, served: Default::default(), app_alive: Default::default(), map_pick: None, map_hover: false, flow_edit: None }
     }
 
     /// Opens core off the main thread (the sidebar shows Loading meanwhile), then keeps the thread
@@ -1848,12 +1850,10 @@ impl Cauldron {
                 cx.notify();
             }));
         if self.support_menu {
-            // Opens under +, its right edge on the button's, so it stays inside the window.
+            // Opens under +, on top of everything (the in-app browser hides while it is open) and
+            // pushed back inside the window when it would run past an edge (Charles, 10 Dec).
             let mut menu = div()
                 .id("support-menu")
-                .absolute()
-                .top(px(metric::TAB_H + 4.0))
-                .right_0()
                 .w(px(220.))
                 .p(px(4.))
                 .flex()
@@ -1912,7 +1912,7 @@ impl Cauldron {
                         .test_support(),
                 );
             }
-            add = add.child(deferred(menu.test_support()).with_priority(2));
+            add = add.child(div().absolute().top(px(metric::TAB_H + 4.0)).left_0().child(deferred(gpui::anchored().snap_to_window_with_margin(px(8.)).child(menu.test_support())).with_priority(3)));
         }
         add
     }
@@ -3225,6 +3225,10 @@ impl Render for Cauldron {
                         // runs into the body, and a concave foot on each side curves into the body's
                         // top edge, as a browser's open tab does.
                         .when_live(on, |d| d.rounded_t(px(FOOT)).rounded_b(px(0.)).bg(tab_fill).child(tab_foot(true, tab_fill)).child(tab_foot(false, tab_fill)))
+                        // 4px taller than a flat tab (which stands 4px off the body), padded at the
+                        // foot: its top, icon and title line up with the others (Charles, 10 Dec:
+                        // the open tab sat lower than Highlights and the +).
+                        .when_live(on, |d| d.h(px(metric::TAB_H + 4.0)).pb(px(4.)))
                         .when_live(!on, |d| d.mb(px(4.)).hover(|d| d.bg(ca(pal.fg, 0.05))))
                         .when_live(rule, |d| d.child(div().absolute().left_0().top(px(8.)).bottom(px(8.)).w(px(1.)).bg(c(pal.line))))
                         .occlude()
@@ -3301,14 +3305,10 @@ impl Render for Cauldron {
             if self.look_float {
                 shead = shead.child(div().flex_1().pl(px(4.)).mb(px(9.)).text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(fg3).child("Cards"));
             }
-            // On the right, as Vetta's: how many tabs are open, then the + that adds one (a plugin's
-            // panel among them), then the button that hides the card and keeps its tabs.
-            shead = shead.child(div().flex_1());
-            if !self.look_float {
-                let n = self.support_tabs.len();
-                shead = shead.child(div().id("support-count").h(px(metric::TAB_H)).mb(px(4.)).flex().items_center().text_size(px(12.)).font_features(tnum()).text_color(fg3).aria_label(format!("{n} tabs open")).child(n.to_string()).test_support());
-            }
+            // The + right after the last tab, as a browser's (Charles, 10 Dec: no tab count, and
+            // the + by the tabs, not by the hide button); the button that hides the card on the right.
             shead = shead.child(div().mb(px(4.)).child(self.panel_add("support-add", Side::Below, pal, cx).test_support()));
+            shead = shead.child(div().flex_1());
             shead = shead.child(
                 self.tipped("support-fold", fold_button("support-fold", "Hide panels", pal, true), "Hide panels", Side::Below, pal, cx)
                     .mb(px(4.))
@@ -3595,7 +3595,7 @@ impl Render for Cauldron {
         // ---- window ring, drawn last so it sits on top of every pane edge
         // The in-app browser sits over the Browser panel's page box (last frame's), hidden under menus.
         let page = match (&self.link, self.drawer, self.browser_slot.get()) {
-            (Some(links::Link::Url(u)), Some(Panel::Browser), Some(b)) if self.link_menu.is_none() && self.stream_menu.is_none() => Some((u.clone(), b)),
+            (Some(links::Link::Url(u)), Some(Panel::Browser), Some(b)) if self.link_menu.is_none() && self.stream_menu.is_none() && !self.support_menu => Some((u.clone(), b)),
             _ => None,
         };
         self.browser.request(page.as_ref().map(|(u, b)| (u.as_str(), *b)));

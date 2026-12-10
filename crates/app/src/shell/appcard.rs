@@ -1,6 +1,7 @@
 //! The app card under a reply that built a web app (Charles, 10 Dec, testing with "make a Pong
-//! game"): its name, a small preview and a Play button. Play serves the app's folder on 127.0.0.1
+//! game"): its name, a small preview and a Start button. Start serves the app's folder on 127.0.0.1
 //! (core's `preview`) and opens it in the Browser panel on the right; Stop ends the server.
+//! Start/Stop and the green dot follow whether the address answers, checked every 2 s.
 //! A server the reply started itself (a localhost URL in its output) is already running, so its
 //! card only opens it.
 
@@ -67,7 +68,7 @@ pub(super) fn web_apps(parts: &[Part], text: &str, project: Option<&Path>, durin
     }
     // One card per folder, on its index.html when it has one.
     pages.sort_by_key(|p| p.file_name().is_none_or(|n| !n.eq_ignore_ascii_case("index.html")));
-    // Play serves the page's whole folder, so only a page inside the stream's own folder gets a
+    // Start serves the page's whole folder, so only a page inside the stream's own folder gets a
     // card: a path the reply merely names (a note in Documents, a home folder) must not be served.
     let Some(root) = project.and_then(|d| d.canonicalize().ok()) else { return out };
     let mut dirs: Vec<PathBuf> = Vec::new();
@@ -91,20 +92,55 @@ impl Cauldron {
     pub(super) fn play_app(&mut self, source: Source, cx: &mut Context<Self>) {
         let url = match source {
             Source::Running(u) => u,
-            Source::Folder { dir, entry } => match self.served.get(&dir) {
-                Some(s) => s.url(&entry),
-                None => match backspace_core::preview::serve(&dir) {
-                    Ok(s) => {
-                        let u = s.url(&entry);
-                        self.served.insert(dir, s);
-                        u
-                    }
-                    // No port: the file itself still opens.
-                    Err(_) => return self.open_link(super::links::Link::File(dir.join(entry)), true, cx),
-                },
-            },
+            Source::Folder { dir, entry } => {
+                // A server that stopped answering is replaced, not reused.
+                let dead = self.served.get(&dir).is_some_and(|s| self.app_alive.borrow().get(&s.url("")).copied().flatten() == Some(false));
+                if dead {
+                    self.served.remove(&dir);
+                }
+                match self.served.get(&dir) {
+                    Some(s) => s.url(&entry),
+                    None => match backspace_core::preview::serve(&dir) {
+                        Ok(s) => {
+                            let u = s.url(&entry);
+                            self.served.insert(dir, s);
+                            u
+                        }
+                        // No port: the file itself still opens.
+                        Err(_) => return self.open_link(super::links::Link::File(dir.join(entry)), true, cx),
+                    },
+                }
+            }
         };
         self.open_link(super::links::Link::Url(url), true, cx);
+    }
+
+    /// Whether `url` answers, as last checked; None until the first check. The first ask starts a
+    /// check every 2 s for as long as the window lives, redrawing when the answer changes.
+    fn alive(&self, url: &str, cx: &mut Context<Self>) -> Option<bool> {
+        if let Some(a) = self.app_alive.borrow().get(url) {
+            return *a;
+        }
+        self.app_alive.borrow_mut().insert(url.to_string(), None);
+        if cfg!(test) {
+            return None;
+        }
+        let (map, url) = (self.app_alive.clone(), url.to_string());
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| loop {
+            let u = url.clone();
+            let up = cx.background_executor().spawn(async move { backspace_core::preview::answers(&u) }).await;
+            let changed = map.borrow().get(&url).copied().flatten() != Some(up);
+            map.borrow_mut().insert(url.clone(), Some(up));
+            if changed && this.update(cx, |_, cx| cx.notify()).is_err() {
+                break;
+            }
+            if this.upgrade().is_none() {
+                break;
+            }
+            cx.background_executor().timer(std::time::Duration::from_secs(2)).await;
+        })
+        .detach();
+        None
     }
 
     /// Ends the app's server, and closes the Browser panel when it shows that app.
@@ -120,17 +156,23 @@ impl Cauldron {
         cx.notify();
     }
 
-    /// One app's card: preview on the left; name, where it runs, Play (or Open and Stop).
+    /// One app's card: preview on the left; name, where it runs, Start (or Open and Stop).
     pub(super) fn app_card(&self, id: usize, app: WebApp, shot: Option<PathBuf>, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let (fg, fg2, fg3) = (c(pal.fg), c(pal.fg2), c(pal.fg3));
         let ink = c(Rgb::hex(0x111111));
+        // Running means the address answers now, not that it once did (Charles, 10 Dec).
         let served = match &app.source {
-            Source::Folder { dir, .. } => self.served.get(dir).map(|s| s.port),
+            Source::Folder { dir, .. } => self.served.get(dir).map(|s| (s.port, s.url(""))),
             Source::Running(_) => None,
         };
-        let running = served.is_some() || matches!(app.source, Source::Running(_));
+        let running = match (&app.source, &served) {
+            (Source::Running(u), _) => self.alive(u, cx) != Some(false),
+            (Source::Folder { .. }, Some((_, base))) => self.alive(base, cx) != Some(false),
+            (Source::Folder { .. }, None) => false,
+        };
+        let served = served.filter(|_| running).map(|(p, _)| p);
         let sub = match (&app.source, served) {
-            (Source::Running(u), _) => u.clone(),
+            (Source::Running(u), _) => if running { u.clone() } else { format!("Stopped · {u}") },
             (Source::Folder { entry, .. }, Some(port)) => format!("127.0.0.1:{port}/{entry}"),
             (Source::Folder { dir, entry }, None) => format!("{} · {}", entry, dir.file_name().map_or_else(String::new, |n| n.to_string_lossy().to_string())),
         };
@@ -139,7 +181,7 @@ impl Cauldron {
         let face = match shot {
             Some(p) => div().flex_1().min_h_0().child(img(p).size_full().object_fit(ObjectFit::Cover)),
             None => div().flex_1().min_h_0().flex().items_center().justify_center().bg(c(Rgb::hex(0x0b0b0b))).child(
-                div().flex().flex_col().items_center().gap(px(4.)).child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(c(Rgb::hex(0xf2f2f2))).max_w(px(120.)).truncate().child(app.name.clone())).child(div().text_size(px(9.5)).text_color(c(Rgb::hex(0x8a8a8a))).child(if running { "Running" } else { "Ready to play" })),
+                div().flex().flex_col().items_center().gap(px(4.)).child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(c(Rgb::hex(0xf2f2f2))).max_w(px(120.)).truncate().child(app.name.clone())).child(div().text_size(px(9.5)).text_color(c(Rgb::hex(0x8a8a8a))).child(if running { "Running" } else { "Not running" })),
             ),
         };
         let play_src = app.source.clone();
@@ -162,16 +204,21 @@ impl Cauldron {
             .on_click(cx.listener(move |this, _, _, cx| this.play_app(play_src.clone(), cx)));
         let btn = |key: &'static str| div().id((key, id)).flex().items_center().gap(px(6.)).h(px(28.)).px(px(12.)).rounded(px(radius::INNER)).text_size(px(12.5)).cursor_pointer().shadow(super::lift(super::Lift::Button, pal));
         let mut actions = div().flex().items_center().gap(px(6.));
-        if running {
-            let open_src = app.source.clone();
-            actions = actions.child(btn("app-open").button_face(pal).text_color(fg).aria_label(format!("Open {}", app.name)).child(glyph("globe", 12., fg2)).child("Open").on_click(cx.listener(move |this, _, _, cx| this.play_app(open_src.clone(), cx))).pressed());
-            if let Source::Folder { dir, .. } = &app.source {
-                let dir = dir.clone();
-                actions = actions.child(btn("app-stop").button_face(pal).text_color(fg2).aria_label(format!("Stop {}", app.name)).child(div().size(px(9.)).rounded(px(2.)).bg(fg2)).child("Stop").on_click(cx.listener(move |this, _, _, cx| this.stop_app(&dir, cx))).pressed());
+        match (&app.source, running) {
+            (_, true) => {
+                let open_src = app.source.clone();
+                actions = actions.child(btn("app-open").button_face(pal).text_color(fg).aria_label(format!("Open {}", app.name)).child(glyph("globe", 12., fg2)).child("Open").on_click(cx.listener(move |this, _, _, cx| this.play_app(open_src.clone(), cx))).pressed());
+                if let Source::Folder { dir, .. } = &app.source {
+                    let dir = dir.clone();
+                    actions = actions.child(btn("app-stop").button_face(pal).text_color(fg2).aria_label(format!("Stop {}", app.name)).child(div().size(px(9.)).rounded(px(2.)).bg(fg2)).child("Stop").on_click(cx.listener(move |this, _, _, cx| this.stop_app(&dir, cx))).pressed());
+                }
             }
-        } else {
-            let src = app.source.clone();
-            actions = actions.child(btn("app-play").primary_face(pal).font_weight(FontWeight::SEMIBOLD).text_color(ink).aria_label(format!("Play {}", app.name)).child(glyph("play", 12., ink)).child("Play").on_click(cx.listener(move |this, _, _, cx| this.play_app(src.clone(), cx))).pressed());
+            // A server the reply started and that has since stopped: Cauldron can't start it again.
+            (Source::Running(_), false) => {}
+            (Source::Folder { .. }, false) => {
+                let src = app.source.clone();
+                actions = actions.child(btn("app-start").primary_face(pal).font_weight(FontWeight::SEMIBOLD).text_color(ink).aria_label(format!("Start {}", app.name)).child(glyph("play", 12., ink)).child("Start").on_click(cx.listener(move |this, _, _, cx| this.play_app(src.clone(), cx))).pressed());
+            }
         }
         let status = div()
             .flex()
@@ -180,7 +227,7 @@ impl Cauldron {
             .text_size(px(11.5))
             .text_color(fg3)
             .min_w_0()
-            .when(running, |d| d.child(div().flex_none().size(px(6.)).rounded_full().bg(c(pal.ok))))
+            .child(div().flex_none().size(px(6.)).rounded_full().bg(if running { c(pal.ok) } else { ca(pal.fg, 0.25) }))
             .child(div().min_w_0().truncate().font_family(MONO).child(sub));
         super::surface::block(pal)
             .id(("app-card", id))
@@ -223,7 +270,7 @@ mod tests {
         assert_eq!(quiet.len(), 1, "{quiet:?}");
         // An older page the reply did not touch is not this reply's app.
         assert!(web_apps(&[], "Done.", Some(&d.join("game")), u64::MAX - 1..u64::MAX).is_empty());
-        // Play serves the page's folder: a page outside the stream's folder must get no card.
+        // Start serves the page's folder: a page outside the stream's folder must get no card.
         std::fs::create_dir_all(d.join("stream")).unwrap();
         assert!(web_apps(&[], &linked, Some(&d.join("stream")), 0..0).is_empty());
         let _ = std::fs::remove_dir_all(&d);

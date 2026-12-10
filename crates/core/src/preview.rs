@@ -147,6 +147,16 @@ fn answer(mut conn: TcpStream, root: &Path, port: u16) {
     }
 }
 
+/// Whether something answers at `url`'s host and port right now (a connect within 300 ms).
+pub fn answers(url: &str) -> bool {
+    use std::net::ToSocketAddrs;
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let addr = if host.contains(':') { host.to_string() } else { format!("{host}:80") };
+    let addr = addr.replacen("localhost:", "127.0.0.1:", 1).replacen("0.0.0.0:", "127.0.0.1:", 1);
+    addr.to_socket_addrs().ok().and_then(|mut a| a.next()).is_some_and(|a| TcpStream::connect_timeout(&a, Duration::from_millis(300)).is_ok())
+}
+
 /// The page's `<title>`, for the card's name.
 pub fn title_of(html: &str) -> Option<String> {
     let lower = html.to_ascii_lowercase();
