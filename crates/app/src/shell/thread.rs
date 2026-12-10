@@ -850,6 +850,10 @@ impl Cauldron {
         }
         // The files added with + go along (read first, so a bad one sends nothing).
         let sent = self.send_with_files(&id, &text, &self.reply_files);
+        // Sending again after a Stop lets the stream's queue go on after this turn.
+        if sent.is_ok() {
+            self.queue_paused.remove(&id);
+        }
         match sent {
             Ok(()) => {
                 self.send_error = None;
@@ -1779,9 +1783,7 @@ impl Cauldron {
         }
         let action = if busy {
             action.on_click(cx.listener(|this, _, _, cx| {
-                if let (Some(id), Some((_, chats))) = (this.open.clone(), this.core.as_ref()) {
-                    chats.stop(&id);
-                }
+                this.stop_open();
                 this.refresh();
                 cx.notify();
             }))

@@ -27,12 +27,22 @@ impl Cauldron {
         chats.send(id, text, atts, None, self.mode_ctx())
     }
 
+    /// The Stop button: ends the open stream's turn and holds its queue, so Stop halts the stream
+    /// instead of starting the next queued message. Sending again, or Send now, lets it go.
+    pub(super) fn stop_open(&mut self) {
+        let (Some(id), Some((_, chats))) = (self.open.clone(), self.core.as_ref()) else { return };
+        chats.stop(&id);
+        if self.queued.get(&id).is_some_and(|q| !q.is_empty()) {
+            self.queue_paused.insert(id);
+        }
+    }
+
     /// Each stream that is free again sends the first message it has queued. Run on every change
     /// from core, which is how a turn's end arrives.
     pub(super) fn drain_queues(&mut self) {
         let Some((_, chats)) = self.core.as_ref() else { return };
         let chats = chats.clone();
-        let ready: Vec<String> = self.queued.iter().filter(|(id, q)| !q.is_empty() && !chats.is_busy(id) && chats.waiting(id) == 0).map(|(id, _)| id.clone()).collect();
+        let ready: Vec<String> = self.queued.iter().filter(|(id, q)| !q.is_empty() && !self.queue_paused.contains(*id) && !chats.is_busy(id) && chats.waiting(id) == 0).map(|(id, _)| id.clone()).collect();
         for id in ready {
             let next = self.queued.get_mut(&id).map(|q| q.remove(0));
             let Some(q) = next else { continue };
@@ -45,11 +55,13 @@ impl Cauldron {
             }
         }
         self.queued.retain(|_, q| !q.is_empty());
+        self.queue_paused.retain(|id| self.queued.contains_key(id));
     }
 
     /// Steer: stop the turn in progress and send queued message `i` in its place.
     fn steer_now(&mut self, id: &str, i: usize) {
         let Some(q) = self.queued.get_mut(id).filter(|q| i < q.len()).map(|q| q.remove(i)) else { return };
+        self.queue_paused.remove(id);
         if let Some((_, chats)) = self.core.as_ref() {
             chats.stop(id);
         }
@@ -155,7 +167,44 @@ impl Cauldron {
             .pt(px(8.))
             .text_size(px(11.))
             .text_color(fg3)
-            .child(if busy { format!("{n} queued \u{00b7} goes when this turn ends") } else { format!("{n} queued") });
+            .child(if self.queue_paused.contains(&t.id) {
+                format!("{n} queued \u{00b7} held after Stop: send or Send now to go on")
+            } else if busy {
+                format!("{n} queued \u{00b7} goes when this turn ends")
+            } else {
+                format!("{n} queued")
+            });
         Some(div().id("queue-notch").flex().flex_col().child(head).child(notch).test_support().into_any_element())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::thread::tests::open;
+    use super::Queued;
+
+    /// Regression (review on PR 103): Stop with a message queued started that message as the next
+    /// turn, so a stream could not be halted. After Stop the queue holds; sending again releases it.
+    #[gpui_kit::test]
+    fn stop_holds_the_queue_until_the_user_sends_again(cx: &mut gpui_kit::TestAppContext) {
+        let (handle, chats) = open(cx);
+        let q = || vec![Queued { text: "Then the docs".into(), files: Vec::new() }];
+        handle
+            .update(cx, |c, _, _| {
+                c.open = Some("t2".into());
+                c.queued.insert("t2".into(), q());
+                c.stop_open();
+                c.drain_queues();
+            })
+            .unwrap();
+        assert!(chats.peek("t2").unwrap().messages.is_empty(), "nothing went after Stop");
+        assert_eq!(handle.update(cx, |c, _, _| c.queued.get("t2").cloned()).unwrap(), Some(q()), "the queue is kept");
+        handle
+            .update(cx, |c, _, _| {
+                c.queue_paused.remove("t2");
+                c.drain_queues();
+            })
+            .unwrap();
+        assert_eq!(chats.peek("t2").unwrap().messages[0].text, "Then the docs", "it goes once released");
     }
 }
