@@ -876,7 +876,9 @@ impl Cauldron {
 
     fn board_open_stream(&mut self, n: &Node, cx: &mut Context<Self>) {
         self.board_close(cx);
-                self.open_thread(n.thread.clone());
+        // Its chat, even when the node is the coordinator's own and its stream is the one open.
+        self.set_stream_view(0, cx);
+        self.open_thread(n.thread.clone());
         cx.notify();
     }
 
@@ -885,7 +887,7 @@ impl Cauldron {
         match chats.branch(&n.thread, &n.id) {
             Ok(t) => {
                 self.board_close(cx);
-                                self.refresh();
+                self.refresh();
                 self.open_thread(t.id);
             }
             Err(e) => self.send_error = Some(e.to_string()),
@@ -900,7 +902,7 @@ impl Cauldron {
         let t = chats.create_in(a.route.clone(), backspace_core::chat::Scope { project, agent: Some(a.id.clone()), title: Some(n.title.clone()), ..Default::default() });
         let _ = chats.send(&t.id, &format!("{}\nTake it from here.", Self::node_brief(n)), Vec::new(), None, self.mode_ctx());
         self.board_close(cx);
-                self.refresh();
+        self.refresh();
         self.open_thread(t.id);
         cx.notify();
     }
@@ -1245,8 +1247,11 @@ mod tests {
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
             assert!(window.try_find(("node-msg", 0usize)).is_some(), "the chat shows in the right pane");
+            // Open stream on the coordinator's own node: its chat, though that stream is already open.
+            window.click("node-open", cx);
         })
         .unwrap();
+        assert_eq!(handle.update(cx, |c, _, _| (c.open.clone(), c.board.canvas)).unwrap(), (Some("t1".to_string()), false), "Open stream lands in the chat");
     }
 
     /// A reply that shipped nothing is no node until you pin it from its ⋯ menu.
