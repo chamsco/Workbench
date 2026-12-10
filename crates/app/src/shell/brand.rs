@@ -23,21 +23,21 @@ fn slab(size: f32, dy: f32, color: Hsla) -> Div {
 
 impl Cauldron {
     /// Charles's pufferfish as he drew it (ink and cream), standing up off the frame: under it a
-    /// lavender side, a few slices deep and darker toward the bottom, then a faint contact shadow,
+    /// white side, a few slices deep and greyer toward the bottom, then a faint contact shadow,
     /// so it reads as a chunky 3D badge (after Capy's and Hoplite's marks). The app icon's tile is
     /// for the app icon only (Charles, 10 Dec).
     pub(super) fn app_mark(&self, size: f32, pal: &'static Palette) -> Div {
         let dark = pal.panel.0 < 0x80;
-        let depth = (size / 10.0).round().max(2.0);
+        let depth = (size / 8.0).round().max(3.0);
         let mut m = div().relative().flex_none().w(px(size)).h(px(size + depth + 1.0));
         // The contact shadow, one slice under the side.
         m = m.child(slab(size, depth + 1.0, hsla(0., 0., 0., if dark { 0.45 } else { 0.18 })));
         let steps = depth as usize;
         for k in (1..=steps).rev() {
-            // Deepest slice darkest: #6f52a8 at the bottom up to #9b7fd8 under the face.
+            // White side (Charles, 10 Dec: "make the 3D effect white"), a touch greyer toward the bottom.
             let t = k as f32 / steps as f32;
-            let l = 0.66 - 0.16 * t;
-            m = m.child(slab(size, k as f32, hsla(265. / 360., 0.48, l, 1.0)));
+            let l = 0.97 - 0.12 * t;
+            m = m.child(slab(size, k as f32, hsla(0., 0., l, 1.0)));
         }
         m.child(layer(BELLY, size, rgb(0xfdf8f5).into())).child(layer(INK, size, rgb(0x070707).into()))
     }
