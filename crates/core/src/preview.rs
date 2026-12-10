@@ -148,13 +148,15 @@ fn answer(mut conn: TcpStream, root: &Path, port: u16) {
 }
 
 /// Whether something answers at `url`'s host and port right now (a connect within 300 ms).
+/// Every address the host resolves to is tried, IPv6 too: a dev server on `localhost` often
+/// listens on `::1` only (Node 17+, macOS). `0.0.0.0` means this machine.
 pub fn answers(url: &str) -> bool {
     use std::net::ToSocketAddrs;
     let rest = url.split("://").nth(1).unwrap_or(url);
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let addr = if host.contains(':') { host.to_string() } else { format!("{host}:80") };
-    let addr = addr.replacen("localhost:", "127.0.0.1:", 1).replacen("0.0.0.0:", "127.0.0.1:", 1);
-    addr.to_socket_addrs().ok().and_then(|mut a| a.next()).is_some_and(|a| TcpStream::connect_timeout(&a, Duration::from_millis(300)).is_ok())
+    let addr = if host.rsplit_once(':').is_some_and(|(_, p)| p.parse::<u16>().is_ok()) { host.to_string() } else { format!("{host}:80") };
+    let addr = addr.replacen("0.0.0.0:", "localhost:", 1);
+    addr.to_socket_addrs().is_ok_and(|mut a| a.any(|a| TcpStream::connect_timeout(&a, Duration::from_millis(300)).is_ok()))
 }
 
 /// The page's `<title>`, for the card's name.
@@ -187,5 +189,17 @@ mod tests {
         assert_eq!(resolve(&root, "/../secret.txt"), None);
         assert_eq!(resolve(&root, "/%2e%2e/secret.txt"), None);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// The card's Running dot rests on this: a server on localhost (any family) answers, a closed
+    /// port does not.
+    #[test]
+    fn a_listening_port_answers_by_any_local_name() {
+        let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = l.local_addr().unwrap().port();
+        assert!(answers(&format!("http://localhost:{port}/")));
+        assert!(answers(&format!("http://0.0.0.0:{port}")));
+        drop(l);
+        assert!(!answers(&format!("http://127.0.0.1:{port}/")));
     }
 }
