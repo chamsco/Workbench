@@ -12,7 +12,7 @@ use super::*;
 use backspace_core::chat::Thread;
 use gpui_kit::prelude::FluentBuilder;
 
-/// How long Canvas and Board take to hand over to each other (stretched in debug by
+/// How long Reasoning and Lineage take to hand over to each other (stretched in debug by
 /// CAULDRON_MOTION_SLOW, for screenshots of the middle).
 pub(crate) fn swap_ms() -> u64 {
     (420. * super::motion::slow()) as u64
@@ -39,7 +39,7 @@ impl Cauldron {
 
     /// Whether the canvas shows the lineage of what was made (coding) or the reasoning: the
     /// stream's choice, else lineage once it has shipped a commit.
-    fn lineage_on(&self) -> bool {
+    pub(super) fn lineage_on(&self) -> bool {
         self.board.lineage.unwrap_or_else(|| self.board.b.nodes.iter().any(|n| n.via.is_none() && n.refs.iter().any(|r| r.kind == "Commit")))
     }
 
@@ -228,18 +228,7 @@ impl Cauldron {
         let mode = self.canvas_mode(pal, cx);
         let zoom_label = div().id("canvas-zoom").absolute().top(px(14.)).right(px(18.)).text_size(px(12.)).font_features(tnum()).text_color(fg3).child(format!("{}%", (k * 100.).round())).test_support();
 
-        // The chat box, floating: a gap under it, rounded, see-through silver.
-        let (bw_, _) = self.thread_box.get();
-        let narrow = bw_ > 0.0 && bw_ < 360.0;
-        let (top, bot, edge) = silver(pal);
-        let composer = self
-            .composer_box(t, narrow, false, pal, cx)
-            .rounded(px(22.))
-            .border_color(edge)
-            .bg(linear_gradient(180., linear_color_stop(top, 0.), linear_color_stop(bot, 1.)))
-            .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.28), offset: point(px(0.), px(10.)), blur_radius: px(30.), spread_radius: px(-6.), inset: false }]);
-        let composer = self.reply_trays(t, composer, pal, cx);
-        let float = div().id("canvas-composer").absolute().left_0().right_0().bottom(px(18.)).flex().justify_center().px(px(16.)).child(div().w_full().max_w(px(680.)).child(composer.test_support())).test_support();
+        let float = self.canvas_float(t, pal, cx);
         let _ = fg2;
 
         div()
@@ -263,6 +252,42 @@ impl Cauldron {
             .child(float)
             .test_support()
             .into_any_element()
+    }
+
+    /// The canvas in Lineage: the board (boardview.rs), what was made as nodes you can move,
+    /// draw on, write on and link, under the canvas's own pill, switch, tasks and chat box
+    /// (Charles, 10 Dec: Canvas and Board are one view).
+    #[inline(never)]
+    pub(super) fn canvas_lineage_el(&self, t: &Thread, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+        let f = self.canvas_view(t);
+        let now = super::ledger::now_ms();
+        div()
+            .id("canvas")
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .child(self.board_el(false, pal, cx))
+            .child(self.canvas_pill(&f, now, pal, cx))
+            .child(self.canvas_mode(pal, cx))
+            .child(self.canvas_tasks(&f, pal, cx))
+            .child(self.canvas_float(t, pal, cx))
+            .test_support()
+            .into_any_element()
+    }
+
+    /// The chat box, floating over the canvas: a gap under it, rounded, see-through silver.
+    fn canvas_float(&self, t: &Thread, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+        let (bw_, _) = self.thread_box.get();
+        let narrow = bw_ > 0.0 && bw_ < 360.0;
+        let (top, bot, edge) = silver(pal);
+        let composer = self
+            .composer_box(t, narrow, false, pal, cx)
+            .rounded(px(22.))
+            .border_color(edge)
+            .bg(linear_gradient(180., linear_color_stop(top, 0.), linear_color_stop(bot, 1.)))
+            .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.28), offset: point(px(0.), px(10.)), blur_radius: px(30.), spread_radius: px(-6.), inset: false }]);
+        let composer = self.reply_trays(t, composer, pal, cx);
+        div().id("canvas-composer").absolute().left_0().right_0().bottom(px(18.)).flex().justify_center().px(px(16.)).child(div().w_full().max_w(px(680.)).occlude().child(composer.test_support())).test_support().into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -478,6 +503,7 @@ impl Cauldron {
         };
         div()
             .id("canvas-mode")
+            .occlude()
             .absolute()
             .top(px(12.))
             .left(px(16.))
@@ -489,11 +515,18 @@ impl Cauldron {
             .bg(c(pal.raised))
             .border_1()
             .border_color(c(pal.line))
-            .child(seg("canvas-reasoning", "brain", "Reasoning", !on).on_click(cx.listener(|this, _, _, cx| {
+            .child(seg("canvas-reasoning", "brain", "Reasoning", !on).on_click(cx.listener(move |this, _, _, cx| {
+                if on {
+                    this.board.swap = Some((Instant::now(), false));
+                }
                 this.board.lineage = Some(false);
                 cx.notify();
             })).test_support())
-            .child(seg("canvas-lineage", "git-fork", "Lineage", on).on_click(cx.listener(|this, _, _, cx| {
+            .child(seg("canvas-lineage", "git-fork", "Lineage", on).on_click(cx.listener(move |this, _, _, cx| {
+                if !on {
+                    this.board.swap = Some((Instant::now(), true));
+                    this.board.fitted = false;
+                }
                 this.board.lineage = Some(true);
                 cx.notify();
             })).test_support())
@@ -526,6 +559,7 @@ impl Cauldron {
         let orb = div().size(px(22.)).flex_none().child(super::orbs::orb(kind, 22., now, !p.live, pal.panel.0 < 0x80));
         let mut pill = div()
             .id("canvas-pill")
+            .occlude()
             .flex()
             .items_center()
             .gap(px(9.))
@@ -594,6 +628,7 @@ impl Cauldron {
         let open = f.tasks.iter().filter(|s| s.state != "done").count();
         let counter = div()
             .id("canvas-tasks")
+            .occlude()
             .w(px(42.))
             .py(px(8.))
             .flex()
@@ -656,34 +691,21 @@ impl Cauldron {
         col.into_any_element()
     }
 
-    /// Chat, Canvas or Board for the open coordinator (0, 1, 2). Canvas and Board hand over with a
-    /// zoom (Charles, 24 Nov); the stream remembers whether it shows its chat or its canvas.
+    /// Chat or Canvas for the open coordinator (0, 1); the stream remembers which it shows.
     pub(super) fn set_stream_view(&mut self, v: u8, cx: &mut Context<Self>) {
         let root = self.board.thread.clone();
         if !root.is_empty() && self.open.as_deref() != Some(root.as_str()) {
             self.selected = Some(root.clone());
             self.open_thread(root.clone());
         }
-        let was = if self.board.view { 2 } else if self.board.canvas { 1 } else { 0 };
-        if was == v {
+        if self.board.canvas == (v == 1) {
             return;
         }
-        if (was == 1 && v == 2) || (was == 2 && v == 1) {
-            self.board.swap = Some((Instant::now(), v == 2));
-        }
-        self.board.view = v == 2;
-        if v == 2 {
-            self.board.fitted = false;
-        }
-        if v != 2 {
-            self.board.canvas = v == 1;
-            self.board.cfit = None;
-            if let (Some(id), Some((_, chats))) = (self.open.clone(), self.core.as_ref()) {
-                let _ = chats.set_view(&id, (v == 1).then_some("canvas"));
-            }
-        } else {
-            // Board keeps where it came from, so Board → back lands on the same one.
-            self.board.canvas = was == 1;
+        self.board.canvas = v == 1;
+        self.board.cfit = None;
+        self.board.fitted = false;
+        if let (Some(id), Some((_, chats))) = (self.open.clone(), self.core.as_ref()) {
+            let _ = chats.set_view(&id, (v == 1).then_some("canvas"));
         }
         cx.notify();
     }

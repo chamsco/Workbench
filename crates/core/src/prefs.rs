@@ -106,6 +106,11 @@ pub struct Prefs {
     /// Cauldron: the sidebar a shade darker than the frame, on top of the fading hairline
     /// between them. False: the hairline alone.
     pub sidebar_shade: bool,
+    /// Cauldron's theme for the app's main area: false (the default) is the rounded surface, the
+    /// stream in one card under a row of utilities; true is flat, everything straight on the
+    /// frame (Charles, 10 Dec: the surface is the default, flat a theme to pick).
+    #[serde(default)]
+    pub shell_flat: bool,
     /// Cauldron on Windows: "notch" puts the caption buttons in a notch in the top-right card;
     /// None (or anything else) is the slim top strip.
     pub window_style: Option<String>,
@@ -209,6 +214,7 @@ impl Default for Prefs {
             stream_dim: None,
             frost: None,
             sidebar_shade: false,
+            shell_flat: false,
             window_style: None,
             model_tray: None,
             look: None,

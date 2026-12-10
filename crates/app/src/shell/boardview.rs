@@ -43,8 +43,6 @@ pub(crate) enum Drag {
 }
 
 pub(crate) struct BoardState {
-    /// Board shown instead of the chat for the open coordinator stream.
-    pub view: bool,
     /// Whose board is loaded, and how many messages it had when it was synced.
     pub thread: String,
     pub seen: usize,
@@ -80,14 +78,13 @@ pub(crate) struct BoardState {
     /// Lineage (the coding canvas) or Reasoning; None picks Lineage once the stream has shipped a commit.
     pub lineage: Option<bool>,
     pub cbounds: Rc<Cell<Bounds<Pixels>>>,
-    /// Canvas and Board handing over: when it began, and whether it goes to the Board.
+    /// Canvas's Reasoning and Lineage handing over: when it began, and whether it goes to Lineage.
     pub swap: Option<(std::time::Instant, bool)>,
 }
 
 impl Default for BoardState {
     fn default() -> Self {
         BoardState {
-            view: false,
             thread: String::new(),
             seen: 0,
             b: Board::default(),
@@ -184,10 +181,14 @@ impl BoardState {
             x1 = x1.max(x + nw);
             y1 = y1.max(y + nh);
         }
-        let k = ((w - 120.) / (x1 - x0)).min((h - 180.) / (y1 - y0)).clamp(if all { 0.2 } else { 0.75 }, 1.0);
+        // The Canvas's controls take the edges: the switch and pill on top, the tools on the
+        // left, Tasks on the right and the floating chat box at the bottom.
+        let (left, right, top, bottom) = (70., 80., 70., 160.);
+        let (room_w, room_h) = (w - left - right, h - top - bottom);
+        let k = (room_w / (x1 - x0)).min(room_h / (y1 - y0)).clamp(if all { 0.2 } else { 0.6 }, 1.0);
         // Too long to show whole: the newest end stays in view (right Across, bottom Down).
-        let cx = if (x1 - x0) * k <= w - 120. { (w - (x1 - x0) * k) / 2. - x0 * k } else if self.down { 60. - x0 * k } else { w - 60. - x1 * k };
-        let cy = if (y1 - y0) * k <= h - 180. { 60. + (h - 120. - (y1 - y0) * k) / 2. - y0 * k } else if self.down { h - 100. - y1 * k } else { 70. - y0 * k };
+        let cx = if (x1 - x0) * k <= room_w { left + (room_w - (x1 - x0) * k) / 2. - x0 * k } else if self.down { left - x0 * k } else { w - right - x1 * k };
+        let cy = if (y1 - y0) * k <= room_h { top + (room_h - (y1 - y0) * k) / 2. - y0 * k } else if self.down { h - bottom - y1 * k } else { top - y0 * k };
         self.cam = (cx, cy, k);
         self.fitted = true;
     }
@@ -241,7 +242,7 @@ impl Cauldron {
     /// Before render: brings the open coordinator's board up to date, and fits it once it has a size.
     #[inline(never)]
     pub(super) fn board_prepare(&mut self) {
-        if !self.board.view || self.open.is_none() {
+        if !self.board_shown() || self.open.is_none() {
             return;
         }
         let Some(t) = self.thread.take() else { return };
@@ -269,14 +270,15 @@ impl Cauldron {
         }
     }
 
-    /// Opens the coordinator's board on node `id`, its split open.
+    /// Whether the board is on screen: the Canvas in Lineage, or handing over to or from it.
+    pub(super) fn board_shown(&self) -> bool {
+        self.board.canvas && (self.lineage_on() || self.board.swap.is_some())
+    }
+
+    /// Opens the coordinator's Canvas in Lineage on node `id`, its split open.
     pub(super) fn board_show_node(&mut self, id: &str, cx: &mut Context<Self>) {
-        let root = self.board.thread.clone();
-        if self.open.as_deref() != Some(root.as_str()) {
-            self.selected = Some(root.clone());
-            self.open_thread(root);
-        }
-        self.board.view = true;
+        self.set_stream_view(1, cx);
+        self.board.lineage = Some(true);
         self.board.fitted = false;
         self.board.open = Some(id.to_string());
         cx.notify();
@@ -288,7 +290,7 @@ impl Cauldron {
         let (Some(t), Some((_, chats))) = (self.thread.clone(), self.core.as_ref()) else { return };
         let root = t.side_of.clone().unwrap_or_else(|| t.id.clone());
         let Some(main) = (if root == t.id { Some(t.clone()) } else { chats.peek(&root) }).filter(is_coordinator) else {
-            self.send_error = Some("Only a coordinator stream has a board.".into());
+            self.send_error = Some("Only a main stream has a canvas to pin to.".into());
             cx.notify();
             return;
         };
@@ -303,8 +305,9 @@ impl Cauldron {
         cx.notify();
     }
 
-    /// Chat | Canvas | Board, in the header where the tabs were, on the line of the header's tools
-    /// (Charles, 22 Nov; Canvas 24 Nov). A side stream shows its chat, so Chat is on there.
+    /// Chat | Canvas, in the header where the tabs were, on the line of the header's tools
+    /// (Charles, 22 Nov; Canvas 24 Nov). A side stream shows its chat, so Chat is on there. The
+    /// Board is the Canvas's Lineage since 10 Dec (Charles: "we only need one").
     #[inline(never)]
     pub(super) fn view_switch(&self, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let (fg, fg3) = (c(pal.fg), c(pal.fg3));
@@ -330,7 +333,7 @@ impl Cauldron {
                 .child(label)
         };
         let here = self.open.as_deref() == Some(self.board.thread.as_str());
-        let v = if !here { 0 } else if self.board.view { 2 } else if self.board.canvas { 1 } else { 0 };
+        let v = if here && self.board.canvas { 1 } else { 0 };
         div()
             .id("view-switch")
             .h(px(metric::TAB_H))
@@ -339,7 +342,6 @@ impl Cauldron {
             .gap(px(2.))
             .child(seg("view-chat", "message-square", "Chat", v == 0).on_click(cx.listener(|this, _, _, cx| this.set_stream_view(0, cx))).test_support())
             .child(seg("view-canvas", "workflow", "Canvas", v == 1).on_click(cx.listener(|this, _, _, cx| this.set_stream_view(1, cx))).test_support())
-            .child(seg("view-board", "layout-dashboard", "Board", v == 2).on_click(cx.listener(|this, _, _, cx| this.set_stream_view(2, cx))).test_support())
             .test_support()
             .into_any_element()
     }
@@ -483,30 +485,32 @@ impl Cauldron {
     /// A coordinator stream: its chat or its board, with the Chat | Board switch on top.
     #[inline(never)]
     pub(super) fn coordinator_body(&self, t: &Thread, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
-        // Canvas and Board hand over (Charles, 24 Nov): the one going zooms past and fades, the
-        // one coming settles in from a little further off.
+        if !self.board.canvas {
+            return self.thread_view(t, pal, cx);
+        }
+        // Reasoning and Lineage hand over (Charles, 24 Nov, then Canvas and Board): the one going
+        // zooms past and fades, the one coming settles in from a little further off.
         if let Some((t0, to_board)) = self.board.swap {
             let p = cauldron_chrome::motion::SETTLE.at(crate::motion::run(std::time::Instant::now(), t0, super::canvasview::swap_ms()));
             if p < 1.0 {
                 let (canvas_zoom, canvas_alpha, board_alpha, board_dy) = if to_board { (1. + 0.35 * p, 1. - p, p, 26. * (1. - p)) } else { (0.82 + 0.18 * p, p, 1. - p, 26. * p) };
-                let board = div().absolute().inset_0().top(px(board_dy)).bottom(px(-board_dy)).opacity(board_alpha).child(self.board_el(pal, cx));
+                let board = div().absolute().inset_0().top(px(board_dy)).bottom(px(-board_dy)).opacity(board_alpha).child(self.board_el(true, pal, cx));
                 let canvas = div().absolute().inset_0().child(self.canvas_el(t, canvas_zoom, canvas_alpha, pal, cx));
                 let (under, over) = if to_board { (canvas.into_any_element(), board.into_any_element()) } else { (board.into_any_element(), canvas.into_any_element()) };
                 return div().id("view-swap").relative().size_full().overflow_hidden().child(under).child(over).into_any_element();
             }
         }
-        if self.board.view {
-            self.board_el(pal, cx)
-        } else if self.board.canvas {
-            self.canvas_el(t, 1.0, 1.0, pal, cx)
+        if self.lineage_on() {
+            self.canvas_lineage_el(t, pal, cx)
         } else {
-            self.thread_view(t, pal, cx)
+            self.canvas_el(t, 1.0, 1.0, pal, cx)
         }
     }
 
-    /// The board, when the open stream shows Board.
+    /// The board: the Canvas's Lineage. `bare` leaves out its tools (the hand-over draws it
+    /// under the canvas's own controls).
     #[inline(never)]
-    pub(super) fn board_el(&self, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn board_el(&self, bare: bool, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let st = &self.board;
         let k = st.cam.2;
         let (fg, fg2, fg3) = (c(pal.fg), c(pal.fg2), c(pal.fg3));
@@ -719,8 +723,9 @@ impl Cauldron {
             );
         }
         // The tools, at the bottom.
-        let mut tools = div().id("board-tools").absolute().bottom(px(14.)).left_0().right_0().flex().justify_center();
-        let mut bar = div().flex().gap(px(2.)).p(px(4.)).rounded(px(radius::PANEL)).bg(c(pal.raised)).border_1().border_color(c(pal.line)).shadow(super::lift(super::Lift::Button, pal));
+        // The tools, down the left side: the chat box floats along the bottom.
+        let mut tools = div().id("board-tools").absolute().left(px(16.)).top_0().bottom_0().flex().items_center();
+        let mut bar = div().occlude().flex().flex_col().gap(px(2.)).p(px(4.)).rounded(px(radius::PANEL)).bg(c(pal.raised)).border_1().border_color(c(pal.line)).shadow(super::lift(super::Lift::Button, pal));
         for (j, (tool, icon, label, key)) in TOOLS.iter().enumerate() {
             let on = st.tool == *tool;
             let t = *tool;
@@ -751,8 +756,9 @@ impl Cauldron {
         let zoom = div()
             .id("board-zoom")
             .absolute()
-            .bottom(px(14.))
-            .right(px(14.))
+            .top(px(12.))
+            .right(px(16.))
+            .occlude()
             .flex()
             .items_center()
             .gap(px(2.))
@@ -779,8 +785,9 @@ impl Cauldron {
         let dir = div()
             .id("board-dir")
             .absolute()
-            .top(px(8.))
-            .left(px(12.))
+            .top(px(12.))
+            .left(px(220.))
+            .occlude()
             .flex()
             .gap(px(2.))
             .p(px(2.))
@@ -808,9 +815,7 @@ impl Cauldron {
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| this.board_up(cx)))
             .on_scroll_wheel(cx.listener(|this, ev: &ScrollWheelEvent, _, cx| this.board_wheel(ev, cx)))
             .child(world)
-            .child(tools)
-            .child(zoom)
-            .child(dir)
+            .when(!bare, |d| d.child(tools).child(zoom).child(dir))
             .test_support()
             .into_any_element()
     }
@@ -871,7 +876,8 @@ impl Cauldron {
 
     fn board_open_stream(&mut self, n: &Node, cx: &mut Context<Self>) {
         self.board_close(cx);
-        self.board.view = false;
+        // Its chat, even when the node is the coordinator's own and its stream is the one open.
+        self.set_stream_view(0, cx);
         self.open_thread(n.thread.clone());
         cx.notify();
     }
@@ -881,7 +887,6 @@ impl Cauldron {
         match chats.branch(&n.thread, &n.id) {
             Ok(t) => {
                 self.board_close(cx);
-                self.board.view = false;
                 self.refresh();
                 self.open_thread(t.id);
             }
@@ -897,7 +902,6 @@ impl Cauldron {
         let t = chats.create_in(a.route.clone(), backspace_core::chat::Scope { project, agent: Some(a.id.clone()), title: Some(n.title.clone()), ..Default::default() });
         let _ = chats.send(&t.id, &format!("{}\nTake it from here.", Self::node_brief(n)), Vec::new(), None, self.mode_ctx());
         self.board_close(cx);
-        self.board.view = false;
         self.refresh();
         self.open_thread(t.id);
         cx.notify();
@@ -1197,7 +1201,7 @@ mod tests {
         d
     }
 
-    /// A coordinator has Chat | Board; the reply that shipped a commit is a node; clicking it opens
+    /// A coordinator has Chat | Canvas; the reply that shipped a commit is a node; clicking it opens
     /// the split, and writing there starts a side chat about the node.
     #[gpui_kit::test]
     fn a_coordinator_board_shows_shipped_replies_and_opens_a_node(cx: &mut TestAppContext) {
@@ -1212,11 +1216,12 @@ mod tests {
         open(cx, "t3");
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
-            // A side stream has no board of its own: Board goes to its coordinator's.
-            window.click("view-board", cx);
+            // A side stream has no canvas of its own: Canvas goes to its coordinator's, and a
+            // stream that shipped a commit opens it in Lineage, the board.
+            window.click("view-canvas", cx);
         })
         .unwrap();
-        assert_eq!(handle.update(cx, |c, _, _| (c.open.clone(), c.board.view)).unwrap(), (Some("t1".to_string()), true), "Board on a side stream opens its coordinator's");
+        assert_eq!(handle.update(cx, |c, _, _| (c.open.clone(), c.board_shown())).unwrap(), (Some("t1".to_string()), true), "Canvas on a side stream opens its coordinator's board");
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
             window.render_frame(cx);
@@ -1242,8 +1247,11 @@ mod tests {
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
             assert!(window.try_find(("node-msg", 0usize)).is_some(), "the chat shows in the right pane");
+            // Open stream on the coordinator's own node: its chat, though that stream is already open.
+            window.click("node-open", cx);
         })
         .unwrap();
+        assert_eq!(handle.update(cx, |c, _, _| (c.open.clone(), c.board.canvas)).unwrap(), (Some("t1".to_string()), false), "Open stream lands in the chat");
     }
 
     /// A reply that shipped nothing is no node until you pin it from its ⋯ menu.
