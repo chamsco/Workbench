@@ -3041,7 +3041,9 @@ impl Render for Cauldron {
         // Split (direction B): under the head the card holds up to four panes;
         // a shape that no longer fits steps back.
         let area = Rect::new(s.main.x + 1.0, s.main.y + drop + 1.0 + metric::HEAD_H + tools_band, body_w, body_h);
-        let shape = if self.settings.is_some() || self.familiar.is_some() || self.paged() { Shape::One } else { cauldron_chrome::panes::effective(area, self.panes.shape) };
+        // Split panes belong to the chat (Charles, 10 Dec): Canvas and Board take the whole card,
+        // and the chat's panes come back as they were when the chat is shown again.
+        let shape = if self.settings.is_some() || self.familiar.is_some() || self.paged() || self.board.canvas { Shape::One } else { cauldron_chrome::panes::effective(area, self.panes.shape) };
         let split = shape != Shape::One;
         // The thread view drops what does not fit its pane, so it needs that pane's size first.
         let sp = Split { shape, ..self.panes };
@@ -3157,7 +3159,7 @@ impl Render for Cauldron {
                     .when_live(self.familiar.is_none(), |d| d.child(self.open_in_button(pal, cx)))
                     // With the panels folded, their + lives here (no rail since 9 Dec).
                     .when_live(self.drawer.is_none() || self.look_float, |d| d.child(self.tipped("panel-add", self.panel_add("panel-add", Side::Below, pal, cx), "Open a panel", Side::Below, pal, cx).test_support()))
-                    .child(self.layout_button(pal, now, reduce, cx).occlude().test_support())
+                    .when_live(!self.board.canvas, |d| d.child(self.layout_button(pal, now, reduce, cx).occlude().test_support()))
                     .child(self.tipped("top-term", icon_button("top-term", "panel-bottom", "Terminal", pal, self.terminal), "Terminal", Side::Below, pal, cx).occlude().on_click(cx.listener(|this, _, _, cx| {
                         this.terminal = !this.terminal;
                         this.term_scroll.scroll_to_bottom();
