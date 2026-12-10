@@ -123,6 +123,12 @@ pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        // The pufferfish's two layers (shell/brand.rs), each one colour so `svg()` can tint it.
+        match path {
+            "brand/pufferfish-plain.svg" => return Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/pufferfish-plain.svg")))),
+            "brand/pufferfish-belly.svg" => return Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/pufferfish-belly.svg")))),
+            _ => {}
+        }
         if let Some(name) = path
             .strip_prefix("bs/")
             .and_then(|p| p.strip_suffix(".svg"))
@@ -153,7 +159,7 @@ mod tests {
     #[test]
     fn every_shell_icon_loads() {
         let used = [
-            "inbox", "folder", "calendar", "bot", "gauge", "brain", "layout-grid", "pin", "palette", "diff",
+            "folder", "calendar", "bot", "gauge", "brain", "layout-grid", "pin", "palette", "diff",
             "search", "plus", "settings", "panel-left", "terminal", "columns-2", "minus", "square", "x", "square-pen", "chevron-left", "chevron-right", "code", "circle-alert", "arrow-up", "flask-conical", "chevron-down", "monitor",
             "globe", "files", "git-pull-request", "link", "smartphone", "maximize-2", "panel-bottom", "panel-right",
             "git-branch", "activity", "clock-fading", "message-square", "database", "shield", "clipboard-list", "laptop", "git-fork", "github", "cloud", "refresh-cw", "file", "folder-open", "pencil", "check-check", "pin-off", "archive", "archive-restore", "trash", "external-link", "corner-down-right", "play", "pause", "bell", "clock", "moon", "mouse-pointer-2", "hand", "type", "sticky-note", "move-up-right", "eraser", "layout-dashboard", "image", "git-commit-horizontal", "workflow", "book-open", "list-filter", "loader", "circle-check", "circle", "sparkles", "list-checks", "check", "chevron-up", "circle-question-mark", "chevron-left",

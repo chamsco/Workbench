@@ -246,7 +246,7 @@ fn main_keeps_a_minimum_width_by_closing_the_support_card() {
 
 /// Windows default (Charles, 21 Nov 04:25Z, board round 5 H1-H3): no strip. The card runs the full
 /// window height beside the sidebar and the window buttons sit in the rightmost card's top row,
-/// with the tools left of them; folded, the sidebar button, search and inbox join the card's
+/// with the tools left of them; folded, the sidebar button and search join the card's
 /// top-left.
 #[test]
 fn windows_has_no_strip_and_its_buttons_sit_in_the_card() {
@@ -265,16 +265,16 @@ fn windows_has_no_strip_and_its_buttons_sit_in_the_card() {
         }
         match win.sidebar {
             Some(sb) => {
-                for r in [win.sidebar_button, win.search_button, win.bell_button] {
+                for r in [win.sidebar_button, win.search_button] {
                     assert!(inside(sb, r), "{st:?}: {r:?} in the sidebar's top row");
                 }
             }
             None => {
-                for r in [win.sidebar_button, win.search_button, win.bell_button] {
+                for r in [win.sidebar_button, win.search_button] {
                     assert!(inside(win.main, r), "{st:?}: {r:?} in the card's top-left");
                     assert!(!overlaps(win.tabs, r), "{st:?}: tabs after {r:?}");
                 }
-                assert!(win.sidebar_button.x < win.search_button.x && win.search_button.x < win.bell_button.x, "{st:?}: in order");
+                assert!(win.sidebar_button.x < win.search_button.x, "{st:?}: in order");
             }
         }
     }

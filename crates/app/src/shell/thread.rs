@@ -1341,7 +1341,8 @@ impl Cauldron {
                         .line_height(px(22.))
                         .text_color(fg)
                         .aria_label(l.text.clone())
-                        .child(shown)
+                        // Your own words can be selected and copied too (Charles, 10 Dec), like a reply's.
+                        .child(super::seltext::SelText::new(SharedString::from(format!("sel-you-{}", l.id)), shown, Vec::new(), ca(pal.accent, 0.28)))
                         .test_support(),
                 );
                 continue;
