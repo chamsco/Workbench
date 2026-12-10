@@ -24,9 +24,10 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
 !define MUI_ABORTWARNING
-; The pufferfish (tools/brand/build.py), on the installer and the uninstaller.
-!define MUI_ICON "${__FILEDIR__}\cauldron.ico"
-!define MUI_UNICON "${__FILEDIR__}\cauldron.ico"
+; The pufferfish (tools/brand/build.py), on the installer and the uninstaller. NSIS finds a
+; relative path from this script's folder.
+!define MUI_ICON "cauldron.ico"
+!define MUI_UNICON "cauldron.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Cauldron.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Open Cauldron"
 !insertmacro MUI_PAGE_DIRECTORY
