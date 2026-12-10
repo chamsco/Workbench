@@ -450,10 +450,10 @@ mod tests {
         let handle = open(cx);
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
-            // In the card: its head on a Mac, its content well under the strip on Windows (20 Nov).
+            // In the window's top row over the stream card (the surface theme, 10 Dec).
             let card = rect(window, "card");
             let b = rect(window, "layout");
-            assert!(b.x >= card.x && b.right() <= card.right() && b.y >= card.y && b.bottom() <= card.bottom(), "the button sits in the stream card");
+            assert!(b.x >= card.x && b.right() <= card.right() && b.bottom() <= card.y, "the button sits in the top row over the stream card");
             assert_eq!(count(window), 0, "one pane: the card as it was, no pane frames");
             let mut seen = Vec::new();
             for _ in 0..6 {

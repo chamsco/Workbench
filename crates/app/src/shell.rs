@@ -261,6 +261,8 @@ pub(crate) struct Cauldron {
     frost: backdrop::FrostLevel,
     /// The sidebar a shade darker than the frame, besides the fading hairline (Settings).
     sidebar_shade: bool,
+    /// The flat theme instead of the rounded surface (`Prefs::shell_flat`).
+    shell_flat: bool,
     stream_bg: Option<std::path::PathBuf>,
     /// The picture that was behind the card, and when the new one started wiping over it.
     bg_wipe: Option<(Option<std::path::PathBuf>, std::time::Instant)>,
@@ -561,6 +563,7 @@ impl Cauldron {
         c.done_open = prefs.streams_show_done;
         c.frost = backdrop::FrostLevel::from_pref(&prefs);
         c.sidebar_shade = prefs.sidebar_shade;
+        c.shell_flat = prefs.shell_flat;
         set_notch(prefs.window_style.as_deref() == Some("notch"));
         if c.painting {
             Self::warm_glass(cx);
@@ -800,7 +803,7 @@ impl Cauldron {
     }
 
     pub(crate) fn new() -> Self {
-        Cauldron { motion: ShellMotion::default(), section: 0, section_from: 0.0, section_since: None, swap: None, action_since: None, busy_shown: false, open_since: None, bubble_since: None, mine_for: None, mine_n_shown: 0, drawer_last: Some(Panel::Highlights), sidebar_open: true, drawer: None, support_tabs: vec![Panel::Highlights], support_pinned: vec![Panel::Highlights], support_menu: false, support_data: Default::default(), diff_since: None, restore_ask: false, files_open: Default::default(), painting: false, glass: Default::default(), plane: Default::default(), mark_ticker: None, ask_hover: false, ask_open: None, ask_answered: Default::default(), fam_questions: Default::default(), frost: backdrop::FrostLevel::Heavy, sidebar_shade: false, stream_bg: None, bg_wipe: None, stream_menu: None, closed_sides: Default::default(), sides_folded: Default::default(), groups_folded: Default::default(), done_open: true, snooze_open: false, done_card: Default::default(), ask_card: Default::default(), board: Default::default(), archive_open: false, color_target: theme::Target::Sidebar, hex_input: None, theme_mode: String::new(), root_focus: None, plan: false, open_in_menu: false, open_in: thread::OpenIn::Folder, search_open: false, spot: None, sfilter: Default::default(), sfilter_open: false, restart: None, crash: if cfg!(test) { None } else { backspace_core::crash::pending() }, lib_open: Default::default(), indent: false, indent_run: (0.0, None), indent_to: 0.0, indent_hide: None, queued: Default::default(), queue_paused: Default::default(), sidebar_w: metric::SIDEBAR_W, look_float: false, look_side: false, sidebar_drag: None, support_w: 0.0, support_drag: None, link: None, link_menu: None, link_hover: Default::default(), browser: Default::default(), browser_slot: Default::default(), usage: Default::default(), usage_page: false, section_page: false, pages: Default::default(), usage_hover: false, usage_card_hover: false, settings: None, accounts_file: None, terminal: false, term_blocks: Vec::new(), term_runs: Default::default(), term_cache: Default::default(), act_open: Default::default(), fold_at: Default::default(), auto: Default::default(), act_tick: None, term_input: None, term_note: None, term_scroll: ScrollHandle::new(), panes: Split::default(), layout_since: None, pane_drag: None, pane_content: [panes::Content::Thread, panes::Content::Empty, panes::Content::Empty], pane_focus: Vec::new(), thread_box: std::cell::Cell::new((0.0, 0.0)), transcript_scroll: ScrollHandle::new(), transcript_seen: Default::default(), transcript_fit: Default::default(), paced: Default::default(), pace_behind: Default::default(), unfurls: Default::default(), coordinator: None, familiar: None, fam_views: Vec::new(), fam_live: Vec::new(), fam_watch: Vec::new(), fam_driving: Default::default(), fam_error: None, fam_composer: None, fam_fixture: false, update: Default::default(), update_open: false, cli_rows: Vec::new(), fam_from: (0.0, 0.0), fam_to: None, fam_since: None, fam_hl: 0, agents: Vec::new(), idle: Vec::new(), active: 0, reveal: false, tab_window: 0, wheel: 0.0, tab_menu: false, tab_slide: Default::default(), tab_focus: None, tip: None, tip_shown: false, tip_warm_until: None, tip_wait: None, tab_first: 0, threads: Threads::Ready(Vec::new()), selected: None, query: String::new(), search: None, list_focus: None, core: None, watch: None, open: None, thread: None, steps: Default::default(), composer: None, send_error: None, start: Default::default(), err_open: Default::default(), side_root: None, sides: Vec::new(), side_win: false, side_input: None, side_ctx: Default::default(), block_hover: None, bar_hover: false, block_menu: None, sel: None, copied: None, ask: false, reply_files: Vec::new(), slash_sel: 0, slash_closed: false, slash_cmds: Default::default(), plan_open: false, plan_flips: 0, chip_menu: None, plan_hover: None, plan_edit: None, autos: Default::default(), agent_open: None, autos_page: false, session_pick: None, image_view: None, map_pick: None, map_hover: false, flow_edit: None }
+        Cauldron { motion: ShellMotion::default(), section: 0, section_from: 0.0, section_since: None, swap: None, action_since: None, busy_shown: false, open_since: None, bubble_since: None, mine_for: None, mine_n_shown: 0, drawer_last: Some(Panel::Highlights), sidebar_open: true, drawer: None, support_tabs: vec![Panel::Highlights], support_pinned: vec![Panel::Highlights], support_menu: false, support_data: Default::default(), diff_since: None, restore_ask: false, files_open: Default::default(), painting: false, glass: Default::default(), plane: Default::default(), mark_ticker: None, ask_hover: false, ask_open: None, ask_answered: Default::default(), fam_questions: Default::default(), frost: backdrop::FrostLevel::Heavy, sidebar_shade: false, shell_flat: false, stream_bg: None, bg_wipe: None, stream_menu: None, closed_sides: Default::default(), sides_folded: Default::default(), groups_folded: Default::default(), done_open: true, snooze_open: false, done_card: Default::default(), ask_card: Default::default(), board: Default::default(), archive_open: false, color_target: theme::Target::Sidebar, hex_input: None, theme_mode: String::new(), root_focus: None, plan: false, open_in_menu: false, open_in: thread::OpenIn::Folder, search_open: false, spot: None, sfilter: Default::default(), sfilter_open: false, restart: None, crash: if cfg!(test) { None } else { backspace_core::crash::pending() }, lib_open: Default::default(), indent: false, indent_run: (0.0, None), indent_to: 0.0, indent_hide: None, queued: Default::default(), queue_paused: Default::default(), sidebar_w: metric::SIDEBAR_W, look_float: false, look_side: false, sidebar_drag: None, support_w: 0.0, support_drag: None, link: None, link_menu: None, link_hover: Default::default(), browser: Default::default(), browser_slot: Default::default(), usage: Default::default(), usage_page: false, section_page: false, pages: Default::default(), usage_hover: false, usage_card_hover: false, settings: None, accounts_file: None, terminal: false, term_blocks: Vec::new(), term_runs: Default::default(), term_cache: Default::default(), act_open: Default::default(), fold_at: Default::default(), auto: Default::default(), act_tick: None, term_input: None, term_note: None, term_scroll: ScrollHandle::new(), panes: Split::default(), layout_since: None, pane_drag: None, pane_content: [panes::Content::Thread, panes::Content::Empty, panes::Content::Empty], pane_focus: Vec::new(), thread_box: std::cell::Cell::new((0.0, 0.0)), transcript_scroll: ScrollHandle::new(), transcript_seen: Default::default(), transcript_fit: Default::default(), paced: Default::default(), pace_behind: Default::default(), unfurls: Default::default(), coordinator: None, familiar: None, fam_views: Vec::new(), fam_live: Vec::new(), fam_watch: Vec::new(), fam_driving: Default::default(), fam_error: None, fam_composer: None, fam_fixture: false, update: Default::default(), update_open: false, cli_rows: Vec::new(), fam_from: (0.0, 0.0), fam_to: None, fam_since: None, fam_hl: 0, agents: Vec::new(), idle: Vec::new(), active: 0, reveal: false, tab_window: 0, wheel: 0.0, tab_menu: false, tab_slide: Default::default(), tab_focus: None, tip: None, tip_shown: false, tip_warm_until: None, tip_wait: None, tab_first: 0, threads: Threads::Ready(Vec::new()), selected: None, query: String::new(), search: None, list_focus: None, core: None, watch: None, open: None, thread: None, steps: Default::default(), composer: None, send_error: None, start: Default::default(), err_open: Default::default(), side_root: None, sides: Vec::new(), side_win: false, side_input: None, side_ctx: Default::default(), block_hover: None, bar_hover: false, block_menu: None, sel: None, copied: None, ask: false, reply_files: Vec::new(), slash_sel: 0, slash_closed: false, slash_cmds: Default::default(), plan_open: false, plan_flips: 0, chip_menu: None, plan_hover: None, plan_edit: None, autos: Default::default(), agent_open: None, autos_page: false, session_pick: None, image_view: None, map_pick: None, map_hover: false, flow_edit: None }
     }
 
     /// Opens core off the main thread (the sidebar shows Loading meanwhile), then keeps the thread
@@ -2094,22 +2097,8 @@ fn tabs_top() -> bool {
     std::env::var_os("CAULDRON_TABS_UNDER").is_none()
 }
 
-/// No stream card: every page sits on the frame's frost (Charles, 10 Dec: "make it default").
-/// `CAULDRON_CARD=1` brings the card back, for comparing.
-fn card_flat() -> bool {
-    std::env::var_os("CAULDRON_CARD").is_none()
-}
-
-/// The stream as a rounded surface under a utility row (a variant Charles asked to see, 10 Dec):
-/// the window's top row keeps only the utilities (Chat | Canvas, the tools, the caption
-/// buttons) on the frame, and the stream card starts under it, its own first row holding the
-/// stream's name and its side streams (an open stream's tabs are in that row without it too). With the sidebar the frame reads as an L-shaped shell
-/// round the card. `CAULDRON_SURFACE=1` turns it on.
-fn surface_look() -> bool {
-    std::env::var_os("CAULDRON_SURFACE").is_some()
-}
-
-/// How far the stream's tabs and body drop under the utility row: the row and a gap.
+/// How far the stream's tabs and body drop under the window's top row of utilities: the row and
+/// a gap. The surface (the default theme) drops the whole card; flat drops an open stream's tabs.
 const SURFACE_DROP: f32 = metric::HEAD_H;
 
 /// How opaque the frame's own tint gets at the bottom of the New stream screen with no card.
@@ -2544,7 +2533,7 @@ impl Render for Cauldron {
             // With no card (the variant), the New stream screen's frost deepens down the window
             // (Charles, 10 Dec): the picture shows most at the top and fades out towards the box.
             let new_page = self.open.is_none() && self.active == 0 && self.settings.is_none() && self.familiar.is_none() && !self.paged();
-            if card_flat() && new_page {
+            if self.shell_flat && new_page {
                 // The light frost the cards use, across the whole window, then the frame's tint
                 // coming back in from the top down.
                 if let Some(layers) = self.glass_under("new-page", Rect::new(0.0, 0.0, w, h), (w, h), dark, pal, moving, window) {
@@ -2558,7 +2547,7 @@ impl Render for Cauldron {
 
         // ---- the sidebar's separation from the rest, with no card (Charles, 10 Dec): a hairline
         // that fades out at the top and bottom, and, as a setting, the sidebar a shade darker.
-        if card_flat() && self.settings.is_none() {
+        if self.shell_flat && self.settings.is_none() {
             if let Some(sp) = s.sidebar.filter(|sp| sp.rect.w > 0.0) {
                 let x = ((sp.rect.right() + s.main.x) / 2.0).floor();
                 let hair = ca(pal.fg, if dark { 0.10 } else { 0.12 });
@@ -2701,7 +2690,10 @@ impl Render for Cauldron {
         // The tabs stay on that same line, left of it (Charles, 9 Dec, after Vetta): no band under
         // the header, which read as a tab inside another pane.
         let group = self.board.group && self.open.is_some() && self.familiar.is_none() && self.settings.is_none() && self.agent_open.is_none() && !self.paged();
-        let surf = surface_look() && self.familiar.is_none();
+        // The rounded surface (the default theme, Charles 10 Dec): the window's top row keeps the
+        // utilities (Chat | Canvas, the tools, the caption buttons) on the frame, and the stream
+        // is one card under it, its first row holding the stream's name and side streams.
+        let surf = !self.shell_flat && self.familiar.is_none();
         // An open stream's tabs get a row of their own under the window's row (Charles, 10 Dec:
         // "you put the name of the main thread with the badge on top in the same line as chat,
         // board ... It should be like a row under"): the top row keeps Chat | Canvas and the tools.
@@ -2709,7 +2701,8 @@ impl Render for Cauldron {
         let drop = if under { SURFACE_DROP } else { 0.0 };
         let tabs_r = if under {
             // Their own row at the card's top: the whole width, nothing else on it.
-            Rect::new(s.tabs.x, s.tabs.y + drop, (s.main.right() - 1.0 - metric::HEAD_PR - s.tabs.x).max(TAB_MIN + ADD_W), s.tabs.h)
+            let x = s.main.x + metric::HEAD_IN;
+            Rect::new(x, s.tabs.y + drop, (s.main.right() - 1.0 - metric::HEAD_PR - x).max(TAB_MIN + ADD_W), s.tabs.h)
         } else {
             s.tabs
         };
@@ -2991,7 +2984,7 @@ impl Render for Cauldron {
             .flex()
             .items_center()
             .gap(px(4.))
-            .pl(px(s.tabs.x - s.main.x - 1.0 + TAB_PAD))
+            .pl(px(tabs_r.x - s.main.x - 1.0 + TAB_PAD))
             .pr(px(14.))
             .text_size(px(12.5))
             .text_color(fg3)
@@ -3016,8 +3009,8 @@ impl Render for Cauldron {
                 text_w += measure(&format!("{folder} /"), FontWeight::NORMAL, window) + 4.0;
                 pill = pill.child(div().id("card-crumb").flex_none().aria_label(folder.clone()).child(format!("{folder} /")).test_support());
             }
-            let pill_w = (TAB_PAD + text_w + TAB_PAD + 2.0).ceil().min(s.tabs.w);
-            bump = Some((0.0, s.tabs.x - s.main.x + pill_w + tabshape::S));
+            let pill_w = (TAB_PAD + text_w + TAB_PAD + 2.0).ceil().min(tabs_r.w);
+            bump = Some((0.0, tabs_r.x - s.main.x + pill_w + tabshape::S));
             pill = pill.child(
                 div()
                     .id(if self.thread.is_some() { "thread-title" } else { "card-title" })
@@ -3029,7 +3022,7 @@ impl Render for Cauldron {
                     .child(head_title)
                     .test_support(),
             );
-            title_el = Some(abs(Rect::new(s.tabs.x, s.main.y + drop + tabshape::PILL_IN, pill_w, tabshape::PILL_H)).child(pill.size_full()));
+            title_el = Some(abs(Rect::new(tabs_r.x, s.main.y + drop + tabshape::PILL_IN, pill_w, tabshape::PILL_H)).child(pill.size_full()));
         }
         let new_screen = self.open.is_none() && self.active == 0 && self.settings.is_none() && self.familiar.is_none() && !self.paged();
         // The body under the header.
@@ -3085,7 +3078,7 @@ impl Render for Cauldron {
                 // 21 Nov 05:10Z): the host card paints nothing under them.
                 // `CAULDRON_CARD_FLAT=1` (a variant Charles asked to compare, 9 Dec): the stream sits
                 // on the frame itself, no fill, border or shadow of its own.
-                let flat = card_flat() && !split && !surf;
+                let flat = self.shell_flat && !split && !surf;
                 let under = if split || flat { None } else { self.glass_under("main", card_r, (w, h), dark, pal, moving, window) };
                 let plane = if split { None } else { self.plane_under(card_r, under.is_none() && self.settings.is_none() && self.familiar.is_none() && !self.paged(), new_screen, dark, moving, window, cx) };
 
@@ -3663,6 +3656,12 @@ mod tests {
     pub(super) const W: f32 = 1240.0;
     pub(super) const H: f32 = 702.0;
 
+    /// The solver's stream column as the surface theme (the default) draws its card: under the
+    /// window's top row of utilities.
+    fn surface(r: Rect) -> Rect {
+        Rect::new(r.x, r.y + super::SURFACE_DROP, r.w, r.h - super::SURFACE_DROP)
+    }
+
     fn assert_rect(window: &Window, id: &'static str, want: Rect, state: ShellState) {
         let b = window.find(id).bounds();
         let got = Rect::new(f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height));
@@ -3704,7 +3703,7 @@ mod tests {
             cx.update_window(handle.into(), |_, window, cx| {
                 window.render_frame(cx);
                 let s = Frame::at_rest(&layout::solve(W, H, state, platform()));
-                assert_rect(window, "main", s.main, state);
+                assert_rect(window, "main", surface(s.main), state);
                 assert_rect(window, "sbtn-slot", s.sidebar_button, state);
                 assert_rect(window, "tools", s.tools, state);
                 for (id, r) in [("sidebar", s.sidebar), ("support", s.support), ("terminal", s.dock), ("caps", s.caps), ("newb-slot", s.new_button)] {
@@ -3730,7 +3729,8 @@ mod tests {
     fn a_fading_line_parts_the_sidebar_and_the_shade_is_a_setting(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
         cx.update(|cx| cx.set_reduce_motion(true));
-        let handle = cx.add_window(|_, _| Cauldron { open: Some("s".into()), ..Cauldron::new() });
+        // The line parts the two in the flat theme; the surface has its card's border.
+        let handle = cx.add_window(|_, _| Cauldron { open: Some("s".into()), shell_flat: true, ..Cauldron::new() });
         cx.simulate_window_resize(handle.into(), size(px(W), px(H)));
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
@@ -3945,7 +3945,8 @@ mod tests {
             assert!(window.try_find("tabs").is_none() && window.try_find(("tab", 0usize)).is_none(), "no tab before the stream exists");
             assert!(window.try_find("tab-add").is_none(), "no +");
             let card = rect(window, "card");
-            assert_eq!((card.x, card.y, card.w, card.h), (s.main.x, s.main.y, s.main.w, s.main.h), "the card is the solver's main, 4px from the top");
+            let m = surface(s.main);
+            assert_eq!((card.x, card.y, card.w, card.h), (m.x, m.y, m.w, m.h), "the card is the solver's main, under the top row");
             // Core has no stages or usage yet, so usage is an empty state and no stage is current:
             // plain fg3 labels, nothing to click.
             let bar = rect(window, "stage-bar");
@@ -3967,7 +3968,7 @@ mod tests {
             let head = rect(window, "card-head");
             assert_eq!((head.x, head.y, head.w, head.h), (card.x + 1.0, card.y + 1.0, card.w - 2.0, 38.0), "head");
             assert_eq!(window.find("card-title").label(), Some("New stream"));
-            assert_eq!(rect(window, "card-title").x, s.tabs.x + 1.0 + 10.0, "the title where a tab's label would start, inside its pill's border");
+            assert_eq!(rect(window, "card-title").x, s.main.x + layout::metric::HEAD_IN + 1.0 + 10.0, "the title where a tab's label would start, inside its pill's border");
         })
         .unwrap();
     }
@@ -3982,7 +3983,9 @@ mod tests {
             window.render_frame(cx);
             let s = layout::solve(W, H, ShellState { sidebar_open: true, support_open: false, dock_open: false }, platform());
             let row = rect(window, "tabs");
-            assert_eq!((row.x, row.y, row.w, row.h), (s.tabs.x, s.tabs.y, s.tabs.w, s.tabs.h), "tab row");
+            // The card's own first row, under the window's top row, its whole width.
+            let x = s.main.x + layout::metric::HEAD_IN;
+            assert_eq!((row.x, row.y, row.w, row.h), (x, s.tabs.y + super::SURFACE_DROP, s.main.right() - 1.0 - layout::metric::HEAD_PR - x, s.tabs.h), "tab row");
             let head = rect(window, "card-head");
             assert!(row.y >= head.y && row.bottom() <= head.bottom(), "in the card's header");
             for i in 0..=3usize {
@@ -3999,7 +4002,7 @@ mod tests {
             assert_eq!((add.y, add.h), (row.y, 28.0), "+ keeps the row's height");
             window.click(("tab", 2usize), cx);
             assert!(on(window, 2) && !on(window, 0), "a click opens the tab");
-            assert_eq!(rect(window, "card").y, s.main.y, "the card stays put");
+            assert_eq!(rect(window, "card").y, surface(s.main).y, "the card stays put");
         })
         .unwrap();
     }
@@ -4265,10 +4268,10 @@ mod tests {
         cx.update_window(handle.into(), |_, window, cx| {
             window.render_frame(cx);
             assert!(window.try_find("spotlight").is_none(), "search waits behind its button");
-            let (b, sb) = (rect(window, "search-btn"), rect(window, "sbtn"));
-            // Windows: right of the button in the top bar. Elsewhere: left of it, as the board's 160 and 196.
-            let side = 36.0;
-            assert_eq!((b.y, sb.x - b.x), (sb.y, side), "beside the sidebar button");
+            let (b, sb, side_r, main) = (rect(window, "search-btn"), rect(window, "sbtn"), rect(window, "sidebar"), rect(window, "main"));
+            // Search at the sidebar's right; the sidebar button starts the app's top row (Charles, 10 Dec).
+            assert!(b.x >= side_r.x && b.right() <= side_r.right(), "search in the sidebar");
+            assert!(sb.x >= main.x && sb.right() <= main.right() && sb.bottom() <= main.y, "the sidebar button in the app's top row, over the card");
             window.click("search-btn", cx);
             window.render_frame(cx);
             assert!(window.try_find("spotlight").is_some(), "the button opens the search overlay");

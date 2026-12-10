@@ -1698,7 +1698,7 @@ impl Cauldron {
                     // picture (the Harbour or the user's), where a band of the card's colour would cover it.
                     // Nor with no card (the default since 10 Dec): the card's colour is not the frost behind,
                     // so the fade showed as a hard band across the whole width.
-                    .when_live(!self.painting && self.stream_bg.is_none() && !super::card_flat(), |d| {
+                    .when_live(!self.painting && self.stream_bg.is_none() && !self.shell_flat, |d| {
                         let bg = super::backdrop::card_bg(false, pal);
                         d.child(div().id("composer-fade").absolute().left_0().right_0().top(px(-40.)).h(px(40.)).bg(linear_gradient(180., linear_color_stop(bg.opacity(0.), 0.), linear_color_stop(bg, 1.))).test_support())
                     })
