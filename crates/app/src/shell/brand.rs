@@ -3,56 +3,43 @@
 //! `svg()` so they stay sharp at any size: the ink (one even-odd path whose holes are the belly,
 //! eyes and spots) over the belly layer.
 //!
-//! - [`Cauldron::app_mark`]: the app icon's tile, small, in the sidebar's top-left, standing up
-//!   off the frame with a fake-3D ledge under it (after Capy's and Hoplite's marks).
-//! - [`Cauldron::plain_mark`]: the ink alone, in one colour, above the new stream's chat box.
+//! - [`Cauldron::app_mark`]: the fish itself, in the sidebar's top-left, with a fake-3D side
+//!   under it. The tile with the gradient is the app icon only (exe, tray, installer).
+//! - [`Cauldron::plain_mark`]: the ink alone, in one quiet colour, above the new stream's box.
 
 use super::*;
 
 const INK: &str = "brand/pufferfish-plain.svg";
 const BELLY: &str = "brand/pufferfish-belly.svg";
 
-/// The tile's corner radius at `size` (420 of 1792 in the drawing).
-fn tile_r(size: f32) -> f32 {
-    size * 420.0 / 1792.0
-}
-
 fn layer(path: &'static str, size: f32, color: Hsla) -> Svg {
     svg().path(path).absolute().left_0().top_0().size(px(size)).text_color(color)
 }
 
+/// The whole fish (ink and belly) in one colour, `dy` px down: a slice of its extruded side.
+fn slab(size: f32, dy: f32, color: Hsla) -> Div {
+    div().absolute().left_0().top(px(dy)).size(px(size)).child(layer(BELLY, size, color)).child(layer(INK, size, color))
+}
+
 impl Cauldron {
-    /// The pufferfish tile at `size`, raised: a darker lavender ledge under it reads as the tile's
-    /// side, a soft shadow under that sets it on the frame, and a thin light along its top edge
-    /// rounds the face.
+    /// Charles's pufferfish as he drew it (ink and cream), standing up off the frame: under it a
+    /// lavender side, a few slices deep and darker toward the bottom, then a faint contact shadow,
+    /// so it reads as a chunky 3D badge (after Capy's and Hoplite's marks). The app icon's tile is
+    /// for the app icon only (Charles, 10 Dec).
     pub(super) fn app_mark(&self, size: f32, pal: &'static Palette) -> Div {
         let dark = pal.panel.0 < 0x80;
-        let r = tile_r(size);
-        let depth = (size / 11.0).round().max(1.0);
-        let ledge = div()
-            .absolute()
-            .left_0()
-            .top(px(depth))
-            .size(px(size))
-            .rounded(px(r))
-            .bg(rgb(0x8d6cc9))
-            .shadow(vec![BoxShadow { color: hsla(0., 0., 0., if dark { 0.55 } else { 0.22 }), offset: point(px(0.), px(depth + 1.0)), blur_radius: px(depth * 2.5), spread_radius: px(0.), inset: false }]);
-        // Charles's gradient: cream at the top left to lavender at the bottom right.
-        let fish = size * 0.86;
-        let at = (size - fish) / 2.0;
-        let face = div()
-            .absolute()
-            .left_0()
-            .top_0()
-            .size(px(size))
-            .rounded(px(r))
-            .bg(linear_gradient(135., linear_color_stop(rgb(0xfffff6), 0.), linear_color_stop(rgb(0xc4a2f8), 1.)))
-            .shadow(vec![
-                BoxShadow { color: hsla(0., 0., 1., 0.8), offset: point(px(0.), px(1.)), blur_radius: px(0.5), spread_radius: px(0.), inset: true },
-                BoxShadow { color: hsla(270. / 360., 0.5, 0.3, 0.2), offset: point(px(0.), px(-1.)), blur_radius: px(1.), spread_radius: px(0.), inset: true },
-            ])
-            .child(div().absolute().left(px(at)).top(px(at)).size(px(fish)).child(layer(BELLY, fish, rgb(0xfdf8f5).into())).child(layer(INK, fish, rgb(0x070707).into())));
-        div().relative().flex_none().w(px(size)).h(px(size + depth)).child(ledge).child(face)
+        let depth = (size / 10.0).round().max(2.0);
+        let mut m = div().relative().flex_none().w(px(size)).h(px(size + depth + 1.0));
+        // The contact shadow, one slice under the side.
+        m = m.child(slab(size, depth + 1.0, hsla(0., 0., 0., if dark { 0.45 } else { 0.18 })));
+        let steps = depth as usize;
+        for k in (1..=steps).rev() {
+            // Deepest slice darkest: #6f52a8 at the bottom up to #9b7fd8 under the face.
+            let t = k as f32 / steps as f32;
+            let l = 0.66 - 0.16 * t;
+            m = m.child(slab(size, k as f32, hsla(265. / 360., 0.48, l, 1.0)));
+        }
+        m.child(layer(BELLY, size, rgb(0xfdf8f5).into())).child(layer(INK, size, rgb(0x070707).into()))
     }
 
     /// The pufferfish in one flat colour, `size` wide.

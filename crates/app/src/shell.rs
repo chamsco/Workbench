@@ -3358,7 +3358,7 @@ impl Render for Cauldron {
         // ---- Windows: the pufferfish in the sidebar's top row, alone (Charles, 10 Dec: no name)
         if let Some(tp) = s.title {
             let t = tp.rect;
-            root = root.child(abs(Rect::new(t.x, t.y + 2.0, 24.0, 28.0)).id("brand").opacity(tp.alpha).aria_label("Cauldron").child(self.app_mark(24.0, pal)));
+            root = root.child(abs(Rect::new(t.x - 2.0, t.y, 28.0, 32.0)).id("brand").opacity(tp.alpha).aria_label("Cauldron").child(self.app_mark(28.0, pal)));
         }
         // ---- search, in the sidebar's top row beside the sidebar button (the board's `.brand`)
         // On Windows the search button lives in the top bar and stay with it when the sidebar folds.

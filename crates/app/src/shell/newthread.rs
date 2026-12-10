@@ -636,7 +636,8 @@ impl Cauldron {
             .flex()
             .justify_center()
             .aria_label(heading_text)
-            .child(self.plain_mark(64., pal.fg).opacity(0.9))
+            // Quiet, not white (Charles, 10 Dec: "lighter, it's glaring").
+            .child(self.plain_mark(64., pal.fg).opacity(0.22))
             .test_support();
         let tray_open = self.start.route_menu == Some(super::subs::PickFor::New);
         let stacked = super::subs::tray_stacked();
