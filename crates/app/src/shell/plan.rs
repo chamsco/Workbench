@@ -120,8 +120,9 @@ impl Cauldron {
         let open = self.plan_open;
         let head = div()
             .id("plan-head")
-            .h(px(32.))
-            .px(px(10.))
+            .h(px(36.))
+            .pl(px(12.))
+            .pr(px(10.))
             .flex()
             .items_center()
             .gap(px(8.))
@@ -140,17 +141,21 @@ impl Cauldron {
                 cx.notify();
             }))
             .test_support();
+        // The chat box's own surface and width (Charles, 10 Dec: the plan ran the whole card wide
+        // on the old look): the shell's face and lift, with the steps set into a panel like the
+        // editor's when it opens.
         let mut panel = div()
             .id("plan")
             .flex_none()
             .flex()
             .flex_col()
-            .rounded(px(radius::PANEL))
-            .border_1()
-            .border_color(c(pal.line))
-            // Frosted like the box under it, lifted the same way.
-            .bg(super::well_fill(self.painting, pal, super::backdrop::GLASS_COMPOSER))
-            .shadow(super::lift(super::Lift::Well, pal))
+            .w_full()
+            .max_w(px(super::thread::REPLY_W))
+            .mx_auto()
+            .button_face(pal)
+            .shadow(super::lift(super::Lift::Button, pal))
+            .rounded(px(super::newthread::CARD_R))
+            .px(px(6.))
             .child(head);
         if !open {
             return Some(panel.test_support().into_any_element());
@@ -236,9 +241,18 @@ impl Cauldron {
         // It drops down from its head when opened.
         let flips = self.plan_flips;
         let list = list.test_support().with_animation(SharedString::from(format!("plan-drop-{flips}")), super::motion::anim(200.), |d, t| d.max_h(px(220. * t)).opacity(t));
-        panel = panel.child(list);
         let note = if self.busy() { "A change to the step in progress goes now; any other waits for this turn to end." } else { "Edits go to the agent as your next message." };
-        panel = panel.child(div().px(px(12.)).pb(px(8.)).text_size(px(11.)).text_color(fg3).child(note));
+        let well = div()
+            .id("plan-well")
+            .flex()
+            .flex_col()
+            .pt(px(6.))
+            .rounded(px(super::newthread::PANEL_R))
+            .bg(super::well_fill(self.painting, pal, super::backdrop::GLASS_COMPOSER))
+            .shadow(super::lift(super::Lift::Well, pal))
+            .child(list)
+            .child(div().px(px(12.)).pb(px(8.)).text_size(px(11.)).text_color(fg3).child(note));
+        panel = panel.pb(px(6.)).child(well.test_support());
         Some(panel.test_support().into_any_element())
     }
 }

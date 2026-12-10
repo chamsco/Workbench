@@ -751,6 +751,7 @@ impl Cauldron {
                 if this
                     .update(cx, |c, cx| {
                         c.refresh();
+                        c.drain_queues();
                         c.auto_panel(cx);
                         cx.notify();
                     })
@@ -837,19 +838,18 @@ impl Cauldron {
         if let Some(dir) = self.thread.as_ref().filter(|t| t.id == id && self.auto_folder_open(t)).and_then(|_| super::newthread::auto_folder(&text, &Prefs::load().projects)) {
             self.point_stream_at(&id, Some(dir));
         }
-        let Some((_, chats)) = self.core.as_ref() else { return };
-        let chats = chats.clone();
+        // While the stream works, the message queues on top of the box (queue.rs) instead of
+        // being refused; it goes when the turn ends, or at once with Send now.
+        if self.busy() {
+            let files = std::mem::take(&mut self.reply_files);
+            self.queued.entry(id).or_default().push(super::queue::Queued { text, files });
+            self.send_error = None;
+            st.update(cx, |s, cx| s.set_value("", window, cx));
+            cx.notify();
+            return;
+        }
         // The files added with + go along (read first, so a bad one sends nothing).
-        let sent = (|| {
-            use base64::Engine;
-            let mut atts = Vec::new();
-            for p in &self.reply_files {
-                let name = p.file_name().map_or_else(|| "file".into(), |n| n.to_string_lossy().to_string());
-                let b = std::fs::read(p).map_err(|e| anyhow::anyhow!("Couldn't read {name}: {e}"))?;
-                atts.push(chats.attach(&id, &name, super::newthread::mime(&name), &base64::engine::general_purpose::STANDARD.encode(b))?);
-            }
-            chats.send(&id, &text, atts, None, self.mode_ctx())
-        })();
+        let sent = self.send_with_files(&id, &text, &self.reply_files);
         match sent {
             Ok(()) => {
                 self.send_error = None;
@@ -990,6 +990,9 @@ impl Cauldron {
                 }
             }))
             .child(dots)
+            // Queued messages sit on top, inside the shell (Charles, 10 Dec: "a notch on top ...
+            // connected to the chat box").
+            .children(self.queue_el(t, pal, cx))
             .children(head)
             .child(composer.test_support())
     }
@@ -1587,13 +1590,18 @@ impl Cauldron {
 
         // The stage bar: usage on the left. Tokens per thread are not in core, so cost only.
         let spent = cost(t);
+        // A pill like the account badges beside it (Charles, 10 Dec), under the box.
         let usage = div()
             .id("usage")
+            .h(px(22.))
             .flex()
+            .flex_none()
             .items_center()
             .gap(px(6.))
-            .pt(px(8.))
-            .px(px(2.))
+            .px(px(8.))
+            .rounded(px(radius::CONTROL))
+            .border_1()
+            .border_color(c(pal.line))
             .text_size(px(11.))
             .text_color(fg3)
             .font_features(tnum())
@@ -1683,7 +1691,9 @@ impl Cauldron {
                     .gap(px(6.))
                     // A real fade: the transcript dissolves into the card above the box. Not over a
                     // picture (the Harbour or the user's), where a band of the card's colour would cover it.
-                    .when_live(!self.painting && self.stream_bg.is_none(), |d| {
+                    // Nor with no card (the default since 10 Dec): the card's colour is not the frost behind,
+                    // so the fade showed as a hard band across the whole width.
+                    .when_live(!self.painting && self.stream_bg.is_none() && !super::card_flat(), |d| {
                         let bg = super::backdrop::card_bg(false, pal);
                         d.child(div().id("composer-fade").absolute().left_0().right_0().top(px(-40.)).h(px(40.)).bg(linear_gradient(180., linear_color_stop(bg.opacity(0.), 0.), linear_color_stop(bg, 1.))).test_support())
                     })
@@ -1693,7 +1703,8 @@ impl Cauldron {
                     .children(self.plan_el(t, pal, cx))
                     .child(composer.test_support()),
             )
-            .when_live(!short, |d| d.child(div().flex().items_end().justify_between().gap(px(8.)).child(usage).children(self.usage_badges(pal))))
+            // Under the box and as wide as it (Charles, 10 Dec: it sat at the card's far left).
+            .when_live(!short, |d| d.child(div().id("usage-row").w_full().max_w(px(REPLY_W)).mx_auto().px(px(8.)).mt(px(-2.)).flex().items_center().justify_between().gap(px(8.)).child(usage).children(self.usage_badges(pal).map(|b| b.pt(px(0.)))).test_support()))
             .into_any_element()
     }
 }
