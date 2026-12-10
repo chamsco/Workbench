@@ -49,7 +49,7 @@ pub fn serve(dir: &Path) -> std::io::Result<Served> {
             }
             let Ok(conn) = conn else { continue };
             let root = root.clone();
-            std::thread::spawn(move || answer(conn, &root));
+            std::thread::spawn(move || answer(conn, &root, port));
         }
     })?;
     Ok(Served { port, dir, stop })
@@ -93,19 +93,34 @@ fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn answer(mut conn: TcpStream, root: &Path) {
+/// Whether a request's Host is this server, so a page elsewhere cannot reach it through a
+/// rebound DNS name.
+pub fn host_ok(host: &str, port: u16) -> bool {
+    host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}")
+}
+
+fn answer(mut conn: TcpStream, root: &Path, port: u16) {
     let _ = conn.set_read_timeout(Some(Duration::from_secs(10)));
     let mut first = String::new();
+    let mut host: Option<String> = None;
     {
         let mut r = BufReader::new(&conn);
         if r.read_line(&mut first).is_err() {
             return;
         }
-        // The headers are not needed; read past them so the client sees a clean close.
         let mut line = String::new();
         while r.read_line(&mut line).is_ok_and(|n| n > 2) {
+            if let Some((k, v)) = line.split_once(':') {
+                if k.trim().eq_ignore_ascii_case("host") {
+                    host = Some(v.trim().to_string());
+                }
+            }
             line.clear();
         }
+    }
+    if !host.is_some_and(|h| host_ok(&h, port)) {
+        let _ = conn.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        return;
     }
     let mut it = first.split_whitespace();
     let (method, path) = (it.next().unwrap_or(""), it.next().unwrap_or("/"));

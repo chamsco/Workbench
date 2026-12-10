@@ -67,11 +67,14 @@ pub(super) fn web_apps(parts: &[Part], text: &str, project: Option<&Path>, durin
     }
     // One card per folder, on its index.html when it has one.
     pages.sort_by_key(|p| p.file_name().is_none_or(|n| !n.eq_ignore_ascii_case("index.html")));
+    // Play serves the page's whole folder, so only a page inside the stream's own folder gets a
+    // card: a path the reply merely names (a note in Documents, a home folder) must not be served.
+    let Some(root) = project.and_then(|d| d.canonicalize().ok()) else { return out };
     let mut dirs: Vec<PathBuf> = Vec::new();
     for p in pages {
         let (Some(dir), Some(file)) = (p.parent(), p.file_name()) else { continue };
-        let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
-        if dirs.contains(&dir) {
+        let Ok(dir) = dir.canonicalize() else { continue };
+        if !dir.starts_with(&root) || dirs.contains(&dir) {
             continue;
         }
         dirs.push(dir.clone());
@@ -214,12 +217,15 @@ mod tests {
         std::fs::create_dir_all(d.join("game")).unwrap();
         std::fs::write(d.join("game/index.html"), "<html><title>Pong</title></html>").unwrap();
         let linked = format!("Built it in [index.html]({}).", d.join("game/index.html").display());
-        let apps = web_apps(&[], &linked, None, 0..0);
+        let apps = web_apps(&[], &linked, Some(&d), 0..0);
         assert!(matches!(&apps[..], [WebApp { name, source: Source::Folder { entry, .. } }] if name == "Pong" && entry == "index.html"), "{apps:?}");
         let quiet = web_apps(&[], "Done.", Some(&d.join("game")), 0..u64::MAX);
         assert_eq!(quiet.len(), 1, "{quiet:?}");
         // An older page the reply did not touch is not this reply's app.
         assert!(web_apps(&[], "Done.", Some(&d.join("game")), u64::MAX - 1..u64::MAX).is_empty());
+        // Play serves the page's folder: a page outside the stream's folder must get no card.
+        std::fs::create_dir_all(d.join("stream")).unwrap();
+        assert!(web_apps(&[], &linked, Some(&d.join("stream")), 0..0).is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
 }
