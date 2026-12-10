@@ -391,6 +391,39 @@ impl Cauldron {
             );
         }
         col = col.child(row(("appearance", 2), "Frost".into(), "How much of the painting shows through the frame and sidebar. The cards keep their light glass.".into(), seg.test_support().into_any_element()));
+        // The sidebar's edge: the fading hairline alone (the default), or with the sidebar a
+        // shade darker (Charles, 10 Dec).
+        let mut seg = div().id("set-sidebar-edge").flex().gap(px(2.)).p(px(2.)).rounded(px(radius::CONTROL)).border_1().border_color(c(pal.line_strong));
+        for (i, name) in ["Hairline", "Hairline + shade"].into_iter().enumerate() {
+            let on = (i == 1) == self.sidebar_shade;
+            seg = seg.child(
+                div()
+                    .id(("sidebar-edge-opt", i))
+                    .h(px(24.))
+                    .px(px(10.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(radius::TAG))
+                    .cursor_pointer()
+                    .when_live(on, |d| d.bg(c(pal.selected)))
+                    .when_live(!on, |d| d.hover(|d| d.bg(c(pal.hover))))
+                    .aria_selected(on)
+                    .aria_label(name)
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if on { fg } else { fg2 })
+                    .child(name)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.sidebar_shade = i == 1;
+                        let mut p = Prefs::load();
+                        p.sidebar_shade = i == 1;
+                        p.save();
+                        cx.notify();
+                    }))
+                    .test_support(),
+            );
+        }
+        col = col.child(row(("appearance", 10), "Sidebar edge".into(), "A fading line between the sidebar and the rest, or the line with the sidebar a shade darker.".into(), seg.test_support().into_any_element()));
         // Windows only: the window controls as a slim strip across the top (the default), or in a
         // notch cut into the top-right card (Charles, 20 Nov).
         if platform() != cauldron_chrome::layout::Platform::Mac {

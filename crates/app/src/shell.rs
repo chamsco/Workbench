@@ -257,6 +257,8 @@ pub(crate) struct Cauldron {
     ask_answered: std::collections::HashSet<String>,
     fam_questions: std::collections::HashMap<String, Option<backspace_core::options::OptionSet>>,
     frost: backdrop::FrostLevel,
+    /// The sidebar a shade darker than the frame, besides the fading hairline (Settings).
+    sidebar_shade: bool,
     stream_bg: Option<std::path::PathBuf>,
     /// The picture that was behind the card, and when the new one started wiping over it.
     bg_wipe: Option<(Option<std::path::PathBuf>, std::time::Instant)>,
@@ -555,6 +557,7 @@ impl Cauldron {
         c.look_side = prefs.look.as_deref() == Some("floating-side");
         c.done_open = prefs.streams_show_done;
         c.frost = backdrop::FrostLevel::from_pref(&prefs);
+        c.sidebar_shade = prefs.sidebar_shade;
         set_notch(prefs.window_style.as_deref() == Some("notch"));
         if c.painting {
             Self::warm_glass(cx);
@@ -794,7 +797,7 @@ impl Cauldron {
     }
 
     pub(crate) fn new() -> Self {
-        Cauldron { motion: ShellMotion::default(), section: 0, section_from: 0.0, section_since: None, swap: None, action_since: None, busy_shown: false, open_since: None, bubble_since: None, mine_for: None, mine_n_shown: 0, drawer_last: Some(Panel::Highlights), sidebar_open: true, drawer: None, support_tabs: vec![Panel::Highlights], support_pinned: vec![Panel::Highlights], support_menu: false, support_data: Default::default(), diff_since: None, restore_ask: false, files_open: Default::default(), painting: false, glass: Default::default(), plane: Default::default(), mark_ticker: None, ask_hover: false, ask_open: None, ask_answered: Default::default(), fam_questions: Default::default(), frost: backdrop::FrostLevel::Heavy, stream_bg: None, bg_wipe: None, stream_menu: None, closed_sides: Default::default(), sides_folded: Default::default(), groups_folded: Default::default(), done_open: true, snooze_open: false, done_card: Default::default(), ask_card: Default::default(), board: Default::default(), archive_open: false, color_target: theme::Target::Sidebar, hex_input: None, theme_mode: String::new(), root_focus: None, plan: false, open_in_menu: false, open_in: thread::OpenIn::Folder, search_open: false, spot: None, sfilter: Default::default(), sfilter_open: false, restart: None, crash: if cfg!(test) { None } else { backspace_core::crash::pending() }, lib_open: Default::default(), indent: false, indent_run: (0.0, None), indent_to: 0.0, sidebar_w: metric::SIDEBAR_W, look_float: false, look_side: false, sidebar_drag: None, support_w: 0.0, support_drag: None, link: None, link_menu: None, link_hover: Default::default(), browser: Default::default(), browser_slot: Default::default(), usage: Default::default(), usage_page: false, section_page: false, pages: Default::default(), usage_hover: false, usage_card_hover: false, settings: None, accounts_file: None, terminal: false, term_blocks: Vec::new(), term_runs: Default::default(), term_cache: Default::default(), act_open: Default::default(), fold_at: Default::default(), auto: Default::default(), act_tick: None, term_input: None, term_note: None, term_scroll: ScrollHandle::new(), panes: Split::default(), layout_since: None, pane_drag: None, pane_content: [panes::Content::Thread, panes::Content::Empty, panes::Content::Empty], pane_focus: Vec::new(), thread_box: std::cell::Cell::new((0.0, 0.0)), transcript_scroll: ScrollHandle::new(), transcript_seen: Default::default(), transcript_fit: Default::default(), paced: Default::default(), pace_behind: Default::default(), unfurls: Default::default(), coordinator: None, familiar: None, fam_views: Vec::new(), fam_live: Vec::new(), fam_watch: Vec::new(), fam_driving: Default::default(), fam_error: None, fam_composer: None, fam_fixture: false, inbox: Vec::new(), inbox_open: false, update: Default::default(), update_open: false, cli_rows: Vec::new(), inbox_toast: None, fam_from: (0.0, 0.0), fam_to: None, fam_since: None, fam_hl: 0, agents: Vec::new(), idle: Vec::new(), active: 0, reveal: false, tab_window: 0, wheel: 0.0, tab_menu: false, tab_slide: Default::default(), tab_focus: None, tip: None, tip_shown: false, tip_warm_until: None, tip_wait: None, tab_first: 0, threads: Threads::Ready(Vec::new()), selected: None, query: String::new(), search: None, list_focus: None, core: None, watch: None, open: None, thread: None, steps: Default::default(), composer: None, send_error: None, start: Default::default(), err_open: Default::default(), side_root: None, sides: Vec::new(), side_win: false, side_input: None, side_ctx: Default::default(), block_hover: None, bar_hover: false, block_menu: None, sel: None, copied: None, ask: false, reply_files: Vec::new(), slash_sel: 0, slash_closed: false, slash_cmds: Default::default(), plan_open: false, plan_flips: 0, chip_menu: None, plan_hover: None, plan_edit: None, autos: Default::default(), agent_open: None, autos_page: false, session_pick: None, image_view: None, map_pick: None, map_hover: false, flow_edit: None }
+        Cauldron { motion: ShellMotion::default(), section: 0, section_from: 0.0, section_since: None, swap: None, action_since: None, busy_shown: false, open_since: None, bubble_since: None, mine_for: None, mine_n_shown: 0, drawer_last: Some(Panel::Highlights), sidebar_open: true, drawer: None, support_tabs: vec![Panel::Highlights], support_pinned: vec![Panel::Highlights], support_menu: false, support_data: Default::default(), diff_since: None, restore_ask: false, files_open: Default::default(), painting: false, glass: Default::default(), plane: Default::default(), mark_ticker: None, ask_hover: false, ask_open: None, ask_answered: Default::default(), fam_questions: Default::default(), frost: backdrop::FrostLevel::Heavy, sidebar_shade: false, stream_bg: None, bg_wipe: None, stream_menu: None, closed_sides: Default::default(), sides_folded: Default::default(), groups_folded: Default::default(), done_open: true, snooze_open: false, done_card: Default::default(), ask_card: Default::default(), board: Default::default(), archive_open: false, color_target: theme::Target::Sidebar, hex_input: None, theme_mode: String::new(), root_focus: None, plan: false, open_in_menu: false, open_in: thread::OpenIn::Folder, search_open: false, spot: None, sfilter: Default::default(), sfilter_open: false, restart: None, crash: if cfg!(test) { None } else { backspace_core::crash::pending() }, lib_open: Default::default(), indent: false, indent_run: (0.0, None), indent_to: 0.0, sidebar_w: metric::SIDEBAR_W, look_float: false, look_side: false, sidebar_drag: None, support_w: 0.0, support_drag: None, link: None, link_menu: None, link_hover: Default::default(), browser: Default::default(), browser_slot: Default::default(), usage: Default::default(), usage_page: false, section_page: false, pages: Default::default(), usage_hover: false, usage_card_hover: false, settings: None, accounts_file: None, terminal: false, term_blocks: Vec::new(), term_runs: Default::default(), term_cache: Default::default(), act_open: Default::default(), fold_at: Default::default(), auto: Default::default(), act_tick: None, term_input: None, term_note: None, term_scroll: ScrollHandle::new(), panes: Split::default(), layout_since: None, pane_drag: None, pane_content: [panes::Content::Thread, panes::Content::Empty, panes::Content::Empty], pane_focus: Vec::new(), thread_box: std::cell::Cell::new((0.0, 0.0)), transcript_scroll: ScrollHandle::new(), transcript_seen: Default::default(), transcript_fit: Default::default(), paced: Default::default(), pace_behind: Default::default(), unfurls: Default::default(), coordinator: None, familiar: None, fam_views: Vec::new(), fam_live: Vec::new(), fam_watch: Vec::new(), fam_driving: Default::default(), fam_error: None, fam_composer: None, fam_fixture: false, inbox: Vec::new(), inbox_open: false, update: Default::default(), update_open: false, cli_rows: Vec::new(), inbox_toast: None, fam_from: (0.0, 0.0), fam_to: None, fam_since: None, fam_hl: 0, agents: Vec::new(), idle: Vec::new(), active: 0, reveal: false, tab_window: 0, wheel: 0.0, tab_menu: false, tab_slide: Default::default(), tab_focus: None, tip: None, tip_shown: false, tip_warm_until: None, tip_wait: None, tab_first: 0, threads: Threads::Ready(Vec::new()), selected: None, query: String::new(), search: None, list_focus: None, core: None, watch: None, open: None, thread: None, steps: Default::default(), composer: None, send_error: None, start: Default::default(), err_open: Default::default(), side_root: None, sides: Vec::new(), side_win: false, side_input: None, side_ctx: Default::default(), block_hover: None, bar_hover: false, block_menu: None, sel: None, copied: None, ask: false, reply_files: Vec::new(), slash_sel: 0, slash_closed: false, slash_cmds: Default::default(), plan_open: false, plan_flips: 0, chip_menu: None, plan_hover: None, plan_edit: None, autos: Default::default(), agent_open: None, autos_page: false, session_pick: None, image_view: None, map_pick: None, map_hover: false, flow_edit: None }
     }
 
     /// Opens core off the main thread (the sidebar shows Loading meanwhile), then keeps the thread
@@ -2508,32 +2511,19 @@ impl Render for Cauldron {
             }
         }
 
-        // ---- the sidebar's separation from the rest, with no card (Charles, 10 Dec asked to see
-        // options): `CAULDRON_SEP=line|fade|tint|top|bar`. None by default until one is chosen.
+        // ---- the sidebar's separation from the rest, with no card (Charles, 10 Dec): a hairline
+        // that fades out at the top and bottom, and, as a setting, the sidebar a shade darker.
         if card_flat() && self.settings.is_none() {
-            if let (Some(sp), Ok(kind)) = (s.sidebar.filter(|sp| sp.rect.w > 0.0), std::env::var("CAULDRON_SEP")) {
+            if let Some(sp) = s.sidebar.filter(|sp| sp.rect.w > 0.0) {
                 let x = ((sp.rect.right() + s.main.x) / 2.0).floor();
                 let hair = ca(pal.fg, if dark { 0.10 } else { 0.12 });
-                let shade = if dark { hsla(0., 0., 0., 0.35) } else { hsla(0., 0., 1., 0.45) };
-                match kind.as_str() {
-                    "line" => root = root.child(abs(Rect::new(x, 0.0, 1.0, h)).id("side-sep").bg(hair)),
-                    "fade" => {
-                        let clear = Hsla { a: 0.0, ..hair };
-                        root = root.child(abs(Rect::new(x, 0.0, 1.0, h / 2.0)).id("side-sep").bg(linear_gradient(180., linear_color_stop(clear, 0.), linear_color_stop(hair, 1.))));
-                        root = root.child(abs(Rect::new(x, h / 2.0, 1.0, h / 2.0)).bg(linear_gradient(180., linear_color_stop(hair, 0.), linear_color_stop(clear, 1.))));
-                    }
-                    "tint" => root = root.child(abs(Rect::new(0.0, 0.0, x, h)).id("side-sep").bg(shade)),
-                    // The top bar across the rest of the window in the sidebar's darker shade, and
-                    // the hairline down the sidebar's edge under it.
-                    "bar" => {
-                        let top = s.main.y + metric::HEAD_H;
-                        root = root.child(abs(Rect::new(x, 0.0, w - x, top)).id("side-sep").bg(shade));
-                        root = root.child(abs(Rect::new(x, top, w - x, 1.0)).bg(hair));
-                        root = root.child(abs(Rect::new(x, top, 1.0, h - top)).bg(hair));
-                    }
-                    "top" => root = root.child(abs(Rect::new(x, s.main.y + metric::HEAD_H, w - x, 1.0)).id("side-sep").bg(hair)),
-                    _ => {}
+                if self.sidebar_shade {
+                    let shade = if dark { hsla(0., 0., 0., 0.35) } else { hsla(0., 0., 0., 0.05) };
+                    root = root.child(abs(Rect::new(0.0, 0.0, x, h)).id("side-shade").bg(shade).test_support());
                 }
+                let clear = Hsla { a: 0.0, ..hair };
+                root = root.child(abs(Rect::new(x, 0.0, 1.0, h / 2.0)).id("side-sep").bg(linear_gradient(180., linear_color_stop(clear, 0.), linear_color_stop(hair, 1.))).test_support());
+                root = root.child(abs(Rect::new(x, h / 2.0, 1.0, h / 2.0)).bg(linear_gradient(180., linear_color_stop(hair, 0.), linear_color_stop(clear, 1.))));
             }
         }
 
@@ -3734,6 +3724,31 @@ mod tests {
             })
             .unwrap();
         }
+    }
+
+    /// With no card (Charles, 10 Dec): a line that fades out at the top and bottom parts the
+    /// sidebar from the stream; Settings can also shade the sidebar a little darker.
+    #[gpui_kit::test]
+    fn a_fading_line_parts_the_sidebar_and_the_shade_is_a_setting(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        cx.update(|cx| cx.set_reduce_motion(true));
+        let handle = cx.add_window(|_, _| Cauldron { open: Some("s".into()), ..Cauldron::new() });
+        cx.simulate_window_resize(handle.into(), size(px(W), px(H)));
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            let (sep, side, main) = (rect(window, "side-sep"), rect(window, "sidebar"), rect(window, "main"));
+            assert!(sep.x >= side.right() && sep.x <= main.x, "the line sits in the gap between sidebar and stream");
+            assert!(window.try_find("side-shade").is_none(), "the sidebar keeps the frame's shade by default");
+        })
+        .unwrap();
+        handle.update(cx, |c, _, _| c.sidebar_shade = true).unwrap();
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("side-sep").is_some(), "the line stays");
+            let (shade, sep) = (rect(window, "side-shade"), rect(window, "side-sep"));
+            assert!(shade.x == 0.0 && shade.right() == sep.x, "the shade covers the sidebar up to the line");
+        })
+        .unwrap();
     }
 
     /// The support card (Tight tiles rule 2): a rail button opens it on that panel and adds its tab;

@@ -103,6 +103,9 @@ pub struct Prefs {
     pub stream_dim: Option<String>,
     /// Cauldron: how frosted the frame and sidebar are, "light", "medium" or "heavy". None: heavy.
     pub frost: Option<String>,
+    /// Cauldron: the sidebar a shade darker than the frame, on top of the fading hairline
+    /// between them. False: the hairline alone.
+    pub sidebar_shade: bool,
     /// Cauldron on Windows: "notch" puts the caption buttons in a notch in the top-right card;
     /// None (or anything else) is the slim top strip.
     pub window_style: Option<String>,
@@ -205,6 +208,7 @@ impl Default for Prefs {
             stream_bg: None,
             stream_dim: None,
             frost: None,
+            sidebar_shade: false,
             window_style: None,
             model_tray: None,
             look: None,
