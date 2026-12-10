@@ -5,7 +5,7 @@
 //! `tests/golden/wireframe.json`: no top bar, the sidebar flat on the frame, the stream card and the
 //! support card as tight tiles 4px apart, the terminal docked under the stream. The quick-button
 //! rail is gone (Charles, 9 Dec): panels open from a + or by themselves, as tabs. On Windows a slim strip runs across the top of the window on
-//! the frame (Charles, 20 Nov, option B): sidebar button, search, inbox, "N needs you" and the
+//! the frame (Charles, 20 Nov, option B): sidebar button, search, "N needs you" and the
 //! caption buttons, with the tabs and tools staying in the stream card's header. The old
 //! notch is an Appearance option ([`Platform::WindowsNotch`]): no strip, the caption buttons in
 //! a notch cut into the rightmost card's top-right. macOS has neither.
@@ -70,16 +70,15 @@ pub struct Shell {
     pub pill: Option<Rect>,
     /// Windows: minimise, maximise, close (at the strip's right end, or inside the notch).
     pub caps: Option<Rect>,
-    /// The sidebar's search and inbox buttons: beside the sidebar button (left of it in the
-    /// sidebar's top row; right of it in the Windows bar).
+    /// The sidebar's search button: beside the sidebar button (left of it in the sidebar's top
+    /// row; right of it in the Windows bar).
     pub search_button: Rect,
-    pub bell_button: Rect,
     /// macOS: the traffic lights, in the sidebar's top row or the stream header.
     pub lights: Option<Rect>,
     pub sidebar_button: Rect,
     /// macOS with the sidebar folded: New stream, between the sidebar button and the tabs.
     pub new_button: Option<Rect>,
-    /// Windows with the sidebar open: the logo and the name in the sidebar's top row.
+    /// Windows with the sidebar open: the pufferfish logo, alone, in the sidebar's top row.
     pub title: Option<Rect>,
     /// The tab row in the stream header, up to the header's tools on the right.
     pub tabs: Rect,
@@ -243,23 +242,21 @@ fn layout_at(w: f32, h: f32, state: ShellState, platform: Platform, frame: f32, 
     // The header row: 6px in from the card's top and left.
     let row_y = main.y + HEAD_IN;
     let (lights, sidebar_button, new_button, title, tabs_x) = match (sidebar, platform) {
-        // The strip's left end holds the sidebar button, search and inbox, open or folded.
-        // With the sidebar folded the stream card reaches the strip's buttons, so its tabs
-        // start after them (search and inbox end at 110).
-        // Windows, folded: the sidebar button, search and inbox join the card's top-left.
+        // Windows, folded: the sidebar button and search join the card's top-left, and the
+        // tabs start after them.
         (None, Platform::Windows) => {
             let sbtn = Rect::new(main.x + HEAD_IN, row_y, SBTN, SBTN);
-            (None, sbtn, None, None, sbtn.x + 72.0 + SBTN + 10.0)
+            (None, sbtn, None, None, sbtn.x + 36.0 + SBTN + 10.0)
         }
         (Some(sb), _) if slim => {
             let lights = (!windows).then(|| Rect::new(sb.x + 12.0, sb.y + 17.0, LIGHTS_W, LIGHTS_H));
             let sbtn = Rect::new(main.x + HEAD_IN, row_y, SBTN, SBTN);
-            (lights, sbtn, None, None, sbtn.x + 72.0 + SBTN + 10.0)
+            (lights, sbtn, None, None, sbtn.x + 36.0 + SBTN + 10.0)
         }
         // Open: the sidebar's top row holds the lights or the logo, then search and the button.
         (Some(sb), _) => {
             let lights = (!windows).then(|| Rect::new(sb.x + 12.0, sb.y + 17.0, LIGHTS_W, LIGHTS_H));
-            let title = windows.then(|| Rect::new(sb.x + 16.0, sb.y + 9.0, 96.0, SBTN));
+            let title = windows.then(|| Rect::new(sb.x + 14.0, sb.y + 9.0, SBTN, SBTN));
             (lights, Rect::new(sb.right() - 40.0, sb.y + 9.0, SBTN, SBTN), None, title, main.x + HEAD_IN)
         }
         // macOS folded: lights, sidebar button, New stream, tabs.
@@ -275,10 +272,10 @@ fn layout_at(w: f32, h: f32, state: ShellState, platform: Platform, frame: f32, 
             (None, sbtn, None, None, sbtn.right() + 15.0)
         }
     };
-    let (search_button, bell_button) = if (platform == Platform::Windows && sidebar.is_none()) || slim {
-        (Rect::new(sidebar_button.x + 36.0, sidebar_button.y, SBTN, SBTN), Rect::new(sidebar_button.x + 72.0, sidebar_button.y, SBTN, SBTN))
+    let search_button = if (platform == Platform::Windows && sidebar.is_none()) || slim {
+        Rect::new(sidebar_button.x + 36.0, sidebar_button.y, SBTN, SBTN)
     } else {
-        (Rect::new(sidebar_button.x - 36.0, sidebar_button.y, SBTN, SBTN), Rect::new(sidebar_button.x - 72.0, sidebar_button.y, SBTN, SBTN))
+        Rect::new(sidebar_button.x - 36.0, sidebar_button.y, SBTN, SBTN)
     };
     let notch_room = if notch.is_some() && support.is_none() {
         NOTCH_W + HEAD_GAP
@@ -292,7 +289,7 @@ fn layout_at(w: f32, h: f32, state: ShellState, platform: Platform, frame: f32, 
         (tools, None, Rect::new(tabs_x, row_y, (tools.x - HEAD_GAP - tabs_x).max(0.0), TAB_H))
     };
 
-    Shell { effective: state, sidebar, main, dock, support, bar, notch, pill, caps, search_button, bell_button, lights, sidebar_button, new_button, title, tabs, tools }
+    Shell { effective: state, sidebar, main, dock, support, bar, notch, pill, caps, search_button, lights, sidebar_button, new_button, title, tabs, tools }
 }
 
 /// The state that actually fits: the stream column keeps [`metric::MAIN_MIN_W`], so the support

@@ -106,7 +106,7 @@ The product is **Cauldron**, and that is the name users see. The repository is *
 | `crates/chrome` | Window chrome contract: design tokens and the shell layout solver |
 | `crates/core` | The harness: chats and streams, flow, board, planner, tickets, worktrees, router, tools, memory, sandbox, traces, updates |
 | `crates/runner` | One turn on any CLI, model API or A2A agent. MIT, and reusable on its own |
-| `crates/platform` | Shared services: the typed event bus and the notification inbox |
+| `crates/platform` | Shared services: the typed event bus |
 | `crates/decision` | Typed decisions and the cost ladder |
 | `crates/colony` | Durable, chat-addressable workspaces for agents |
 | `crates/engine` | Brainpowr Engine: runs GGUF models through a pinned llama.cpp |

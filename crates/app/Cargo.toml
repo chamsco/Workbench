@@ -34,6 +34,10 @@ wry = "0.57"
 # Linux would need a GTK loop under GPUI, so it is left out there and closing quits.
 tray-icon = "0.26"
 
+# The exe's icon (build.rs).
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
 [target.'cfg(windows)'.dependencies]
 # Hiding and showing the window behind the tray icon.
 raw-window-handle = "0.6"
