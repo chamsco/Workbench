@@ -626,7 +626,7 @@ impl Cauldron {
             .test_support();
         // What the box says under it: why Start waits, a refusal, or a machine's answer.
         let line = |id: &'static str, text: String, col: Hsla| div().id(id).mt(px(10.)).px(px(6.)).text_size(px(12.)).line_height(px(17.)).text_color(col).aria_label(text.clone()).child(text).test_support();
-        // The pufferfish, plain, above the box in place of a question (Charles, 10 Dec); the
+        // The bunny, plain, above the box in place of a question (Charles, 10 Dec); the
         // question stays as what it says to a screen reader. Chat or Canvas is the stream
         // header's switch once the stream runs.
         let heading_text = if self.start.familiar { "What should a mission take on?" } else { "What should Cauldron work on?" };

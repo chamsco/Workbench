@@ -3417,7 +3417,7 @@ impl Render for Cauldron {
         if let Some(bar) = s.bar {
             root = root.child(pane("bar", bar).window_control_area(WindowControlArea::Drag).test_support());
         }
-        // ---- Windows: the pufferfish in the sidebar's top row, alone (Charles, 10 Dec: no name)
+        // ---- Windows: the bunny in the sidebar's top row, alone (Charles, 10 Dec: no name)
         if let Some(tp) = s.title {
             let t = tp.rect;
             root = root.child(abs(Rect::new(t.x - 2.0, t.y, 28.0, 32.0)).id("brand").opacity(tp.alpha).aria_label("Cauldron").child(self.app_mark(28.0, pal)));

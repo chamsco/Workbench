@@ -88,9 +88,9 @@ mod tray {
     const OPEN: &str = "cauldron-open";
     const QUIT: &str = "cauldron-quit";
 
-    /// The pufferfish tile at 32 px (tools/brand/build.py), as the app icon has it.
+    /// The bunny tile at 32 px (tools/brand/build.py), as the app icon has it.
     fn icon() -> Option<Icon> {
-        let img = image::load_from_memory_with_format(include_bytes!("../assets/brand/pufferfish-tray.png"), image::ImageFormat::Png).ok()?.into_rgba8();
+        let img = image::load_from_memory_with_format(include_bytes!("../assets/brand/bunny-tray.png"), image::ImageFormat::Png).ok()?.into_rgba8();
         let (w, h) = img.dimensions();
         Icon::from_rgba(img.into_raw(), w, h).ok()
     }

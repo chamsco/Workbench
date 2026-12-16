@@ -1,6 +1,6 @@
 //! Windows gives the main thread 1 MB of stack. GPUI lays out the whole window on it, and an
 //! unoptimised build of the thread view needs more, so the app asks for 8 MB as macOS gives.
-//! On Windows it also embeds the pufferfish (installer/windows/cauldron.ico) as the exe's icon,
+//! On Windows it also embeds the bunny (installer/windows/cauldron.ico) as the exe's icon,
 //! resource 1, which GPUI loads for the window and the taskbar.
 fn main() {
     println!("cargo:rerun-if-changed=../../installer/windows/cauldron.ico");
