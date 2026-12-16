@@ -78,7 +78,7 @@ pub struct Shell {
     pub sidebar_button: Rect,
     /// macOS with the sidebar folded: New stream, between the sidebar button and the tabs.
     pub new_button: Option<Rect>,
-    /// Windows with the sidebar open: the pufferfish logo, alone, in the sidebar's top row.
+    /// Windows with the sidebar open: the bunny logo, alone, in the sidebar's top row.
     pub title: Option<Rect>,
     /// The tab row in the stream header, up to the header's tools on the right.
     pub tabs: Rect,

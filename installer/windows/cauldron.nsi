@@ -24,7 +24,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
 !define MUI_ABORTWARNING
-; The pufferfish (tools/brand/build.py), on the installer and the uninstaller. NSIS finds a
+; The bunny (tools/brand/build.py), on the installer and the uninstaller. NSIS finds a
 ; relative path from this script's folder.
 !define MUI_ICON "cauldron.ico"
 !define MUI_UNICON "cauldron.ico"

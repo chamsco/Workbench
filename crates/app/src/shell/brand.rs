@@ -1,16 +1,16 @@
-//! The pufferfish (Charles, 10 Dec 2026): Cauldron's mark, in place of the name. The SVGs are
-//! built by `tools/brand/build.py` from Charles's drawing into `assets/brand/`, and drawn with
-//! `svg()` so they stay sharp at any size: the ink (one even-odd path whose holes are the belly,
-//! eyes and spots) over the belly layer.
+//! The bunny (Charles, 16 Dec 2026, replacing the 10 Dec pufferfish): Cauldron's mark, in place
+//! of the name. The SVGs are built by `tools/brand/build.py` from Charles's bunny icon into
+//! `assets/brand/`, and drawn with `svg()` so they stay sharp at any size: the ink (one even-odd
+//! path whose holes are the face and ears) over the face layer.
 //!
-//! - [`Cauldron::app_mark`]: the fish itself, in the sidebar's top-left, with a fake-3D side
+//! - [`Cauldron::app_mark`]: the bunny itself, no background, in the sidebar's top-left, with a fake-3D side
 //!   under it. The tile with the gradient is the app icon only (exe, tray, installer).
 //! - [`Cauldron::plain_mark`]: the ink alone, in one quiet colour, above the new stream's box.
 
 use super::*;
 
-const INK: &str = "brand/pufferfish-plain.svg";
-const BELLY: &str = "brand/pufferfish-belly.svg";
+const INK: &str = "brand/bunny-plain.svg";
+const BELLY: &str = "brand/bunny-belly.svg";
 
 fn layer(path: &'static str, size: f32, color: Hsla) -> Svg {
     svg().path(path).absolute().left_0().top_0().size(px(size)).text_color(color)
@@ -22,7 +22,7 @@ fn slab(size: f32, dy: f32, color: Hsla) -> Div {
 }
 
 impl Cauldron {
-    /// Charles's pufferfish as he drew it (ink and cream), standing up off the frame: under it a
+    /// Charles's bunny as he drew it (ink and cream), standing up off the frame: under it a
     /// white side, a few slices deep and greyer toward the bottom, then a faint contact shadow,
     /// so it reads as a chunky 3D badge (after Capy's and Hoplite's marks). The app icon's tile is
     /// for the app icon only (Charles, 10 Dec).
@@ -42,7 +42,7 @@ impl Cauldron {
         m.child(layer(BELLY, size, rgb(0xfdf8f5).into())).child(layer(INK, size, rgb(0x070707).into()))
     }
 
-    /// The pufferfish in one flat colour, `size` wide.
+    /// The bunny in one flat colour, `size` wide.
     pub(super) fn plain_mark(&self, size: f32, ink: Rgb) -> Div {
         div().relative().flex_none().size(px(size)).child(layer(INK, size, c(ink)))
     }

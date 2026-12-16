@@ -123,10 +123,10 @@ pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        // The pufferfish's two layers (shell/brand.rs), each one colour so `svg()` can tint it.
+        // The bunny's two layers (shell/brand.rs), each one colour so `svg()` can tint it.
         match path {
-            "brand/pufferfish-plain.svg" => return Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/pufferfish-plain.svg")))),
-            "brand/pufferfish-belly.svg" => return Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/pufferfish-belly.svg")))),
+            "brand/bunny-plain.svg" => return Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/bunny-plain.svg")))),
+            "brand/bunny-belly.svg" => return Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/bunny-belly.svg")))),
             _ => {}
         }
         if let Some(name) = path
