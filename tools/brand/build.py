@@ -1,9 +1,9 @@
-"""Build Cauldron's bunny marks (Charles, 16 Dec 2026; the bunny replaces the pufferfish).
+"""Build Cauldron's bunny marks (Charles, 17 Dec 2026: the winking bunny, after the 16 Dec lop-eared one).
 
-Inputs, both made from Charles's bunny app icon:
-  bunny-paths.txt  `K <d>` (ink, #070707) and `W <d>` (face and ears, #FDF8F5): the mark traced
-                   from the icon, in a 2048-unit space
-  bunny-tile.png   the icon itself, cut out of its black frame (transparent corners), 1024 px
+Inputs, both from Charles's 17 Dec sheet (a pink glossy bunny and the same bunny in black outline):
+  bunny-paths.txt  `K <d>` (ink, #070707) and `W <d>` (face and ears, #FDF8F5): the outline bunny traced
+                   in a 2048-unit space
+  bunny-tile.png   the pink glossy bunny cut out of its white background, 1024 px
 Writes, into crates/app/assets/brand/:
   bunny.svg        the bunny in its own colours, no background
   bunny-plain.svg  the ink as one even-odd path in black (the app tints it): the plain mark, and
@@ -22,8 +22,8 @@ here = os.path.join(root, "tools", "brand")
 out = os.path.join(root, "crates", "app", "assets", "brand")
 lines = [l.split(" ", 1) for l in open(os.path.join(here, "bunny-paths.txt")).read().splitlines() if l.strip()]
 INK, BELLY = "#070707", "#FDF8F5"
-# A square round the bunny (it spans about x 233-1777, y 496-1563).
-MARK_VB = "205 230 1600 1600"
+# A square round the bunny (it spans about x 224-1722, y 99-1983).
+MARK_VB = "-7 61 1960 1960"
 
 
 def svg(vb, body):
