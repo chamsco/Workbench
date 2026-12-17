@@ -443,6 +443,33 @@ mod tests {
         (0..4usize).filter(|&i| window.try_find(("pane", i)).is_some()).count()
     }
 
+    /// Split panes are the chat's: with Canvas open the card holds one view and no layout button,
+    /// and the chat's split comes back when the chat is shown again (Charles, 10 Dec).
+    #[gpui_kit::test]
+    fn canvas_takes_the_whole_card_and_the_chats_panes_come_back(cx: &mut TestAppContext) {
+        let handle = open(cx);
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            window.click("layout", cx);
+            window.render_frame(cx);
+            assert_eq!(count(window), 2, "the chat has its split");
+        })
+        .unwrap();
+        handle.update(cx, |c, _, cx| c.set_stream_view(1, cx)).unwrap();
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(count(window), 0, "Canvas: one view, no panes");
+            assert!(window.try_find("layout").is_none(), "no layout button over Canvas");
+        })
+        .unwrap();
+        handle.update(cx, |c, _, cx| c.set_stream_view(0, cx)).unwrap();
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(count(window), 2, "back in the chat, its split is as it was");
+        })
+        .unwrap();
+    }
+
     /// The card head's layout button names the shape it switches to, and each click steps to the
     /// next of the six, the last back to one pane: never more than three panes.
     #[gpui_kit::test]
