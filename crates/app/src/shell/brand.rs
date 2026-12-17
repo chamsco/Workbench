@@ -29,8 +29,8 @@ impl Cauldron {
     /// for the app icon only (Charles, 10 Dec).
     pub(super) fn app_mark(&self, size: f32, pal: &'static Palette) -> Div {
         let dark = pal.panel.0 < 0x80;
-        let depth = (size / 8.0).round().max(3.0);
-        // The side leans right as it goes down (Charles, 17 Dec: "skewed to the right").
+        let depth = (size / 14.0).round().max(2.0);
+        // Thin (Charles, 17 Dec: "too thick"), and leaning right as it goes down ("skewed to the right").
         let lean = 0.6;
         let mut m = div().relative().flex_none().w(px(size + depth * lean + 1.0)).h(px(size + depth + 1.0));
         // The contact shadow, one slice past the side.
