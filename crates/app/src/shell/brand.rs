@@ -1,7 +1,7 @@
-//! The bunny (Charles, 16 Dec 2026, replacing the 10 Dec pufferfish): Cauldron's mark, in place
-//! of the name. The SVGs are built by `tools/brand/build.py` from Charles's bunny icon into
-//! `assets/brand/`, and drawn with `svg()` so they stay sharp at any size: the ink (one even-odd
-//! path whose holes are the face and ears) over the face layer.
+//! The bunny (Charles, 17 Dec 2026, the winking one; it replaced the pufferfish on 16 Dec):
+//! Cauldron's mark, in place of the name. The SVGs are built by `tools/brand/build.py` from
+//! Charles's outline bunny into `assets/brand/`, and drawn with `svg()` so they stay sharp at any
+//! size: the ink (one even-odd path whose holes are the face and ears) over the face layer.
 //!
 //! - [`Cauldron::app_mark`]: the bunny itself, no background, in the sidebar's top-left, with a fake-3D side
 //!   under it. The tile with the gradient is the app icon only (exe, tray, installer).
