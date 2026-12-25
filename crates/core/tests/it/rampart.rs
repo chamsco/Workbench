@@ -886,8 +886,8 @@ fn builder_cannot_change_a_sealed_test() {
             _ => say("I give up"),
         }
     };
-    // The sandbox already stops bash from rewriting a sealed test (sandbox.rs
-    // tests that); with it off, the hash lock on delivery is what catches it.
+    // The sandbox stops bash from rewriting a sealed test (the next test); with
+    // it off, the hash lock on delivery is what catches it.
     let (m, h, _ws) = to_suite("tamper", worker, "[rampart]\nspot_checks = 0\n\n[sandbox]\nmode = \"off\"\n");
     let s = wait(&h, "the worker to finish", |s| s.agents.iter().any(|a| a.kind == AgentKind::Worker && matches!(a.status, AgentStatus::Failed | AgentStatus::Approved)) && idle(s));
     let w = worker_reqs(&m).into_iter().max_by_key(|r| results(r).len()).unwrap();
@@ -895,6 +895,29 @@ fn builder_cannot_change_a_sealed_test() {
     assert!(r[0].to_lowercase().contains("sealed") && r[0].contains("tests/a1.sh"), "the write is refused: {}", r[0]);
     assert!(r[3].to_lowercase().contains("sealed") && r[3].contains("tests/a1.sh") && r[3].to_lowercase().contains("changed"), "the delivery is refused: {}", r[3]);
     assert_ne!(s.tickets[0].state, TicketState::Done);
+}
+
+/// The harness hands the sealed files to the sandbox: bash cannot rewrite one, so the delivery
+/// that follows is not refused by the hash lock.
+#[test]
+fn a_sealed_test_is_read_only_in_the_workers_sandbox() {
+    if !backspace_core::sandbox::Backend::probe().isolates() {
+        assert_ne!(std::env::var("BACKSPACE_SANDBOX_TESTS").as_deref(), Ok("require"), "no sandbox backend works here");
+        return;
+    }
+    let worker = |req: &Value| -> Value {
+        match results(req).len() {
+            0 => call("bash", json!({"command": "echo 'exit 0' > tests/a1.sh; cat tests/a1.sh"})),
+            1 => call("write", json!({"path": "app.sh", "content": "echo hello\n"})),
+            2 => call("submit_deliverable", record("done")),
+            _ => say("done"),
+        }
+    };
+    let (m, h, _ws) = to_suite("sealed-ro", worker, "[rampart]\nspot_checks = 0\n");
+    let s = wait(&h, "the worker to finish", |s| s.agents.iter().any(|a| a.kind == AgentKind::Worker && matches!(a.status, AgentStatus::Failed | AgentStatus::Approved)) && idle(s));
+    let w = worker_reqs(&m).into_iter().max_by_key(|r| results(r).len()).unwrap();
+    let r = results(&w);
+    assert_eq!(s.tickets[0].state, TicketState::Done, "bash changed the sealed test: {r:?}");
 }
 
 #[test]

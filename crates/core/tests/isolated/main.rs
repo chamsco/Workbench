@@ -4,7 +4,6 @@
 mod jev_settlement;
 mod jev_unknown_cost;
 mod policy_integrity;
-mod router_budget;
 mod routing_policy;
 
 /// Points HOME and Backspace's data at an empty folder, and gives Jev a key.

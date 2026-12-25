@@ -4,6 +4,8 @@
 //! flight; if it does not fit, Jev is not called and the heuristic decides.
 //! A router with no budget around it (a script, the eval) still says so.
 //!
+//! A program of its own: one test counts unmetered calls, and that count is process-wide.
+//!
 //! Mock Jev server on a local port; nothing here leaves the machine.
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -12,12 +14,26 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::env;
 use backspace_core::config::Config;
 use backspace_core::gateway::{BudgetLine, Reservations, ScopedLine, ROUTER_OUTPUT_TOKENS};
 use backspace_core::router::{AgentRole, Router};
 use backspace_core::{Harness, LogKind};
 use serde_json::json;
+
+/// Points HOME and Backspace's data at an empty folder, and gives Jev a key.
+fn env() {
+    static ENV: std::sync::Once = std::sync::Once::new();
+    ENV.call_once(|| {
+        let home = std::env::temp_dir().join(format!("bs-routerbud-home-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        std::env::set_var("HOME", &home);
+        std::env::set_var("USERPROFILE", &home);
+        std::env::set_var("BACKSPACE_DATA", home.join("data"));
+        std::env::remove_var("BACKSPACE_CONFIG");
+        std::env::set_var("BS_JEV_TEST_KEY", "test-key");
+    });
+}
 
 /// Answers `/route` like Jev does and counts how often, keeping the size of each body.
 struct Jev {
