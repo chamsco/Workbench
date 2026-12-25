@@ -1,5 +1,11 @@
 # Handoff: Backspace (ohMyHarness → Workbench), v0
 
+**Session, 25 Dec 2026: the sidebar builds only the rows in view (10x Win Hunt).** With Done open or a
+long list, every frame of the window laid out every stream's row. Row heights are now the constants
+`GROUP_H`, `ROW_H`, `SIDE_ROW_H`, and `Near` (shell.rs) turns the rows out of view into one empty
+box. A row that needs another height must change its constant. Side streams are looked up in a map
+instead of a scan of the list per row.
+
 **Session, 9 Dec 2026: panels as tabs, no rail.** Charles: the right-hand plugin rail is gone; a panel
 comes from a + or when an agent opens one. `chrome` layout has no `rail` rect (TOOLS_W stays 146).
 The support card's header is a tab strip with a + (`panel_add`, menu = `SUPPORT_MENU`, all nine
