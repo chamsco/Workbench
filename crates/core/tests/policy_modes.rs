@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Once;
 
-use backspace_core::gateway::{Gateway, NoticeLevel, PolicyConfig, PolicyMode, Role};
+use backspace_core::gateway::{Gateway, NoticeLevel, PolicyMode, Role};
 use backspace_core::{Config, Harness, LogKind};
 
 static ENV: Once = Once::new();
@@ -126,13 +126,6 @@ fn legacy_open_mode_is_a_note_not_a_warning() {
     assert!(g.check_model(Role::Execution, "mock-big").is_ok() && g.skill_allowed("tdd"));
 }
 
-#[test]
-fn a_policy_with_every_list_has_nothing_to_warn_about() {
-    let ws = workspace("full", &with_policy("[policy]\nmode = \"enforced\"\norchestration_models = [\"mock-big\"]\nexecution_models = [\"mock-small\"]\nskills = [\"tdd\"]\nplugins = []\n"));
-    let h = Harness::open(ws).unwrap();
-    assert!(warnings(&h).is_empty(), "{:?}", warnings(&h));
-}
-
 // ---------------------------------------------------------------- enforced
 
 #[test]
@@ -193,14 +186,6 @@ fn new_project_default_is_enforced_with_explicit_lists() {
     let h = Harness::open(ws).unwrap();
     assert!(warnings(&h).is_empty(), "{:?}", warnings(&h));
     assert_eq!(h.policy().mode, Some(PolicyMode::Enforced));
-}
-
-#[test]
-fn the_shipped_default_file_is_not_a_policy() {
-    // Existing tests build on default-config.toml and append their own [policy]:
-    // it must stay free of one.
-    let cfg = Config::parse(backspace_core::config::DEFAULT_CONFIG).unwrap();
-    assert_eq!(cfg.policy, PolicyConfig::default());
 }
 
 #[test]

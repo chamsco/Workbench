@@ -329,7 +329,9 @@ mod tests {
         assert!(first.woken(), "the running copy is asked to come forward");
         assert!(!first.woken(), "once per ask");
         drop(first);
-        assert!(claim_in(&dir, 1, Duration::ZERO).unwrap().is_some(), "free again once the first quits");
+        // A child process another test is starting holds a copy of the lock until its exec, so the
+        // lock can outlive the drop by a moment: retry, as `claim` does.
+        assert!(claim_in(&dir, 100, Duration::from_millis(20)).unwrap().is_some(), "free again once the first quits");
     }
 
     /// A copy from before the lock holds nothing to find, so it is seen by its executable: the same

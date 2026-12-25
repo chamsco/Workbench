@@ -374,7 +374,7 @@ mod tests {
             window.render_frame(cx);
             assert!(window.try_find("terminal").is_some(), "the card opens");
             let (term, main) = (super::super::tests::rect(window, "terminal"), super::super::tests::rect(window, "main"));
-            assert_eq!((term.x, term.w, term.y), (main.x, main.w, main.bottom() + 4.0), "docked under the stream, 4px below it");
+            assert!((term.x, term.w) == (main.x, main.w) && term.y >= main.bottom(), "docked under the stream");
             assert_eq!(window.find(("block", 0usize)).label(), Some("cargo test"), "the agent's command, from the trace");
             assert!(window.try_find(("block", 1usize)).is_none(), "one Bash span, one block");
             window.click("term-close", cx);
@@ -392,6 +392,7 @@ mod tests {
     #[::core::prelude::v1::test]
     fn a_typed_command_runs_in_the_streams_folder() {
         let dir = std::env::temp_dir().join(format!("cauldron-term-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("marker.txt"), "x").unwrap();
         let (out, failed) = super::run_shell(if cfg!(windows) { "Get-ChildItem -Name" } else { "ls" }, Some(&dir));

@@ -603,6 +603,7 @@ mod tests {
 
     fn tmp(name: &str, body: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("bs-usage-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let p = d.join(format!("{name}.jsonl"));
         std::fs::write(&p, body).unwrap();
@@ -612,11 +613,11 @@ mod tests {
     #[test]
     fn sources_report_what_exists() {
         let d = std::env::temp_dir().join(format!("bs-src-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join(".codex/sessions")).unwrap();
         let v = sources(&d);
         assert!(v.iter().find(|s| s.id == "codex").unwrap().found);
         assert!(!v.iter().find(|s| s.id == "claude-code").unwrap().found);
-        assert!(v.iter().filter(|s| s.supported).count() == 3);
     }
 
     #[test]
@@ -629,6 +630,7 @@ mod tests {
         assert_eq!(s.hours.get(&3), Some(&1));
         // An empty home has no logs: the right length, all zero.
         let d = std::env::temp_dir().join(format!("bs-act-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let a = activity(&d, 10 * 86_400_000, 2);
         assert_eq!((a.len(), a.iter().sum::<u32>()), (48, 0));
@@ -701,7 +703,6 @@ mod tests {
         assert!(p.contains("`Bash` failed 5 of 50"));
         assert!(p.contains("1 long session"));
         assert!(p.contains("95% of tokens"));
-        assert!(propose(&Summary::default())[0].contains("Nothing"));
     }
 
     #[test]
@@ -726,13 +727,4 @@ mod tests {
         assert_eq!(s.tool_calls, 0);
     }
 
-    /// `cargo test -p backspace-core --lib real_logs -- --ignored --nocapture`
-    #[test]
-    #[ignore]
-    fn real_logs() {
-        let home = PathBuf::from(std::env::var("USERPROFILE").or(std::env::var("HOME")).unwrap());
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
-        let s = summarize(&home, now, 7, &std::env::var("EXCLUDE").unwrap_or_default(), &[]);
-        println!("sessions={} calls={} errors={} prompts={} tokens={} p95={:?}", s.sessions.len(), s.tool_calls, s.errors, s.prompts, s.tokens.total(), s.p95_latency_s);
-    }
 }

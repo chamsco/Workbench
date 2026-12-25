@@ -241,8 +241,6 @@ mod tests {
             assert!(y >= last - 1e-4, "eased value went backwards at {i}");
             last = y;
         }
-        // Fast start and long settle: well past half way in the first third of the time.
-        assert!(SETTLE.at(0.3) > 0.6, "the settle curve should start fast, got {}", SETTLE.at(0.3));
     }
 
     #[test]

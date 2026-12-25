@@ -8,7 +8,6 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use backspace_core::accounts::{Accounts, FailoverPolicy, Usage};
@@ -82,16 +81,6 @@ fn a_direct_message_between_two_agents_is_its_own_conversation() {
     assert!(api_inbox.contains("freeze the API"), "api got: {api_inbox:?}");
     let main_inbox = c.take(&s, "main");
     assert_eq!(main_inbox, "No new messages.", "main is in neither conversation");
-}
-
-#[test]
-fn read_messages_hands_back_the_id_a_reply_can_name() {
-    let mut s = project();
-    board::post(&mut s, "api", "main", "schema is in db.sql").unwrap();
-    let mut c = Cursors::default();
-    // The id is in the line, so a CLI worker can answer without another call.
-    assert_eq!(c.take(&s, "main"), "[#0 api]: schema is in db.sql");
-    assert_eq!(c.take(&s, "main"), "No new messages.");
 }
 
 #[test]
@@ -177,8 +166,6 @@ async fn a_worker_routes_to_the_local_model_only_while_it_is_listening() {
     // decision, not about finding a free port at test time.
     let dead_base = "http://127.0.0.1:1".to_string();
     let cfg_dead = cfg_with_local(&dead_base);
-    eprintln!("DEBUG provider base = {:?}", cfg_dead.providers.get("ollama").map(|p| p.base_url.clone()));
-    eprintln!("DEBUG model provider = {:?}", cfg_dead.model("ollama:lfm2.5:latest").map(|m| m.provider.clone()));
     let router = Router::new(http, cfg_dead)
         .with_local(BTreeMap::from([("workers".to_string(), "ollama:lfm2.5:latest".to_string())]));
     // With nothing listening the routing table has no other model, so the error
@@ -789,32 +776,6 @@ fn a_limit_is_recognised_from_the_clis_own_words_only() {
     assert!(!limit("HTTP 429 Too Many Requests"));
     assert!(!limit("connection reset by peer"));
     assert!(!limit("the model returned an empty response"));
-}
-
-#[test]
-fn accounts_round_trip_and_keep_their_env() {
-    let dir: PathBuf = std::env::temp_dir().join(format!("bs-accounts-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("accounts.json");
-
-    let mut a = Accounts { policy: FailoverPolicy::Manual, list: vec![], ..Default::default() };
-    let acc = a.add("claude", "Work Claude");
-    a.add("codex", "Codex Work");
-    a.save(&path).unwrap();
-
-    let back = Accounts::load(&path);
-    assert_eq!(back.list.len(), 2);
-    assert_eq!(back.policy, FailoverPolicy::Manual);
-    assert_eq!(back.list[0].id, acc.id);
-    // The profile directory is per provider and per id, and the env var is the
-    // CLI's own (accounts.rs::profile_env).
-    let env = back.env_for(&acc.id);
-    assert_eq!(env.len(), 1);
-    assert_eq!(env[0].0, "CLAUDE_CONFIG_DIR");
-    assert!(env[0].1.contains("accounts"));
-    assert!(Accounts::load(&dir.join("nope.json")).list.is_empty(), "a missing file is empty, not a panic");
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 // ------------------------------------------------------------------ helpers

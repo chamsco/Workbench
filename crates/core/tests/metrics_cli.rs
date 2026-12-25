@@ -63,6 +63,7 @@ fn serve(listener: TcpListener) {
 #[test]
 fn a_cli_workers_turn_is_a_frontier_call_even_though_it_costs_nothing() {
     let bin = std::env::temp_dir().join(format!("bs-metrics-cli-bin-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&bin);
     std::fs::create_dir_all(&bin).unwrap();
     let script = bin.join("claude");
     std::fs::write(

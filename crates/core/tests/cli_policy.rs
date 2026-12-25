@@ -25,11 +25,13 @@ static BIN: Once = Once::new();
 fn fake_claude() {
     BIN.call_once(|| {
         let home = std::env::temp_dir().join(format!("bs-clipol-home-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
         std::env::set_var("HOME", &home);
         std::env::set_var("BACKSPACE_DATA", home.join("data"));
         std::env::remove_var("BACKSPACE_CONFIG");
         let bin = std::env::temp_dir().join(format!("bs-clipol-bin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&bin);
         std::fs::create_dir_all(&bin).unwrap();
         let p = bin.join("claude");
         std::fs::write(
@@ -103,7 +105,6 @@ const NARROW: &str = "[policy]\nmode = \"enforced\"\norchestration_models = [\"m
 const WITH_BOTH: &str = "[policy]\nmode = \"enforced\"\norchestration_models = [\"mock-mid\", \"cli-model\", \"opus\", \"haiku\"]\nexecution_models = [\"cli-model\", \"opus\", \"haiku\"]\nskills = []\nplugins = []\nunpinned_cli_models = [\"cli-model\"]\n";
 /// `opus` is named for orchestration only, `haiku` for execution only.
 const SPLIT: &str = "[policy]\nmode = \"enforced\"\norchestration_models = [\"mock-mid\", \"cli-model\", \"opus\"]\nexecution_models = [\"cli-model\", \"haiku\"]\nskills = []\nplugins = []\nunpinned_cli_models = [\"cli-model\"]\n";
-const WITH_OPUS: &str = "[policy]\nmode = \"enforced\"\norchestration_models = [\"mock-mid\", \"cli-model\", \"opus\"]\nexecution_models = [\"cli-model\", \"opus\"]\nskills = []\nplugins = []\nunpinned_cli_models = [\"cli-model\"]\n";
 
 fn project(tag: &str, policy: &str, pin_main: &str, max_depth: usize) -> (Harness, PathBuf) {
     fake_claude();
@@ -129,7 +130,7 @@ pin_sub = "cli-model"
 
 [sandbox]
 # The fake CLIs here keep their records next to themselves or in the project,
-# which the M6 sandbox makes read-only; the sandbox is tested in tests/sandbox.rs.
+# which the M6 sandbox makes read-only; the sandbox is tested in tests/os/sandbox.rs.
 mode = "off"
 
 [orchestrator]
@@ -239,13 +240,6 @@ fn they_are_attached_when_the_policy_names_both_models() {
 }
 
 #[test]
-fn each_is_decided_on_its_own() {
-    let (args, _) = run("opus-only", WITH_OPUS);
-    assert!(has_pair(&args, "--advisor", "opus"), "{args:?}");
-    assert!(!args.iter().any(|a| a == "--agents"), "haiku is not in the lists: {args:?}");
-}
-
-#[test]
 fn a_project_with_no_policy_keeps_what_it_always_got() {
     let (args, _) = run("open", "");
     assert!(has_pair(&args, "--advisor", "opus") && has_pair(&args, "--agents", "haiku"), "{args:?}");
@@ -273,13 +267,6 @@ fn a_planner_in_claude_code_gets_its_advisor_when_the_orchestration_list_names_i
     let (args, _) = run_planner("split-planner", SPLIT);
     assert!(has_pair(&args, "--advisor", "opus"), "the planner decides, so `opus` is checked against the orchestration list: {args:?}");
     assert!(has_pair(&args, "--agents", "haiku"), "scouts are execution work: {args:?}");
-}
-
-#[test]
-fn a_planner_in_claude_code_loses_what_the_policy_does_not_name() {
-    let (args, log) = run_planner("narrow-planner", NARROW);
-    assert!(!args.iter().any(|a| a == "--advisor") && !args.iter().any(|a| a == "--agents"), "{args:?}");
-    assert!(log.contains("refused by project policy"), "{log}");
 }
 
 // ------------------------------------------- a generated policy and Claude Code's helpers

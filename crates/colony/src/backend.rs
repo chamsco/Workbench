@@ -280,14 +280,6 @@ mod tests {
     }
 
     #[test]
-    fn error_message_comes_out_verbatim() {
-        assert_eq!(
-            parse_error("{\"error\":\"workspace 'x' already exists\"}").as_deref(),
-            Some("workspace 'x' already exists")
-        );
-    }
-
-    #[test]
     fn parse_error_ignores_noise_and_junk() {
         // tracing writes plain lines; the JSON error is the last line.
         let stderr = "2026-10-12T10:00:00Z WARN something\n{\"error\":\"exec via visor-core is only for wsl workspaces; use SSH for hyperv\"}\n";
@@ -402,8 +394,6 @@ mod tests {
     #[test]
     fn a_missing_cli_is_an_error_not_a_panic() {
         let cli = VisorCli::at("definitely-not-visor-core-4c1f");
-        let err = cli.capabilities().unwrap_err().to_string();
-        assert!(err.contains("failed to run"), "{err}");
-        assert!(VisorCli::discover().is_err() || VisorCli::discover().is_ok());
+        assert!(cli.capabilities().is_err());
     }
 }

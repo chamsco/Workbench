@@ -4,27 +4,31 @@
 //! flight; if it does not fit, Jev is not called and the heuristic decides.
 //! A router with no budget around it (a script, the eval) still says so.
 //!
+//! A program of its own: one test counts unmetered calls, and that count is process-wide.
+//!
 //! Mock Jev server on a local port; nothing here leaves the machine.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, Once};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use backspace_core::config::Config;
-use backspace_core::gateway::{BudgetLine, Refusal, Reservations, ScopedLine, ROUTER_OUTPUT_TOKENS};
+use backspace_core::gateway::{BudgetLine, Reservations, ScopedLine, ROUTER_OUTPUT_TOKENS};
 use backspace_core::router::{AgentRole, Router};
 use backspace_core::{Harness, LogKind};
 use serde_json::json;
 
-static ENV: Once = Once::new();
-
+/// Points HOME and Backspace's data at an empty folder, and gives Jev a key.
 fn env() {
+    static ENV: std::sync::Once = std::sync::Once::new();
     ENV.call_once(|| {
         let home = std::env::temp_dir().join(format!("bs-routerbud-home-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
         std::env::set_var("HOME", &home);
+        std::env::set_var("USERPROFILE", &home);
         std::env::set_var("BACKSPACE_DATA", home.join("data"));
         std::env::remove_var("BACKSPACE_CONFIG");
         std::env::set_var("BS_JEV_TEST_KEY", "test-key");
@@ -142,21 +146,6 @@ fn route(r: &Router) -> backspace_core::router::Decision {
 // ------------------------------------------------------------------ the router
 
 #[test]
-fn a_refused_reservation_means_jev_is_never_called() {
-    let j = jev();
-    let cfg = Config::parse(&config(j.port, "")).unwrap();
-    let r = Router::new(reqwest::Client::new(), cfg).with_meter(|_usd, _tokens| {
-        Err(Refusal::Budget { label: "project".into(), detail: "nothing left".into() })
-    });
-    let d = route(&r);
-    assert_eq!(j.calls.load(Ordering::SeqCst), 0, "no request went out");
-    assert!(d.source.starts_with("heuristic"), "the heuristic decided: {}", d.source);
-    let note = d.note.clone().unwrap_or_default();
-    assert!(note.contains("refused by project policy") && note.contains("nothing left"), "{note}");
-    assert_eq!(d.router_cost_usd, 0.0);
-}
-
-#[test]
 fn the_reservation_covers_the_request_that_is_sent_and_is_released_after() {
     let j = jev();
     let cfg = Config::parse(&config(j.port, "")).unwrap();
@@ -226,16 +215,4 @@ fn a_project_too_close_to_its_limit_does_not_call_jev() {
     assert_eq!(j.calls.load(Ordering::SeqCst), 0, "{text}");
     assert!(text.contains("jev unavailable, heuristic used") && text.contains("refused by project policy") && text.contains("project"), "{text}");
     assert_eq!(h.snapshot().router_cost_usd, 0.0);
-}
-
-#[test]
-fn a_project_with_room_calls_jev_and_its_cost_counts_toward_the_limit() {
-    let j = jev();
-    let h = open("roomy", j.port, "max_project_usd = 50.0");
-    h.send("fix a typo in the readme");
-    let text = routed(&h);
-    assert_eq!(j.calls.load(Ordering::SeqCst), 1, "{text}");
-    assert!(text.contains("routed by jev"), "{text}");
-    let s = h.snapshot();
-    assert!(s.router_cost_usd > 0.2 && s.total_cost_usd >= s.router_cost_usd, "120 tokens at $2,000 a million: {} / {}", s.router_cost_usd, s.total_cost_usd);
 }

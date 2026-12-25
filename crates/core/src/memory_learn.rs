@@ -309,7 +309,11 @@ mod tests {
     use super::*;
 
     fn learner() -> (Learner, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("bs-learn-{}", crate::chat::now_ms()));
+        // Counted, not timed: two tests can start in the same millisecond and share a folder.
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("bs-learn-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         (Learner::open(dir.clone()), dir)
     }
 

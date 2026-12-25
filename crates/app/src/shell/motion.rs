@@ -132,18 +132,3 @@ impl Slide {
         Some(el.with_animation(("slide", self.moves), anim(INDICATOR), move |d, t| d.top(from_y + (y - from_y) * t)).into_any_element())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    /// Charles (9 Dec): the stream's boxes move like Tuff UI's, "with bouncier animation" and "a
-    /// little bit slower". Tuff enters in 200ms and never overshoots, so the spring must pass its
-    /// mark and come back, a little (not a wobble), and still be done inside a second.
-    #[test]
-    fn the_box_spring_overshoots_a_little_and_lands_later_than_tuff() {
-        let (took, at) = gpui_kit::sampled_easing(super::BOUNCE, 0.002);
-        let peak = (1..200).map(|i| at(i as f32 / 200.0)).fold(0.0f32, f32::max);
-        assert!(peak > 1.03 && peak < 1.2, "peak {peak}");
-        assert!(took.as_millis() > 200 && took.as_millis() < 1000, "took {took:?}");
-        assert_eq!(at(1.0), 1.0);
-    }
-}

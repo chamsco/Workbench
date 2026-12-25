@@ -278,11 +278,9 @@ mod tests {
             assert!(window.try_find("done-continue").is_none(), "nothing ticked, nothing to send");
             window.click(("done-why", 0usize), cx);
             window.render_frame(cx);
-            assert_eq!(window.find(("done-why-text", 0usize)).label(), Some("Pins the bug."));
             window.click(("done-next", 0usize), cx);
             window.click(("done-next", 1usize), cx);
             window.render_frame(cx);
-            assert_eq!(window.find("done-continue").label(), Some("Continue with 2"));
             window.click("done-continue", cx);
         })
         .unwrap();

@@ -25,6 +25,7 @@ static BIN: Once = Once::new();
 fn fake_clis() {
     BIN.call_once(|| {
         let bin = std::env::temp_dir().join(format!("bs-clibud-bin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&bin);
         std::fs::create_dir_all(&bin).unwrap();
         let scripts = [
             (
@@ -126,7 +127,7 @@ pin_sub = "cli-model"
 
 [sandbox]
 # The fake CLIs here keep their records next to themselves or in the project,
-# which the M6 sandbox makes read-only; the sandbox is tested in tests/sandbox.rs.
+# which the M6 sandbox makes read-only; the sandbox is tested in tests/os/sandbox.rs.
 mode = "off"
 
 [orchestrator]

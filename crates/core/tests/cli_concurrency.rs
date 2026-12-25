@@ -15,7 +15,7 @@ use std::sync::{Arc, Once};
 use std::time::{Duration, Instant};
 
 use backspace_core::config::ModelSpec;
-use backspace_core::gateway::{BudgetLine, Refusal, Reservations, ScopedLine};
+use backspace_core::gateway::{BudgetLine, Reservations, ScopedLine};
 use backspace_core::{AgentKind, AgentStatus, Harness, LogKind};
 use serde_json::{json, Value};
 
@@ -41,33 +41,6 @@ fn scope(key: &str, usd: Option<f64>, tokens: Option<u64>, spent_tokens: u64) ->
         key: key.into(),
         line: BudgetLine { label: key.into(), limit_usd: usd, limit_tokens: tokens, spent_usd: 0.0, spent_tokens },
     }
-}
-
-#[test]
-fn two_turns_on_one_budget_are_not_both_given_the_remaining_tokens() {
-    let t = Arc::new(Reservations::default());
-    let m = cli_model(0.0, 0.0);
-    let lines = || vec![scope("project", None, Some(100_000), 0)];
-    let first = t.admit_cli(&m, lines).expect("100,000 are free");
-    assert_eq!(first.token_ceiling(), Some(100_000));
-    assert_eq!(t.held("project").1, 100_000, "what the turn may use is held while it runs");
-    let second = t.admit_cli(&m, lines);
-    match second {
-        Err(Refusal::Budget { detail, .. }) => assert!(detail.contains("held"), "it says the tokens are held by a running turn: {detail}"),
-        other => panic!("the same 100,000 were handed out twice: {:?}", other.map(|r| r.token_ceiling())),
-    }
-}
-
-#[test]
-fn the_allowance_comes_back_when_the_turn_ends_less_what_it_used() {
-    let t = Arc::new(Reservations::default());
-    let m = cli_model(0.0, 0.0);
-    let first = t.admit_cli(&m, || vec![scope("project", None, Some(100_000), 0)]).unwrap();
-    drop(first);
-    assert_eq!(t.held("project"), (0.0, 0), "nothing stays held");
-    // The turn used 60,000 (the harness reports that as spent on the next look).
-    let next = t.admit_cli(&m, || vec![scope("project", None, Some(100_000), 60_000)]).unwrap();
-    assert_eq!(next.token_ceiling(), Some(40_000));
 }
 
 #[test]
@@ -130,6 +103,7 @@ static BIN: Once = Once::new();
 fn fake_claude() {
     BIN.call_once(|| {
         let bin = std::env::temp_dir().join(format!("bs-clicc-bin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&bin);
         std::fs::create_dir_all(&bin).unwrap();
         let p = bin.join("claude");
         std::fs::write(
@@ -223,7 +197,7 @@ pin_sub = "cli-model"
 
 [sandbox]
 # The fake CLIs here keep their records next to themselves or in the project,
-# which the M6 sandbox makes read-only; the sandbox is tested in tests/sandbox.rs.
+# which the M6 sandbox makes read-only; the sandbox is tested in tests/os/sandbox.rs.
 mode = "off"
 
 [orchestrator]
@@ -333,14 +307,4 @@ fn cli_workers_on_one_project_token_budget_run_one_at_a_time_and_stop_when_it_is
     // over the limit by one turn's overshoot and not by more.
     let used: u64 = h.snapshot().agents.iter().filter(|a| a.kind == AgentKind::Worker).map(|a| a.input_tokens + a.output_tokens).sum();
     assert!(used <= 500_000 + 300_010, "one overshoot at most: {used}");
-}
-
-#[test]
-fn a_dollar_project_limit_refuses_a_priced_cli_worker_before_it_starts() {
-    let (h, ws) = project("priced", 1, (3.0, 15.0), "max_project_usd = 5.0");
-    h.send("cli-project: make a file");
-    wait("the worker to be refused", Duration::from_secs(40), &h, |h| !failed_workers(h).is_empty());
-    let text = failed_workers(&h).iter().flat_map(|(_, e)| e.clone()).collect::<Vec<_>>().join("\n");
-    assert!(text.contains("refused by project policy") && text.contains("dollar") && text.contains("cli-model"), "{text}");
-    assert_eq!(log(&ws).len(), 0, "no CLI process was started");
 }

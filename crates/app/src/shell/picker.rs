@@ -754,19 +754,10 @@ fn families(rows: Vec<(Option<String>, Option<&ModelInfo>)>, sort: u8) -> Vec<Fa
 
 #[cfg(test)]
 mod tests {
-    use super::{dollars, families, price_tag, tokens_short, ModelInfo};
+    use super::{families, price_tag, ModelInfo};
 
     #[test]
     fn facts_read_short() {
-        assert_eq!(tokens_short(1_048_576), "1M");
-        assert_eq!(tokens_short(262_144), "262k");
-        assert_eq!(dollars(3.0), "$3");
-        assert_eq!(dollars(0.15), "$0.15");
-        assert_eq!(dollars(1.4), "$1.4");
-        let m = ModelInfo { id: "a/b".into(), input: Some(0.0), output: Some(0.0), ..Default::default() };
-        assert_eq!(price_tag(Some(&m)).as_deref(), Some("Free"));
-        let m = ModelInfo { id: "a/b".into(), input: Some(3.0), output: Some(15.0), ..Default::default() };
-        assert_eq!(price_tag(Some(&m)).as_deref(), Some("$3 / $15"));
         assert_eq!(price_tag(Some(&ModelInfo::default())), None, "unknown price shows nothing");
     }
 

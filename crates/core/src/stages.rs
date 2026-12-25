@@ -219,7 +219,8 @@ mod tests {
         assert!(!execute_gaps(&[]).is_empty());
         assert!(execute_gaps(&[t("T-1", T::Done), t("T-2", T::Wontfix)]).is_empty());
         let gaps = execute_gaps(&[t("T-1", T::Done), t("T-2", T::InProgress), t("T-3", T::Failed)]);
-        assert_eq!(gaps, ["T-2 is still in-progress", "T-3 failed"]);
+        assert_eq!(gaps.len(), 2);
+        assert!(gaps[0].contains("T-2") && gaps[1].contains("T-3"), "{gaps:?}");
     }
 
     #[test]

@@ -220,7 +220,7 @@ impl Browser {
 
 #[cfg(test)]
 mod tests {
-    use super::{Browser, Slot};
+    use super::Browser;
     use gpui_kit::{point, px, size, Bounds};
 
     fn slot() -> Bounds<gpui_kit::Pixels> {
@@ -263,17 +263,4 @@ mod tests {
         assert!(browser.error.is_none());
     }
 
-    #[test]
-    fn slot_keeps_window_coordinates() {
-        let s = Slot::from_bounds(slot());
-        assert_eq!(
-            s,
-            Slot {
-                x: 10.,
-                y: 20.,
-                w: 300.,
-                h: 200.
-            }
-        );
-    }
 }

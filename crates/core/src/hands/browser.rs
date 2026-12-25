@@ -270,13 +270,10 @@ mod tests {
             {"id": "scroll_down", "kind": "scroll", "label": "Scroll down", "delta": 560},
             {"id": "wait", "kind": "wait", "label": "Wait"}]});
         let t = table(&page, 3, 5);
-        assert!(t.contains("e1 type combobox \"Where to?\" value=\"\""));
-        assert!(t.contains("e3 select combobox \"Class → Business\" value=\"Economy\""));
         assert!(!t.contains("e4 "));
         assert!(t.contains("+1 more"));
         assert!(t.contains("Also: scroll_down, wait"));
         assert!(t.contains("hello\n") && !t.contains("world"));
-        assert!(line(&page["actions"][3]).ends_with("checked=false"));
         assert_eq!(find(&page, "e2").unwrap()["node"], 3);
     }
 }

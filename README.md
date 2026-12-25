@@ -123,7 +123,7 @@ cargo test -p backspace --no-fail-fast       # the app's tests (needs the GPUI s
 cargo run --release -p backspace             # Cauldron
 ```
 
-On Linux, `cargo check -p backspace` builds the app without a display. CI runs both test suites on every pull request, plus the sandbox tests on macOS and Windows (`.github/workflows/test.yml`).
+On Linux, `cargo check -p backspace` builds the app without a display. CI runs both test suites on every pull request, plus the sandbox tests on Windows (`.github/workflows/test.yml`) and, when a change touches the sandbox, macOS (`.github/workflows/test-macos.yml`).
 
 To screenshot the app without a desktop, run it under Xvfb with the Vulkan software driver, and point `BACKSPACE_DATA` and `BACKSPACE_PREFS` at a fixture folder so your own streams stay out of the picture:
 

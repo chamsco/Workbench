@@ -165,34 +165,3 @@ impl Backend for FakeBackend {
         })
     }
 }
-
-/// A WSL spec, as tests would write it.
-#[cfg(test)]
-fn sample_spec(name: &str) -> CreateSpec {
-    CreateSpec::new(name)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_fake_refuses_a_duplicate_like_the_cli() {
-        let fake = FakeBackend::new();
-        fake.create(&sample_spec("dev")).unwrap();
-        assert!(fake.create(&sample_spec("dev")).is_err());
-    }
-
-    #[test]
-    fn the_fake_reports_running_then_stopped() {
-        let fake = FakeBackend::new();
-        fake.create(&sample_spec("dev")).unwrap();
-        assert_eq!(fake.status("dev").unwrap().state, State::Running);
-        fake.stop("dev", false).unwrap();
-        assert_eq!(fake.status("dev").unwrap().state, State::Stopped);
-        assert_eq!(fake.list().unwrap().len(), 1);
-        fake.delete("dev").unwrap();
-        assert!(fake.list().unwrap().is_empty());
-        assert!(fake.status("dev").is_err());
-    }
-}

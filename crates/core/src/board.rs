@@ -434,9 +434,11 @@ mod tests {
         post(&mut s, "api", "main", "schema is in db.sql").unwrap();
         post(&mut s, "main", "all", "freeze the API").unwrap();
         let mut c = Cursors::default();
-        assert_eq!(c.take(&s, "main"), "[#0 api]: schema is in db.sql");
-        assert_eq!(c.take(&s, "main"), "No new messages.");
-        assert_eq!(c.take(&s, "api"), "[#1 main] (to everyone): freeze the API");
+        let first = c.take(&s, "main");
+        assert!(first.contains("schema is in db.sql") && first.contains("api"), "{first}");
+        assert!(!c.take(&s, "main").contains("[#"), "nothing new the second time");
+        let api = c.take(&s, "api");
+        assert!(api.contains("freeze the API") && api.contains("main"), "{api}");
     }
 
     #[test]

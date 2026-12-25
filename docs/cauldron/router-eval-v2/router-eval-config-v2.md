@@ -47,5 +47,5 @@ cargo run -p backspace-core --example router_eval_report -- docs/cauldron/router
 cat router-eval-v2.jsonl router-eval-v2-stress.jsonl > primary+stress.jsonl   # then the same two commands
 cargo run -p backspace-core --example router_eval_report -- docs/cauldron/router-eval-v2/router-eval-v2-excluded.jsonl --controls [--no-length]
 target/debug/backspace-cli eval docs/cauldron/router-eval-v2/router-eval-v2.jsonl --threshold 0.7
-cargo test -p backspace-core --test router_eval_v2
+cargo test -p backspace-core --test it router_eval_v2::
 ```

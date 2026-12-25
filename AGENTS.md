@@ -13,6 +13,9 @@ and follow it. It is the house rule for tests:
 - Expected values come from the requirement, never from the code's own output.
 - No assertions on labels, help text or other authored copy; no unit tests for rendering.
 - A bug fix gets one regression test at the owning boundary, which fails before the fix.
+- A new test file for `crates/core` is a module of `tests/it` (or `tests/os`, `tests/isolated`), not
+  a file of its own in `tests/`: each of those is another program to link. Only a test that sets
+  process-wide state nothing else can share gets its own.
 
 Where `sharp-testing` and the `tdd` skill disagree on whether a test should exist,
 `sharp-testing` decides. Once a test is justified, writing it first is fine.

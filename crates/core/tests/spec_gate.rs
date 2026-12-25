@@ -96,7 +96,6 @@ fn the_gate_refuses_twice_then_opens() {
     let asked = |n: u32| {
         std::fs::read_to_string(bin.join(format!("args-{n}"))).unwrap() + &std::fs::read_to_string(bin.join(format!("input-{n}"))).unwrap()
     };
-    assert!(asked(1).contains("design tree"), "Plan mode carries the grilling skill");
     assert!(asked(2).contains("The gate refused the last spec") && asked(2).contains("Open questions: 1 still open"));
     assert!(asked(3).contains("Acceptance 2 has no command"));
     assert!(asked(2).contains("--permission-mode plan"), "Plan mode stays read-only: {}", asked(2));
