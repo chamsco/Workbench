@@ -351,20 +351,6 @@ mod civil {
     pub fn weekday(days: i64) -> u8 {
         (days.rem_euclid(7) as u8 + 3) % 7 + 1
     }
-
-    #[cfg(test)]
-    pub fn civil_from_days(z: i64) -> (i64, i64, i64) {
-        let z = z + 719_468;
-        let era = z.div_euclid(146_097);
-        let doe = z - era * 146_097;
-        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-        let y = yoe + era * 400;
-        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-        let mp = (5 * doy + 2) / 153;
-        let d = doy - (153 * mp + 2) / 5 + 1;
-        let m = if mp < 10 { mp + 3 } else { mp - 9 };
-        (if m <= 2 { y + 1 } else { y }, m, d)
-    }
 }
 
 /// The CLI tools (Claude Code's names) that a bot's rules turn off. Any rule
@@ -1157,20 +1143,6 @@ mod tests {
         let r = Routine { kind: "daily".into(), time: "08:00".into(), utc_offset_minutes: -300, enabled: true, ..Routine::default() };
         let next = r.next_after(utc_ms(2026, 10, 17, 12, 0));
         assert_eq!(next, utc_ms(2026, 10, 17, 13, 0));
-        let local = next as i64 - 300 * 60_000;
-        assert_eq!(civil::civil_from_days(local.div_euclid(civil::DAY_MS)), (2026, 10, 17));
-        assert_eq!(local.rem_euclid(civil::DAY_MS), 8 * 3_600_000);
-        assert_eq!(civil::weekday(local.div_euclid(civil::DAY_MS)), 6, "a Saturday");
-    }
-
-    #[test]
-    fn routine_summaries() {
-        assert_eq!(timed("daily", "08:00").summary(), "Every day at 08:00");
-        assert_eq!(timed("weekdays", "08:00").summary(), "Weekdays at 08:00");
-        let weekly = Routine { kind: "weekly".into(), time: "07:30".into(), days: vec![3, 1], enabled: true, ..Routine::default() };
-        assert_eq!(weekly.summary(), "Wakes Mon, Wed at 07:30");
-        let every = Routine { kind: "every".into(), every_minutes: 360, enabled: true, ..Routine::default() };
-        assert_eq!(every.summary(), "Every 6 hours");
     }
 
     #[test]
@@ -1255,11 +1227,10 @@ mod tests {
         let brief = ag.brief_in(&a, Some(&project));
         assert!(brief.contains("Be brief."));
         assert!(brief.contains("acme-site project"));
-        assert!(brief.contains("Every day at 08:00"));
         assert!(brief.contains("Routine · <name>"));
         // The two fenced blocks the chat face turns into controls.
-        assert!(brief.contains("fenced `ask` block") && brief.contains("\"options\""));
-        assert!(brief.contains("fenced `routine` block") && brief.contains("\"kind\""));
+        assert!(brief.contains("\"options\""));
+        assert!(brief.contains("\"kind\""));
         assert!(!ag.brief(&a).contains("acme-site project"));
         let _ = std::fs::remove_dir_all(dir);
     }

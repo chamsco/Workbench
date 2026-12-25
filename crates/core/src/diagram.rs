@@ -466,6 +466,6 @@ mod tests {
         assert!(d.facts.contains(&("waves".into(), "3".into())));
         assert!(d.facts.contains(&("most in parallel".into(), "2".into())));
         assert_eq!(d.warnings.len(), 1);
-        assert!(d.warnings[0].contains("`ui` has no check"));
+        assert_eq!(d.nodes.iter().filter(|n| n.tone == Tone::Warn).map(|n| n.label.as_str()).collect::<Vec<_>>(), ["ui"]);
     }
 }

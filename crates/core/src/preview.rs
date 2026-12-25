@@ -199,7 +199,10 @@ mod tests {
         let port = l.local_addr().unwrap().port();
         assert!(answers(&format!("http://localhost:{port}/")));
         assert!(answers(&format!("http://0.0.0.0:{port}")));
-        drop(l);
+        // Held but not listening, so no other test's server can be given the port.
+        let closed = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+        closed.bind(&std::net::SocketAddr::from(([127, 0, 0, 1], 0)).into()).unwrap();
+        let port = closed.local_addr().unwrap().as_socket().unwrap().port();
         assert!(!answers(&format!("http://127.0.0.1:{port}/")));
     }
 }

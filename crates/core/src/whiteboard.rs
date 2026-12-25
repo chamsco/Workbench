@@ -329,6 +329,7 @@ mod tests {
     #[test]
     fn a_board_saves_and_loads() {
         let dir = std::env::temp_dir().join(format!("wb-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         let boards = Boards::open(&dir);
         assert_eq!(boards.load("t1"), Board::default());
         let mut b = Board::default();

@@ -470,6 +470,6 @@ mod tests {
         assert_eq!(std::fs::read_to_string(root.join("shared.txt")).unwrap(), "base\n");
         // Reopening carries on the same branch.
         assert!(ensure_run(&root).await.unwrap().1[0].contains("carrying on"));
-        std::fs::remove_dir_all(&root).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

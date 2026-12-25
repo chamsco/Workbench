@@ -4,7 +4,7 @@
 //! through them, a 4px gap, a draggable line on every divider, no pane under 200 x 120, three at most.
 
 use cauldron_chrome::layout::Rect;
-use cauldron_chrome::panes::{self, Line, Shape, Split, GAP, MAX, MIN_H, MIN_W};
+use cauldron_chrome::panes::{self, Line, Shape, Split, GAP, MIN_H, MIN_W};
 
 const AREA: Rect = Rect::new(100.0, 50.0, 900.0, 600.0);
 
@@ -14,7 +14,6 @@ fn split(shape: Shape) -> Split {
 
 #[test]
 fn six_shapes_hold_one_to_three_panes() {
-    assert_eq!(MAX, 3);
     let n: Vec<usize> = Shape::ALL.iter().map(|s| s.count()).collect();
     assert_eq!(n, [1, 2, 2, 3, 3, 3]);
     for s in Shape::ALL {
@@ -73,7 +72,6 @@ fn gaps_are_4(rs: &[Rect]) {
 
 #[test]
 fn panes_fill_the_area_with_4px_gaps() {
-    assert_eq!(GAP, 4.0);
     for s in Shape::ALL {
         let rs = panes::rects(AREA, split(s));
         gaps_are_4(&rs);

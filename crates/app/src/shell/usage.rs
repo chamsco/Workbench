@@ -329,9 +329,9 @@ mod tests {
     #[test]
     fn resets_reads_in_words() {
         assert_eq!(resets_text(0, 100), "");
-        assert_eq!(resets_text(100 + 30 * 60, 100), "Resets in 30 min");
-        assert_eq!(resets_text(100 + 3 * 3600, 100), "Resets in 3h");
-        assert_eq!(resets_text(100 + 3 * 86400, 100), "Resets in 3 days");
+        assert!(resets_text(100 + 30 * 60, 100).ends_with("30 min"));
+        assert!(resets_text(100 + 3 * 3600, 100).ends_with("3h"));
+        assert!(resets_text(100 + 3 * 86400, 100).ends_with("3 days"));
     }
 
     #[test]

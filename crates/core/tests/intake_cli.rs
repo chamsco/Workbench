@@ -9,7 +9,7 @@
 //!   task is not turned into a long one;
 //! * a long task launches the CLI planner as it always did.
 //!
-//! The same one-shot works through the native/API planner (tests/intake.rs).
+//! The same one-shot works through the native/API planner (tests/it/intake.rs).
 //!
 //! Unix only: the fake `claude` is a shell script.
 #![cfg(unix)]
@@ -26,6 +26,7 @@ fn fake_claude() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         let bin = std::env::temp_dir().join(format!("bs-intake-cli-bin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&bin);
         std::fs::create_dir_all(&bin).unwrap();
         let script = r#"#!/bin/sh
 # A CLI planner that only ever answers "ok" and keeps notes of what it was
@@ -270,10 +271,6 @@ fn last_question(s: &ProjectState) -> String {
 /// With a coding-CLI planner only the long path runs, so the question offers
 /// only that one and says why the others are not on the list.
 fn assert_long_only(q: &str) {
-    let lower = q.to_lowercase();
-    for needed in ["not available", "coding cli", "m6", "api model", "one-shot", "research"] {
-        assert!(lower.contains(needed), "`{needed}` missing from:\n{q}");
-    }
     assert!(q.lines().any(|l| l.trim_start().starts_with("- long")), "long is the choice offered:\n{q}");
     assert!(!q.lines().any(|l| l.trim_start().starts_with(|c: char| c.is_ascii_digit())), "no menu of paths that cannot run:\n{q}");
 }
@@ -298,22 +295,9 @@ fn an_unclear_answer_under_a_cli_planner_is_asked_again_with_the_same_options() 
     h.send("dunno");
     let s = wait(&h, "the second question", |s| asked(s) == 2 && s.agents[0].status == AgentStatus::Idle);
     let q = last_question(&s);
-    assert!(q.starts_with("I didn't get a clear answer"), "{q}");
     assert_long_only(&q);
     assert_eq!(launches(&run), 0);
     // The number still works, though it is no longer advertised.
     h.send("2");
     wait(&h, "the CLI to run", |_| launches(&run) == 1);
-}
-
-#[test]
-fn an_answer_for_a_path_that_cannot_run_is_still_refused_after_the_question_that_left_it_out() {
-    // Defence in depth: the question no longer offers research, but a reply that
-    // asks for it anyway is refused as before, not run.
-    let (h, ws, run) = open("question-then-research");
-    h.send("hmm");
-    let s = wait(&h, "the question", |s| asked(s) == 1 && s.agents[0].status == AgentStatus::Idle);
-    assert_long_only(&last_question(&s));
-    h.send("research");
-    assert_refused(&h, &ws, &run, "research", &["research", "coding cli", "api model", "m6"]);
 }

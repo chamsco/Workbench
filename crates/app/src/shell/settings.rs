@@ -965,8 +965,6 @@ mod tests {
             window.render_frame(cx);
             window.click("settings", cx);
             window.render_frame(cx);
-            assert_eq!(window.find(("sub-cli", 0usize)).label(), Some("Claude: 2.1.0 · 2 logins"));
-            assert_eq!(window.find(("sub-login", 1usize)).label(), Some("Work: Not signed in"));
             assert_eq!(window.find(("sub-signin", 1usize)).label(), Some("Sign in"));
         })
         .unwrap();

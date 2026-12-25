@@ -42,7 +42,9 @@ fn the_threshold_can_be_given() {
     let out = run(&f, &["--threshold", "0.99"]);
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "{stdout}");
-    assert!(stdout.contains("0.99"), "{stdout}");
+    assert!(stdout.contains("): 1 of 1"), "{stdout}");
+    let plain = String::from_utf8_lossy(&run(&f, &[]).stdout).into_owned();
+    assert!(plain.contains("): 0 of 1"), "{plain}");
     let _ = std::fs::remove_file(f);
 }
 

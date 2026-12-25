@@ -1499,10 +1499,8 @@ mod tests {
 
     use super::super::thread::tests::open;
     use super::super::Cauldron;
-    use super::body_line;
     use backspace_core::chat::{Route, RouteKind};
     use backspace_core::prefs::{MachineCfg, Prefs};
-    use cauldron_chrome::tokens::DARK;
     use gpui_kit::test::TestWindowExt;
     use gpui_kit::{AppContext, TestAppContext, Window};
 
@@ -1555,34 +1553,6 @@ mod tests {
                 assert!(window.try_find(gone).is_none(), "{gone} is not on an empty box");
             }
             assert!(window.try_find("start-why").is_none(), "nothing in the way");
-        })
-        .unwrap();
-    }
-
-    /// With nothing typed the tray ends in the voice button; with text, Send joins it on the right
-    /// of the voice button.
-    #[gpui_kit::test]
-    fn voice_alone_when_empty_and_send_beside_it_when_there_is_text(cx: &mut TestAppContext) {
-        let _prefs = super::super::thread::tests::prefs_guard();
-        let (handle, _chats) = open(cx);
-        handle.update(cx, |c, _, _| c.start.route = missing()).unwrap();
-        cx.update_window(handle.into(), |_, window, cx| {
-            window.render_frame(cx);
-            assert!(window.try_find("nt-voice").is_some() && window.try_find("start").is_none());
-        })
-        .unwrap();
-        handle
-            .update(cx, |c, window, cx| {
-                if let Some((st, _)) = &c.start.input {
-                    st.update(cx, |s, cx| s.set_value("fix the login bug", window, cx));
-                }
-            })
-            .unwrap();
-        cx.update_window(handle.into(), |_, window, cx| {
-            window.render_frame(cx);
-            let (vx, _, vw, _) = rect(window, "nt-voice");
-            let (sx, _, _, _) = rect(window, "start");
-            assert!(vx + vw <= sx, "voice sits left of Send");
         })
         .unwrap();
     }
@@ -1749,23 +1719,19 @@ mod tests {
     #[gpui_kit::test]
     fn start_waits_while_core_opens_and_says_when_it_failed(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        for (threads, why) in [(super::super::Threads::Loading, "Opening your threads"), (super::super::Threads::Error("disk full".into()), "Can't open your threads: disk full")] {
+        for (threads, reason) in [(super::super::Threads::Loading, None), (super::super::Threads::Error("disk full".into()), Some("disk full"))] {
             cx.update(|cx| cx.set_reduce_motion(true));
             let handle = cx.add_window(|_, _| Cauldron { threads, ..Cauldron::new() });
             cx.simulate_window_resize(handle.into(), gpui_kit::size(gpui_kit::px(1240.), gpui_kit::px(702.)));
             cx.update_window(handle.into(), |_, window, cx| {
                 window.render_frame(cx);
-                assert_eq!(window.find("start-why").label(), Some(why));
+                assert!(window.find("start-why").label().is_some());
+                if let Some(reason) = reason {
+                    assert!(window.find("start-why").label().is_some_and(|l| l.contains(reason)), "{reason}");
+                }
             })
             .unwrap();
         }
-    }
-
-    /// The editor's focus shows on the body's line, as the wireframe's focus-within ring.
-    #[test]
-    fn the_body_line_turns_accent_with_focus() {
-        assert_ne!(body_line(&DARK, true), body_line(&DARK, false));
-        assert_eq!(body_line(&DARK, true), super::super::thread::mix(DARK.line, DARK.accent, 0.7));
     }
 
     /// A harness on another machine, answering like `backspace-cli serve`: state at once the

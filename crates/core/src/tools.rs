@@ -326,6 +326,7 @@ mod tests {
     #[tokio::test]
     async fn write_edit_read_bash() {
         let dir = std::env::temp_dir().join(format!("bs-tools-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let w = Workspace {
             root: dir.clone(),
@@ -353,6 +354,6 @@ mod tests {
             .await
             .unwrap();
         assert!(out.starts_with("hello backspace") && out.ends_with("[exit 0]"));
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

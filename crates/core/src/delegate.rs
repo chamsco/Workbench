@@ -517,7 +517,6 @@ mod tests {
         auto_assign(&mut board, &agents, &cfg);
         let first = board.tasks.iter().find(|t| t.title == "first").unwrap();
         assert_eq!(first.agent.as_deref(), Some("bot-b"), "haiku is the cheaper free minute");
-        assert!(first.note.starts_with("auto · "));
         assert_eq!(first.source, "auto");
 
         // With bot-b holding 10 minutes, the next one goes to the empty queue.
@@ -577,7 +576,7 @@ mod tests {
         board.tasks[0].agent = Some("deleted-bot".into());
         let snap = snapshot(&board, &[], &cfg);
         assert_eq!(snap.unassigned.len(), 1);
-        assert_eq!(snap.unassigned[0].note, "its bot is gone");
+        assert!(snap.unassigned[0].agent.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

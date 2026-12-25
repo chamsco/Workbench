@@ -29,6 +29,8 @@ fn fake_claude() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         let bin = bin();
+        // A leftover from an earlier run with this process id would carry its run count over.
+        let _ = std::fs::remove_dir_all(&bin);
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join("spec.json"), SPEC).unwrap();
         std::fs::write(bin.join("tickets.json"), TICKETS).unwrap();
@@ -101,7 +103,7 @@ main_min_effort = "high"
 
 [sandbox]
 # The fake CLIs here keep their records next to themselves or in the project,
-# which the M6 sandbox makes read-only; the sandbox is tested in tests/sandbox.rs.
+# which the M6 sandbox makes read-only; the sandbox is tested in tests/os/sandbox.rs.
 mode = "off"
 
 [orchestrator]

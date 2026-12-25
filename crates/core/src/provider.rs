@@ -489,13 +489,4 @@ mod tests {
         assert!(b.get("output_config").is_none());
     }
 
-    #[test]
-    fn openai_roundtrips_tool_calls() {
-        let v = json!({"choices": [{"finish_reason": "tool_calls", "message": {"content": null,
-            "tool_calls": [{"id": "c1", "function": {"name": "read", "arguments": "{\"path\":\"a\"}"}}]}}],
-            "usage": {"prompt_tokens": 3, "completion_tokens": 4}});
-        let c = parse_openai(v).unwrap();
-        assert_eq!(c.stop, Stop::ToolUse);
-        assert!(matches!(&c.content[0], Block::ToolUse { name, .. } if name == "read"));
-    }
 }

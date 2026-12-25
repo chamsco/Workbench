@@ -681,7 +681,7 @@ impl Reservation {
 }
 
 /// Why a model call is not metered by a reservation. A closed list: a new
-/// reason is a code change, a line in `tests/unmetered.rs` and a paragraph in
+/// reason is a code change, a line in `tests/it/unmetered.rs` and a paragraph in
 /// docs/cauldron/M1-BUDGET-BOUNDARIES.md.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unmetered {

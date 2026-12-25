@@ -200,9 +200,9 @@ mod tests {
         let mut t = sample("a", "A");
         assert_eq!(Status::of(&t), None, "a read, finished stream stays quiet");
         t.unread = true;
-        assert_eq!(Status::of(&t).map(Status::label), Some("\u{2713} Done"));
+        assert_eq!(Status::of(&t), Some(Status::Done));
         t.asking = true;
-        assert_eq!(Status::of(&t).map(Status::label), Some("? Input"), "a question beats done");
+        assert_eq!(Status::of(&t), Some(Status::Input), "a question beats done");
         t.failed = Some("usage limit".into());
         assert_eq!(Status::of(&t), Some(Status::Failed));
         t.busy = true;
@@ -260,8 +260,6 @@ mod tests {
     #[test]
     fn meta_is_the_project_folder_else_no_repo() {
         let mut t = sample("a", "A");
-        t.preview = "last words".into();
-        assert_eq!(meta(&t), "no repo");
         t.project = Some("C:\\code\\Cauldron\\".into());
         assert_eq!(meta(&t), "Cauldron");
         t.project = Some("/home/x/brainwave".into());

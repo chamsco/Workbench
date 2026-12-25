@@ -22,11 +22,13 @@ static BIN: Once = Once::new();
 fn fake_cli() {
     BIN.call_once(|| {
         let home = std::env::temp_dir().join(format!("bs-pcli-home-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
         std::env::set_var("HOME", &home);
         std::env::set_var("BACKSPACE_DATA", home.join("data"));
         std::env::remove_var("BACKSPACE_CONFIG");
         let bin = std::env::temp_dir().join(format!("bs-pcli-bin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&bin);
         std::fs::create_dir_all(&bin).unwrap();
         let p = bin.join("claude");
         std::fs::write(
@@ -129,7 +131,7 @@ pin_sub = "cli-model"
 
 [sandbox]
 # These tests are about the policy guard, which undoes an edit a CLI made.
-# The M6 sandbox stops that edit in the first place (tests/sandbox.rs); off here
+# The M6 sandbox stops that edit in the first place (tests/os/sandbox.rs); off here
 # so the guard behind it is still tested.
 mode = "off"
 

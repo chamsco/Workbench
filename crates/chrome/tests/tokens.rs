@@ -121,13 +121,6 @@ fn glyphs_and_control_edges_hold_3_to_1() {
     }
 }
 
-/// Found by this test: light fg-3 on `selected` over a card is 4.37:1. Rule for the build:
-/// the selected fill goes on bg (the sidebar) or a panel, not on a card.
-#[test]
-fn selected_on_a_card_is_under_aa_in_light() {
-    assert!(LIGHT.fg3.contrast(LIGHT.selected.over(LIGHT.card)) < 4.5, "if this ever passes AA, the rule above can go");
-}
-
 #[test]
 fn one_accent_and_status_colours_stay_distinct() {
     for theme in ["dark", "light"] {

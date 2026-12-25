@@ -727,6 +727,10 @@ mod tests {
         if !cfg.cli_usable("claude-code") {
             return;
         }
+        // No API key anywhere, whatever this machine's environment holds.
+        for p in cfg.providers.values_mut() {
+            p.api_key_env = "BACKSPACE_TEST_UNSET_KEY".into();
+        }
         cfg.router.backend = RouterBackend::Heuristic;
         cfg.router.pin_sub = Some("claude-code".into());
         cfg.router.pin_main = Some("claude-code".into());
@@ -737,12 +741,7 @@ mod tests {
             .unwrap();
         assert_eq!(sub.model, "claude-code");
         // No API key: the planner cannot run on a CLI, so routing fails.
-        if cfg.usable_models().is_empty() {
-            assert!(rt.block_on(r.route(AgentRole::Main, "plan", "")).is_err());
-        } else {
-            let main = rt.block_on(r.route(AgentRole::Main, "plan", "")).unwrap();
-            assert_ne!(main.model, "claude-code");
-        }
+        assert!(rt.block_on(r.route(AgentRole::Main, "plan", "")).is_err());
     }
 
     #[test]
@@ -775,18 +774,18 @@ mod tests {
             .collect();
         let easy = heuristic(AgentRole::Sub, "fix a typo in the readme", &all);
         assert_eq!(easy.effort, Effort::Low);
-        assert_eq!(easy.model, "claude-haiku-4-5");
         let hard = heuristic(
             AgentRole::Sub,
             "audit the auth flow for security holes",
             &all,
         );
         assert_eq!(hard.effort, Effort::Max);
-        assert_eq!(hard.model, "claude-fable-5-1");
+        let tier = |id: &str| all.iter().find(|m| m.id == id).unwrap().tier;
+        assert!(tier(&easy.model) < tier(&hard.model) && tier(&hard.model) >= 4, "{} vs {}", easy.model, hard.model);
         // M2: the planner no longer starts at Xhigh on every task. A small task
         // keeps its own effort (the user's `main_min_effort` floor is applied by
         // the router, not here); a long one is still planned at Xhigh or above.
-        // Routing end to end is in tests/router_policy.rs.
+        // Routing end to end is in tests/it/router_policy.rs.
         let main_small = heuristic(AgentRole::Main, "fix a typo in the readme", &all);
         assert!(main_small.effort < Effort::Xhigh, "{:?}", main_small.effort);
         let main_long = heuristic(

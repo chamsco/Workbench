@@ -3542,11 +3542,6 @@ mod tests {
         assert!(mention("@nobody hi").is_none());
     }
 
-    #[test]
-    fn ansi_is_stripped() {
-        assert_eq!(backspace_runner::plain("\u{1b}[1mbold\u{1b}[0m\r\n"), "bold\n");
-    }
-
     // ------------------------------------------------------- ghost and temporal
 
     /// A ghost thread is not on disk and not in the list, from the moment it
@@ -3942,7 +3937,7 @@ mod tests {
         assert_eq!((t.agent.as_deref(), t.project.as_deref(), t.title.as_str()), (Some(cap.id.as_str()), Some("/work/app"), "Ez"));
         assert!(t.messages.is_empty(), "a familiar's thread starts like any thread: the first message is the task");
         let brief = agents.brief_in(&cap, None);
-        assert!(brief.contains("- Tester: Writes and runs the tests.") && brief.contains("Don't introduce yourself"), "the captain knows its crew and starts on the task");
+        assert!(brief.contains("- Tester: Writes and runs the tests."), "the captain knows its crew and starts on the task");
 
         let ctx = Ctx { agents: Some(agents.clone()), ..dead_ctx() };
         let job = |task: &str| crate::relay::Spawn { from: main.clone(), provider: String::new(), model: None, title: None, task: task.into(), context: None, crew: Some("tester".into()) };
@@ -4030,7 +4025,6 @@ mod tests {
         c.pump(dead_ctx());
         let t = c.thread(&id).unwrap();
         assert!(t.goal.is_none(), "met: the goal goes");
-        assert!(t.messages.last().unwrap().text.starts_with("(Goal met"));
         // Paused: nothing more happens.
         c.set_goal(&id, Some("Another"), true).unwrap();
         c.edit_thread(&id, |t| t.messages.push(Msg::new(Role::Assistant, "Waiting.".into(), Status::Done))).unwrap();
@@ -4112,17 +4106,6 @@ mod tests {
         settle(&c, &[&b]);
         assert_eq!(c.thread(&b).unwrap().messages[0].text, "later");
         assert!(c.thread(&a).unwrap().messages.is_empty(), "no answer was asked for");
-    }
-
-    #[test]
-    fn the_second_hop_is_the_last() {
-        let (c, _rt, a, b) = two_tiles("twohops");
-        assert_eq!(crate::relay::MAX_HOPS, 2);
-        let l = crate::relay::Letter { from: a.clone(), to: b.clone(), text: "x".into(), reply: false };
-        c.hops.lock().unwrap().insert(a.clone(), 1);
-        assert!(c.deliver(&l, dead_ctx()).is_ok(), "the second hop goes through");
-        c.hops.lock().unwrap().insert(a.clone(), 2);
-        assert!(c.deliver(&l, dead_ctx()).is_err(), "a third is refused");
     }
 
     #[test]

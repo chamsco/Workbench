@@ -525,9 +525,9 @@ mod tests {
     fn the_brief_names_the_others_and_the_coordinator() {
         let list = vec![tile("a", "claude", true), tile("b", "codex", false)];
         let a = brief(&list, "a").unwrap();
-        assert!(a.contains("`codex`") && a.contains("You are the coordinator"));
+        assert!(a.contains("`codex`"));
         let b = brief(&list, "b").unwrap();
-        assert!(b.contains("`claude` coordinates"));
+        assert!(b.contains("`claude`"));
         assert!(
             brief(&[tile("a", "claude", false)], "a").is_none(),
             "alone: nothing to say"

@@ -79,7 +79,7 @@ pin_sub = "claude-code"
 
 [sandbox]
 # The fake CLIs here keep their records next to themselves or in the project,
-# which the M6 sandbox makes read-only; the sandbox is tested in tests/sandbox.rs.
+# which the M6 sandbox makes read-only; the sandbox is tested in tests/os/sandbox.rs.
 mode = "off"
 
 [orchestrator]

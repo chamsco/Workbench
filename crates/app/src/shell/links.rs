@@ -348,6 +348,7 @@ mod tests {
     #[test]
     fn urls_and_existing_files_are_links() {
         let d = std::env::temp_dir().join(format!("bs-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("index.html"), "<p>").unwrap();
         let t = "See https://example.com/a?b=1. Then open index.html or missing.rs (http://x.io).";
