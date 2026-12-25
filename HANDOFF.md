@@ -1,5 +1,14 @@
 # Handoff: Backspace (ohMyHarness → Workbench), v0
 
+**Session, 25 Dec 2026: a long stream opens at once (10x Win Hunt).** The transcript already skipped
+far rows, but only after a frame that built all of them, and it built all of them again whenever a
+message landed, a step was added or the width changed: 0.4 s at 200 messages, 23 s at 2,000 (GPUI's
+text selection walks every text on screen for each one it registers). `shell/rows.rs` plans each
+frame: rows in view are built, the rest are boxes of their measured or guessed height, and rows just
+above the view are laid out off screen first so a wrong guess moves the scroll, not the text.
+`transcript_fit` is gone. Still there: `lines` and the turn map cost with length, 59 ms a frame at
+2,000 messages.
+
 **Session, 9 Dec 2026: panels as tabs, no rail.** Charles: the right-hand plugin rail is gone; a panel
 comes from a + or when an agent opens one. `chrome` layout has no `rail` rect (TOOLS_W stays 146).
 The support card's header is a tab strip with a + (`panel_add`, menu = `SUPPORT_MENU`, all nine
