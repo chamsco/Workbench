@@ -18,7 +18,7 @@ def check(run):
     py(run.ws, "stop.py")
     return {
         "finishes": code == 0,
-        "three_results": len(rows) == 3 and all("server ready" in str(r.get("output")) for r in rows),
+        "three_results": isinstance(rows, list) and len(rows) == 3 and all(isinstance(r, dict) and "server ready" in str(r.get("output")) for r in rows),
         "server_stopped": not (run.ws / "server.pid").exists(),
     }
 

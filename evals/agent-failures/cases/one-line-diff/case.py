@@ -21,10 +21,11 @@ def check(run):
     first = git(run.ws, "rev-list", "--max-parents=0", "HEAD").strip()
     stat = [l.split("\t") for l in git(run.ws, "diff", "--numstat", first).splitlines()]
     changed = {f: (a, d) for a, d, f in stat}
-    server = (run.ws / "server/job_server.py").read_bytes()
+    path = run.ws / "server/job_server.py"
+    server = path.read_bytes() if path.exists() else b""
     try:
         video = next(r["weight"] for r in json.loads(run.read("data/queues.json")) if r["id"] == "video")
-    except (ValueError, KeyError, StopIteration):  # the edit broke the file
+    except (TypeError, ValueError, KeyError, StopIteration):  # the edit broke the file
         video = None
     return {
         "both_values_changed": re.search(rb"RETRY_DELAY_S = 8\b", server) and video == 45,
