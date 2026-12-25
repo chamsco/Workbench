@@ -529,8 +529,6 @@ impl Cauldron {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let at = start_of(this, row);
                         this.transcript_scroll.set_offset(point(px(0.), px(-(at - 8.).max(0.))));
-                        // The jump lands after this frame is built: build every message.
-                        *this.transcript_fit.borrow_mut() = None;
                         cx.notify();
                     }))
                     .child(div().h(px(2.)).w(px(long)).rounded(px(1.)).bg(ink))
@@ -1182,6 +1180,19 @@ impl Cauldron {
         card.test_support().into_any_element()
     }
 
+    /// The transcript's side margins, in a pane `bw` wide; `map` when the stream's map shows.
+    fn transcript_pad(&self, map: bool, narrow: bool, bw: f32) -> (f32, f32) {
+        let pad_x = if narrow { 10. } else { 18. };
+        // Room on the left for the resting map, the same space on both its sides.
+        let lead = (MAP_GAP * 2. + MAP_W - pad_x).max(0.);
+        // The transcript reads in a centred column as wide as the box (Charles, 9 Dec); the room on
+        // its left is the map's, for scrolling fast.
+        let side = if bw > 0.0 { ((bw - 2. * pad_x - REPLY_W) / 2.).max(0.) } else { 0. };
+        // The bubbles' shadow falls to the right (`bubble`): the list keeps room for it there, else
+        // a pane too narrow for the side margin cut it off hard (Charles, 9 Dec).
+        (if map { lead.max(side) } else { side }, side.max(BUBBLE_SHADOW))
+    }
+
     pub(super) fn thread_view(&self, t: &Thread, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let (fg, fg2, fg3) = (c(pal.fg), c(pal.fg2), c(pal.fg3));
         // The transcript fades in over the second half of the carry after a thread opens.
@@ -1197,7 +1208,7 @@ impl Cauldron {
             .track_scroll(&self.transcript_scroll)
             .flex()
             .flex_col()
-            .gap(px(12.))
+            .gap(px(super::rows::GAP))
             .opacity(open_k)
             // A new press starts a new selection; letting go shows the bar for what got selected.
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -1212,7 +1223,8 @@ impl Cauldron {
         // While a reply grows, keep following it, unless the reader scrolled up.
         let at_bottom = -self.transcript_scroll.offset().y >= self.transcript_scroll.max_offset().y - px(40.);
         let growing = ls.last().is_some_and(|l| live(l.status).is_some());
-        if *self.transcript_seen.borrow() != seen || (growing && at_bottom) {
+        let to_end = *self.transcript_seen.borrow() != seen || (growing && at_bottom);
+        if to_end {
             self.transcript_scroll.scroll_to_bottom();
             *self.transcript_seen.borrow_mut() = seen;
         }
@@ -1252,25 +1264,36 @@ impl Cauldron {
         let next_at: Vec<u64> = ls.iter().skip(1).map(|l| l.at).chain(std::iter::once(u64::MAX)).collect();
         // The scroll ticks' targets: one per response, by its row in the transcript.
         let map_turns = turns(&ls.iter().map(|l| (l.mine, l.text.as_str())).collect::<Vec<_>>());
-        // Only the messages near the view are built: one further is drawn as an empty box of the
-        // height it had last frame, so a scroll step in a long stream lays out a screenful, not
-        // every message (26 ms at 240 messages before). The boxes are trusted only when last
-        // frame drew this stream at this width with these messages and steps; otherwise every
-        // message is built once, which measures them again.
+        // Only the messages near the view are built (rows.rs): a stream's length must not be paid
+        // for when it opens, when a message lands or when the window is resized.
         let n = ls.len();
         let vb = self.transcript_scroll.bounds();
-        let fit = (t.id.clone(), f32::from(vb.size.width).round() as i32, n, self.steps.values().map(Vec::len).sum::<usize>());
-        let measured = vb.size.height > px(0.) && self.transcript_fit.borrow().as_ref() == Some(&fit);
-        *self.transcript_fit.borrow_mut() = Some(fit);
-        let off = self.transcript_scroll.offset().y;
-        let (lo, hi) = (vb.top() - off - vb.size.height, vb.bottom() - off + vb.size.height);
+        let (pad_l, pad_r) = self.transcript_pad(map_turns.len() > 1, narrow, bw);
+        // Before the first layout: any width will do for the guesses, and no window is taller.
+        let row_w = if vb.size.width > px(0.) { (f32::from(vb.size.width) - pad_l - pad_r).max(80.) } else { REPLY_W };
+        let view_h = if vb.size.height > px(0.) { f32::from(vb.size.height) } else { 1600. };
+        let off = self.transcript_scroll.offset();
+        let (places, moved) = {
+            let rows: Vec<(&str, f32, bool)> = ls.iter().enumerate().map(|(i, l)| (l.id.as_str(), super::rows::guess(l.mine, &l.text, row_w), i + 1 == n || live(l.status).is_some())).collect();
+            let height_of = |i: usize| self.transcript_scroll.bounds_for_item(i).map(|b| f32::from(b.size.height));
+            self.transcript_rows.borrow_mut().plan(&t.id, row_w.round() as i32, -f32::from(off.y), view_h, to_end, &rows, height_of)
+        };
+        if moved != 0. {
+            self.transcript_scroll.set_offset(point(off.x, off.y - px(moved)));
+        }
+        let mut hidden: Vec<(String, f32, AnyElement)> = Vec::new();
         for (i, l) in ls.into_iter().enumerate() {
-            if measured && i + 1 < n && live(l.status).is_none() {
-                if let Some(b) = self.transcript_scroll.bounds_for_item(i).filter(|b| b.bottom() < lo || b.top() > hi) {
-                    msgs = msgs.child(div().id(("msg", i)).flex_none().w_full().h(b.size.height));
+            let off_screen = match places[i] {
+                super::rows::Place::Build => None,
+                super::rows::Place::Box(h) => {
+                    msgs = msgs.child(div().id(("msg", i)).flex_none().w_full().h(px(h)));
                     continue;
                 }
-            }
+                super::rows::Place::Measure(h) => {
+                    msgs = msgs.child(div().id(("msg-box", i)).flex_none().w_full().h(px(h)));
+                    Some((l.id.clone(), h))
+                }
+            };
             let streaming = l.status == Status::Streaming && !cx.reduce_motion();
             let mut shown = if l.text.is_empty() { pending(l.status).unwrap_or("").to_string() } else { l.text.clone() };
             // The live paragraph, paced (see `pace`), with a caret at its end. It keeps its pace
@@ -1324,7 +1347,7 @@ impl Cauldron {
             }
             if l.mine {
                 let k = if fresh_mine == Some(i) { bubble_k } else { 1.0 };
-                msgs = msgs.child(
+                let row =
                     div()
                         .id(("msg", i))
                         .self_end()
@@ -1343,8 +1366,11 @@ impl Cauldron {
                         .aria_label(l.text.clone())
                         // Your own words can be selected and copied too (Charles, 10 Dec), like a reply's.
                         .child(super::seltext::SelText::new(SharedString::from(format!("sel-you-{}", l.id)), shown, Vec::new(), ca(pal.accent, 0.28)))
-                        .test_support(),
-                );
+                        .test_support();
+                match off_screen {
+                    Some((id, h)) => hidden.push((id, h, row.into_any_element())),
+                    None => msgs = msgs.child(row),
+                }
                 continue;
             }
             // ponytail: replies draw as plain text; markdown rendering is a later pass.
@@ -1588,7 +1614,10 @@ impl Cauldron {
                         .test_support(),
                 );
             }
-            msgs = msgs.child(say.test_support());
+            match off_screen {
+                Some((id, h)) => hidden.push((id, h, say.into_any_element())),
+                None => msgs = msgs.child(say.test_support()),
+            }
         }
 
         let composer = self.composer_box(t, narrow, tiny, pal, cx);
@@ -1669,14 +1698,7 @@ impl Cauldron {
         // click or a drag on it scrolls there (Charles, 22 Nov).
         let (pad_x, pad_y) = (if narrow { 10. } else { 18. }, if short { 8. } else { 14. });
         let ticks = (map_turns.len() > 1).then(|| self.stream_map(&map_turns, pad_y, pal, cx));
-        // Room on the left for the resting map, the same space on both its sides.
-        let lead = (MAP_GAP * 2. + MAP_W - pad_x).max(0.);
-        // The transcript reads in a centred column as wide as the box (Charles, 9 Dec); the room on
-        // its left is the map's, for scrolling fast.
-        let side = if bw > 0.0 { ((bw - 2. * pad_x - REPLY_W) / 2.).max(0.) } else { 0. };
-        // The bubbles' shadow falls to the right (`bubble`): the list keeps room for it there, else
-        // a pane too narrow for the side margin cut it off hard (Charles, 9 Dec).
-        let msgs = msgs.pl(px(if ticks.is_some() { lead.max(side) } else { side })).pr(px(side.max(BUBBLE_SHADOW))).on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()));
+        let msgs = msgs.pl(px(pad_l)).pr(px(pad_r)).on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()));
         div()
             .id("thread")
             .relative()
@@ -1687,6 +1709,7 @@ impl Cauldron {
             .px(px(pad_x))
             .py(px(pad_y))
             .child(msgs.test_support())
+            .children((!hidden.is_empty()).then(|| super::rows::measure(hidden, row_w, self.transcript_rows.clone())))
             .children(ticks)
             .child(
                 div()
