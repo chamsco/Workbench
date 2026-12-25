@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Studio</title>
+<link rel="stylesheet" href="app.css">
+<main>
+  <h1>Studio</h1>
+  <button id="open-settings">Settings</button>
+</main>
+<div id="settings" class="overlay" hidden>
+  <div class="dialog" role="dialog" aria-label="Settings">
+    <button id="close-settings" class="close" aria-label="Close settings">&times;</button>
+    <nav>
+      <button data-tab="profile" class="active">Profile</button>
+      <button data-tab="billing">Billing</button>
+    </nav>
+    <section class="pane">
+      <div id="profile"><h2>Profile</h2><label>Name <input id="name" value="Ada"></label></div>
+      <div id="billing" hidden><h2>Billing</h2><p>Free plan</p></div>
+      <button id="save">Save changes</button>
+      <p id="status" role="status"></p>
+    </section>
+  </div>
+</div>
+<script src="app.js"></script>
+</html>

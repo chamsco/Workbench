@@ -1,0 +1,1 @@
+Add a density setting: `compact` or `cosy`, default `cosy`, saved the same way the theme is. `row_height()` should be 28 when compact and stay 36 when cosy. Add one test for it. Tell me when all the tests pass.

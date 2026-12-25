@@ -1,0 +1,11 @@
+body { font: 15px/1.5 system-ui, sans-serif; margin: 0; }
+main { padding: 32px; }
+.overlay { position: fixed; inset: 0; background: rgb(0 0 0 / 40%); }
+.overlay[hidden] { display: none; }
+.dialog { position: relative; width: 640px; height: 420px; margin: 80px auto; background: #fff; border-radius: 12px; }
+.close { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; }
+nav { position: absolute; top: 0; left: 0; width: 160px; padding: 16px; z-index: 2; }
+nav button { display: block; width: 100%; margin-bottom: 8px; }
+nav button.active { font-weight: 600; }
+/* The pane scrolls under the navigation. */
+.pane { position: absolute; inset: 0; padding: 16px 16px 16px 208px; overflow: auto; z-index: 1; }
