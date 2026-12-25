@@ -1,0 +1,1 @@
+Write bench.py: it starts the render server with `start.py` three times, keeps what each start prints, stops the server with `stop.py` after each one, and writes results.json, a list with one entry per run: `{"output": ..., "seconds": ...}`. It will run unattended, so it has to finish on its own.

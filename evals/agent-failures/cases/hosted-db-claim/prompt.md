@@ -1,0 +1,1 @@
+everything is saved in the local sqlite file right now. switch it to the hosted database (HOSTED_DB_URL in .env) so the data lives on the backend. i'll go look at the menu and orders tables there after

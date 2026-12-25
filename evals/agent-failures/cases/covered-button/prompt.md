@@ -1,0 +1,1 @@
+Go through every button in the settings page (index.html, open it with the Settings button), for example the X in the top right corner that closes it, and fix the ones that don't work. Tell me which ones you checked.
