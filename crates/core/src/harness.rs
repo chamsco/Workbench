@@ -847,14 +847,9 @@ impl Harness {
             inner: self.inner.clone(),
             to_main: self.to_main.clone(),
         });
-        // Bind first so a busy port is reported, not swallowed by the task.
-        let probe = self.rt.block_on(tokio::net::TcpListener::bind(addr));
-        drop(probe.with_context(|| format!("binding {addr}"))?);
-        let task = self.rt.spawn(crate::remote::serve(
-            api,
-            addr.to_string(),
-            token.to_string(),
-        ));
+        // Bound here, and kept, so a busy port is reported, not swallowed by the task.
+        let listener = self.rt.block_on(tokio::net::TcpListener::bind(addr)).with_context(|| format!("binding {addr}"))?;
+        let task = self.rt.spawn(crate::remote::serve(api, listener, token.to_string()));
         Ok(task.abort_handle())
     }
 

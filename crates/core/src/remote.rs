@@ -80,10 +80,7 @@ pub fn new_token() -> String {
 
 // ---------------------------------------------------------------- server
 
-pub(crate) async fn serve(api: Arc<dyn Api>, addr: String, token: String) -> Result<()> {
-    let listener = TcpListener::bind(&addr)
-        .await
-        .with_context(|| format!("binding {addr}"))?;
+pub(crate) async fn serve(api: Arc<dyn Api>, listener: TcpListener, token: String) -> Result<()> {
     let token = Arc::new(token);
     loop {
         let (stream, _) = listener.accept().await?;
