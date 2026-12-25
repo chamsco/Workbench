@@ -1,5 +1,12 @@
 # Handoff: Backspace (ohMyHarness → Workbench), v0
 
+**Session, 25 Dec 2026: a token no longer rebuilds the whole stream list (10x Win Hunt).** The app
+calls `Chats::list` on the UI thread for every change core reports, which while a reply streams is
+every token. It rebuilt every stream's row and read every folder's `.git/HEAD`. `chat.rs` now keeps
+the rows in `Store`, whose only ways to change a thread drop that thread's row, and keeps branches
+for a second (dropped at once when a tool call ends or a thread is edited). Still there: the open
+stream is cloned per token (`peek`), 3.7 ms at 2,000 messages.
+
 **Session, 9 Dec 2026: panels as tabs, no rail.** Charles: the right-hand plugin rail is gone; a panel
 comes from a + or when an agent opens one. `chrome` layout has no `rail` rect (TOOLS_W stays 146).
 The support card's header is a tab strip with a + (`panel_add`, menu = `SUPPORT_MENU`, all nine

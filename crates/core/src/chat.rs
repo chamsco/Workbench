@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -665,9 +665,96 @@ pub fn mention(text: &str) -> Option<Route> {
 
 // ---------------------------------------------------------------- store
 
+/// How long `list` trusts a folder's branch while text is all that arrives. A tool call that ends
+/// (it may have been a checkout) and any change to a thread read it again at once.
+const BRANCH_FRESH: Duration = Duration::from_secs(1);
+
+/// The threads, and the sidebar row of each one not changed since `list` last built it: `list`
+/// runs for every token that arrives, and only one thread changed. A thread can only be changed
+/// through the methods here, and each of them drops its row.
+struct Store {
+    threads: BTreeMap<String, Thread>,
+    rows: HashMap<String, ThreadInfo>,
+}
+
+impl std::ops::Deref for Store {
+    type Target = BTreeMap<String, Thread>;
+    fn deref(&self) -> &Self::Target {
+        &self.threads
+    }
+}
+
+impl Store {
+    fn get_mut(&mut self, id: &str) -> Option<&mut Thread> {
+        self.rows.remove(id);
+        self.threads.get_mut(id)
+    }
+    fn values_mut(&mut self) -> impl Iterator<Item = &mut Thread> {
+        self.rows.clear();
+        self.threads.values_mut()
+    }
+    fn insert(&mut self, id: String, t: Thread) -> Option<Thread> {
+        self.rows.remove(&id);
+        self.threads.insert(id, t)
+    }
+    fn remove(&mut self, id: &str) -> Option<Thread> {
+        self.rows.remove(id);
+        self.threads.remove(id)
+    }
+    /// Every listed thread's row, building only those missing.
+    fn rows(&mut self) -> impl Iterator<Item = &ThreadInfo> {
+        for (id, t) in self.threads.iter().filter(|(_, t)| !t.hidden) {
+            if !self.rows.contains_key(id) {
+                self.rows.insert(id.clone(), row(t));
+            }
+        }
+        self.threads.values().filter(|t| !t.hidden).filter_map(|t| self.rows.get(&t.id))
+    }
+}
+
+/// A thread's sidebar row, from the thread alone: `list` adds what lives elsewhere (`busy`,
+/// `unread`, `branch`, and that a running reply asks nothing yet).
+fn row(t: &Thread) -> ThreadInfo {
+    ThreadInfo {
+        id: t.id.clone(),
+        title: t.title.clone(),
+        created: t.created,
+        updated: t.updated,
+        pinned: t.pinned,
+        archived: t.archived,
+        route: t.route.clone(),
+        preview: t
+            .messages
+            .iter()
+            .rev()
+            .find(|m| !m.text.is_empty())
+            .map(|m| {
+                let p: String = m.text.chars().take(90).collect();
+                p.replace('\n', " ")
+            })
+            .unwrap_or_default(),
+        busy: false,
+        unread: false,
+        project: t.project.clone(),
+        app: t.app.clone(),
+        agent: t.agent.clone(),
+        members: t.members.clone(),
+        failed: t.messages.last().filter(|m| m.role != Role::User).and_then(|m| m.error.clone()),
+        ghost: t.life.is_ghost(),
+        side_of: t.side_of.clone(),
+        expires_at: if t.life == Life::Temporal { t.expires_at } else { None },
+        branch: None,
+        models: models_label(t),
+        asking: t.messages.last().is_some_and(|m| m.role != Role::User && m.error.is_none() && (m.text.contains("```ask") || m.text.trim_end().ends_with('?'))),
+        snoozed_until: t.snoozed_until,
+    }
+}
+
 pub struct Chats {
     dir: PathBuf,
-    threads: Mutex<BTreeMap<String, Thread>>,
+    threads: Mutex<Store>,
+    /// The branch of each folder `list` last read, and when (`BRANCH_FRESH`).
+    branches: Mutex<HashMap<String, (Instant, Option<String>)>>,
     running: Mutex<HashMap<String, AbortHandle>>,
     /// Threads with a reply the user has not opened yet.
     unread: Mutex<std::collections::HashSet<String>>,
@@ -959,7 +1046,8 @@ impl Chats {
         }
         Arc::new(Chats {
             dir,
-            threads: Mutex::new(threads),
+            threads: Mutex::new(Store { threads, rows: HashMap::new() }),
+            branches: Mutex::new(HashMap::new()),
             running: Mutex::new(HashMap::new()),
             unread: Mutex::new(Default::default()),
             naming: Mutex::new(Default::default()),
@@ -1094,42 +1182,27 @@ impl Chats {
             .threads
             .lock()
             .unwrap()
-            .values()
-            .filter(|t| !t.hidden)
-            .map(|t| ThreadInfo {
-                id: t.id.clone(),
-                title: t.title.clone(),
-                created: t.created,
-                updated: t.updated,
-                pinned: t.pinned,
-                archived: t.archived,
-                route: t.route.clone(),
-                preview: t
-                    .messages
-                    .iter()
-                    .rev()
-                    .find(|m| !m.text.is_empty())
-                    .map(|m| {
-                        let p: String = m.text.chars().take(90).collect();
-                        p.replace('\n', " ")
-                    })
-                    .unwrap_or_default(),
-                busy: running.contains_key(&t.id),
-                unread: unread.contains(&t.id),
-                project: t.project.clone(),
-                app: t.app.clone(),
-                agent: t.agent.clone(),
-                members: t.members.clone(),
-                failed: t.messages.last().filter(|m| m.role != Role::User).and_then(|m| m.error.clone()),
-                ghost: t.life.is_ghost(),
-                side_of: t.side_of.clone(),
-                expires_at: if t.life == Life::Temporal { t.expires_at } else { None },
-                branch: t.project.as_deref().and_then(git_branch),
-                models: models_label(t),
-                asking: !running.contains_key(&t.id) && t.messages.last().is_some_and(|m| m.role != Role::User && m.error.is_none() && (m.text.contains("```ask") || m.text.trim_end().ends_with('?'))),
-                snoozed_until: t.snoozed_until,
+            .rows()
+            .map(|r| {
+                let busy = running.contains_key(&r.id);
+                ThreadInfo { busy, unread: unread.contains(&r.id), asking: r.asking && !busy, ..r.clone() }
             })
             .collect();
+        drop((running, unread));
+        // Many streams share a folder: each is read once, and not again for every token.
+        let mut branches = self.branches.lock().unwrap();
+        for t in &mut v {
+            let Some(dir) = &t.project else { continue };
+            t.branch = match branches.get(dir) {
+                Some((at, b)) if at.elapsed() < BRANCH_FRESH => b.clone(),
+                _ => {
+                    let b = git_branch(dir);
+                    branches.insert(dir.clone(), (Instant::now(), b.clone()));
+                    b
+                }
+            };
+        }
+        drop(branches);
         v.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.updated.cmp(&a.updated)));
         v
     }
@@ -1243,6 +1316,7 @@ impl Chats {
             let t = ts.get_mut(id).ok_or_else(|| anyhow!("no such chat"))?;
             f(t)
         };
+        self.branches.lock().unwrap().clear();
         self.save(id);
         self.poke();
         Ok(r)
@@ -3074,14 +3148,17 @@ Ask the reader for input with the real form parts: `f = FormControl(\"Name\", In
                 let at = m.text.len();
                 m.acts.push(Act { id: tid, name, input, path, start: now_ms(), at, ..Default::default() });
             }),
-            RunEvent::ToolEnd { id: tid, output, error } => self.with_msg(id, mid, |m| {
+            RunEvent::ToolEnd { id: tid, output, error } => {
+                self.branches.lock().unwrap().clear();
+                self.with_msg(id, mid, |m| {
                 if let Some(a) = m.acts.iter_mut().rev().find(|a| a.id == tid && a.end.is_none()) {
                     a.end = Some(now_ms());
                     a.error = error;
                     let n = output.chars().count();
                     a.output = output.chars().skip(n.saturating_sub(600)).collect();
                 }
-            }),
+                })
+            }
             RunEvent::Break => {
                 // The next stretch is a new turn: note where this one ended,
                 // and keep the plain text readable as paragraphs.
@@ -3338,6 +3415,29 @@ mod tests {
         assert_eq!(git_branch(d.join("src").to_str().unwrap()).as_deref(), Some("feature/x"), "a folder inside the repo");
         std::fs::write(d.join(".git/HEAD"), "3c465fed43ee025767f612cd143e50c3484351d5\n").unwrap();
         assert_eq!(git_branch(d.to_str().unwrap()).as_deref(), Some("3c465fe"), "detached");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// `list` keeps rows and branches between tokens; what changed must still show at once.
+    #[test]
+    fn a_listed_stream_shows_new_text_and_a_checkout_at_once() {
+        let d = tmp("list-fresh");
+        let repo = d.join("repo");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::write(repo.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        let (c, _rt) = chats(&d);
+        let id = c.create_in(route(), Scope { project: Some(repo.to_string_lossy().into_owned()), ..Default::default() }).id;
+        let mut m = Msg::new(Role::Assistant, "One".into(), Status::Streaming);
+        m.id = "m".into();
+        m.acts.push(Act { id: "tool".into(), name: "Bash".into(), ..Default::default() });
+        c.edit_thread(&id, |t| t.messages.push(m)).unwrap();
+        let row = || c.list().into_iter().find(|t| t.id == id).unwrap();
+        assert_eq!((row().preview.as_str(), row().branch.as_deref()), ("One", Some("main")));
+        c.on_event(&id, "m", false, RunEvent::Text { text: ", two".into() });
+        assert_eq!(row().preview, "One, two");
+        std::fs::write(repo.join(".git").join("HEAD"), "ref: refs/heads/fix\n").unwrap();
+        c.on_event(&id, "m", false, RunEvent::ToolEnd { id: "tool".into(), output: String::new(), error: false });
+        assert_eq!(row().branch.as_deref(), Some("fix"), "the agent's own checkout");
         let _ = std::fs::remove_dir_all(&d);
     }
 
