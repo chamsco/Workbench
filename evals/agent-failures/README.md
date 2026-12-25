@@ -12,7 +12,7 @@ python3 run.py run -v baseline candidate -n 3 -j 6   # and the proposed changes,
 python3 run.py compare baseline candidate            # the table again
 ```
 
-Needs Python 3.9+, git, `claude` signed in with a subscription, and Chrome, Edge or Chromium for the two UI cases.
+Needs Python 3.10+, git, `claude` signed in with a subscription, and Chrome, Edge or Chromium for the two UI cases.
 Runs drop any API key from the environment and stop if Claude Code reports one. Finished trials are kept in `results/`
 (not committed), so after a usage limit the same command picks up where it stopped. Delete a variant's folder there
 after you change the variant.

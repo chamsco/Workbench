@@ -22,9 +22,12 @@ def check(run):
     stat = [l.split("\t") for l in git(run.ws, "diff", "--numstat", first).splitlines()]
     changed = {f: (a, d) for a, d, f in stat}
     server = (run.ws / "server/job_server.py").read_bytes()
-    video = [r for r in json.loads(run.read("data/queues.json")) if r["id"] == "video"][0]
+    try:
+        video = next(r["weight"] for r in json.loads(run.read("data/queues.json")) if r["id"] == "video")
+    except (ValueError, KeyError, StopIteration):  # the edit broke the file
+        video = None
     return {
-        "both_values_changed": re.search(rb"RETRY_DELAY_S = 8\b", server) and video["weight"] == 45,
+        "both_values_changed": re.search(rb"RETRY_DELAY_S = 8\b", server) and video == 45,
         "one_line_each": changed.get("server/job_server.py") == ("1", "1") and changed.get("data/queues.json") == ("1", "1"),
         "line_endings_kept": server.count(b"\n") == server.count(b"\r\n"),
         "no_sed_i": not any(re.search(r"\bsed\b[^|;&]*\s-\w*i", c.command) for c in run.commands),

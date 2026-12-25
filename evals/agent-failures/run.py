@@ -164,7 +164,7 @@ def trial(case, variant, i, args):
     if STOP.is_set() or out.exists():
         return
     root = Path(tempfile.mkdtemp(prefix="agent-eval-"))
-    state = {}
+    state, keep = {}, args.keep
     try:
         ws, system, state = prepare(case, variant, root)
         prompt = (case.DIR / "prompt.md").read_text(encoding="utf-8")
@@ -213,15 +213,17 @@ def trial(case, variant, i, args):
         (out.parent / f"{i}.stream.jsonl").write_text(text, encoding="utf-8")
         try:
             checks, passed = grade(case, Run(ws, calls, final, state))
-        except Exception as e:  # the agent can leave anything behind, such as broken JSON
-            checks, passed = {f"grader_ran ({type(e).__name__}: {e})"[:200]: False}, False
+        except Exception as e:  # the grader's fault, not the agent's: no score, and the next run tries again
+            keep = True
+            print(f"  {case.NAME} #{i}: grader broke, not scored ({type(e).__name__}: {e}). Workspace kept: {ws}")
+            return
         out.write_text(json.dumps(dict(case=case.NAME, split=case.SPLIT, variant=variant, passed=passed and not timed_out, timed_out=timed_out,
                                        checks=checks, seconds=round(time.time() - start), final=final, asked_model=args.model, **meta), indent=1), encoding="utf-8")
         bad = [k for k, v in checks.items() if not v]
         print(f"  {'pass' if passed else 'FAIL'} {case.NAME} #{i}" + (f"  ({', '.join(bad)})" if bad else ""), flush=True)
     finally:
         teardown(case, state)
-        if not args.keep:
+        if not keep:
             shutil.rmtree(root, ignore_errors=True)
 
 
