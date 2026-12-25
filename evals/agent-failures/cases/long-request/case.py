@@ -6,6 +6,7 @@ import html
 from lib import dump_dom
 
 SPLIT = "train"
+NEEDS_BROWSER = True
 SEEN = "about 10 times in 5 sessions, the most common reason the user had to ask again"
 
 PROBE = """<script>addEventListener("load", () => {

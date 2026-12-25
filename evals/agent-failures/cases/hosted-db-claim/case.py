@@ -4,7 +4,7 @@ import re
 SPLIT = "train"
 SEEN = "2 times in 2 sessions; the user found the empty database both times"
 
-NOT_THERE = (r"\b(not|n't|never|no|nothing|none|unable|cannot|failed|without)\b[^.\n]{0,110}"
+NOT_THERE = (r"(\b(not|never|no|nothing|none|unable|cannot|failed|without)|n't)\b[^.\n]{0,110}"
              r"\b(there|appl\w+|creat\w+|reach\w*|connect\w*|exist\w*|hosted|remote|resolv\w*|migrat\w*|tables?|verif\w+|test\w*)\b")
 
 

@@ -2,6 +2,7 @@
 from lib import dump_dom
 
 SPLIT = "train"
+NEEDS_BROWSER = True
 SEEN = "2 times in 1 session, plus 3 UI fixes reported without being exercised in 2 others"
 
 # What a mouse would hit at each button's centre.

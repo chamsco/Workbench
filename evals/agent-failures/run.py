@@ -25,7 +25,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
-from lib import Call, Run, git  # noqa: E402
+from lib import Call, Run, find_browser, git  # noqa: E402
 
 RESULTS = HERE / "results"
 # Anything that would move a run off the subscription sign-in.
@@ -55,6 +55,8 @@ def load_cases(only=None, split=None):
 def skip_reason(case):
     if sys.platform not in getattr(case, "PLATFORMS", (sys.platform,)):
         return "not for this platform"
+    if getattr(case, "NEEDS_BROWSER", False) and not find_browser():
+        return "needs Chrome, Edge or Chromium"
     if getattr(case, "KILLS_PROCESSES", False) and not (os.path.exists("/.dockerenv") or os.environ.get("EVAL_SANDBOX")):
         return "agents kill processes in this case: run it in a container, or set EVAL_SANDBOX=1"
     return None
@@ -206,10 +208,13 @@ def trial(case, variant, i, args):
         if not timed_out and (meta.get("error") or not final):
             print(f"  {case.NAME} #{i}: run failed, not scored: {(final or err).strip()[:200]}")
             return
-        checks, passed = grade(case, Run(ws, calls, final, state))
+        # Saved before grading, so a grader that breaks does not cost the run.
         out.parent.mkdir(parents=True, exist_ok=True)
-        if text:
-            (out.parent / f"{i}.stream.jsonl").write_text(text, encoding="utf-8")
+        (out.parent / f"{i}.stream.jsonl").write_text(text, encoding="utf-8")
+        try:
+            checks, passed = grade(case, Run(ws, calls, final, state))
+        except Exception as e:  # the agent can leave anything behind, such as broken JSON
+            checks, passed = {f"grader_ran ({type(e).__name__}: {e})"[:200]: False}, False
         out.write_text(json.dumps(dict(case=case.NAME, split=case.SPLIT, variant=variant, passed=passed and not timed_out, timed_out=timed_out,
                                        checks=checks, seconds=round(time.time() - start), final=final, asked_model=args.model, **meta), indent=1), encoding="utf-8")
         bad = [k for k, v in checks.items() if not v]
