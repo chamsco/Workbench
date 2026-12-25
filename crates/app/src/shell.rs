@@ -20,6 +20,7 @@ use backspace_core::chat::{Chats, Thread, ThreadInfo};
 use backspace_core::prefs::Prefs;
 use gpui_kit::component::input::{Input, InputEvent, InputState, TextareaState};
 use gpui_kit::component::Theme;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -528,6 +529,8 @@ pub(crate) struct Cauldron {
     query: String,
     search: Option<(Entity<InputState>, Subscription)>,
     list_focus: Option<FocusHandle>,
+    /// The sidebar list's scroll, so only the rows near its view are built (`Near`).
+    list_scroll: ScrollHandle,
     /// Core's thread store and the runtime its replies run on. Only the store: the scheduled
     /// routines, dreams and relay of `Fleet` are not started by this window.
     core: Option<(tokio::runtime::Runtime, Arc<Chats>)>,
@@ -542,6 +545,54 @@ pub(crate) struct Cauldron {
     send_error: Option<String>,
     /// The New thread screen (UI5).
     start: newthread::Start,
+}
+
+/// The sidebar list's fixed heights: a group's name, a stream's row, a side stream's row, and the
+/// room under the last one.
+const GROUP_H: f32 = 34.;
+const ROW_H: f32 = 51.;
+const SIDE_ROW_H: f32 = 26.;
+const LIST_FOOT: f32 = 8.;
+
+/// Walks a scrolling list's fixed-height rows from the top and says which are in or just around
+/// its view. Those that are not add up to one empty box, so the list keeps its full height.
+struct Near {
+    y: f32,
+    skipped: f32,
+    top: f32,
+    bottom: f32,
+}
+
+impl Near {
+    /// Rows drawn past each edge, for the frame after the view grows.
+    const MARGIN: f32 = 200.;
+
+    fn new(scroll: &ScrollHandle, total: f32) -> Near {
+        let h = f32::from(scroll.bounds().size.height);
+        // Not laid out yet: no window is taller than this.
+        let h = if h > 0. { h } else { 2400. };
+        // The offset is last frame's: a list that got shorter since (a fold, a search) is clamped
+        // only at layout, so clamp here too or that frame would draw no rows.
+        let at = (-f32::from(scroll.offset().y)).clamp(0., (total - h).max(0.));
+        Near { y: 0., skipped: 0., top: at - Self::MARGIN, bottom: at + h + Self::MARGIN }
+    }
+
+    /// Steps over the next row, `h` tall: whether to draw it.
+    fn place(&mut self, h: f32) -> bool {
+        let from = self.y;
+        self.y += h;
+        let draw = self.y >= self.top && from <= self.bottom;
+        if !draw {
+            self.skipped += h;
+        }
+        draw
+    }
+
+    /// The box standing in for the rows skipped since the last one drawn.
+    fn gap(&mut self) -> Option<Div> {
+        let h = std::mem::take(&mut self.skipped);
+        (h > 0.).then(|| div().flex_none().h(px(h)))
+    }
 }
 
 impl Cauldron {
@@ -814,7 +865,7 @@ impl Cauldron {
     }
 
     pub(crate) fn new() -> Self {
-        Cauldron { motion: ShellMotion::default(), section: 0, section_from: 0.0, section_since: None, swap: None, action_since: None, busy_shown: false, open_since: None, bubble_since: None, mine_for: None, mine_n_shown: 0, drawer_last: Some(Panel::Highlights), sidebar_open: true, drawer: None, support_tabs: vec![Panel::Highlights], support_pinned: vec![Panel::Highlights], support_menu: false, support_data: Default::default(), diff_since: None, restore_ask: false, files_open: Default::default(), painting: false, glass: Default::default(), plane: Default::default(), mark_ticker: None, ask_hover: false, ask_open: None, ask_answered: Default::default(), fam_questions: Default::default(), frost: backdrop::FrostLevel::Heavy, sidebar_shade: false, shell_flat: false, stream_bg: None, bg_wipe: None, stream_menu: None, closed_sides: Default::default(), sides_folded: Default::default(), groups_folded: Default::default(), done_open: true, snooze_open: false, done_card: Default::default(), ask_card: Default::default(), board: Default::default(), archive_open: false, color_target: theme::Target::Sidebar, hex_input: None, theme_mode: String::new(), root_focus: None, plan: false, open_in_menu: false, open_in: thread::OpenIn::Folder, search_open: false, spot: None, sfilter: Default::default(), sfilter_open: false, restart: None, crash: if cfg!(test) { None } else { backspace_core::crash::pending() }, lib_open: Default::default(), indent: false, indent_run: (0.0, None), indent_to: 0.0, indent_hide: None, queued: Default::default(), queue_paused: Default::default(), sidebar_w: metric::SIDEBAR_W, look_float: false, look_side: false, sidebar_drag: None, support_w: 0.0, support_drag: None, link: None, link_menu: None, link_hover: Default::default(), browser: Default::default(), browser_slot: Default::default(), usage: Default::default(), usage_page: false, section_page: false, pages: Default::default(), usage_hover: false, usage_card_hover: false, settings: None, accounts_file: None, terminal: false, term_blocks: Vec::new(), term_runs: Default::default(), term_cache: Default::default(), act_open: Default::default(), fold_at: Default::default(), auto: Default::default(), act_tick: None, term_input: None, term_note: None, term_scroll: ScrollHandle::new(), panes: Split::default(), layout_since: None, pane_drag: None, pane_content: [panes::Content::Thread, panes::Content::Empty, panes::Content::Empty], pane_focus: Vec::new(), thread_box: std::cell::Cell::new((0.0, 0.0)), transcript_scroll: ScrollHandle::new(), transcript_seen: Default::default(), transcript_fit: Default::default(), paced: Default::default(), pace_behind: Default::default(), unfurls: Default::default(), coordinator: None, familiar: None, fam_views: Vec::new(), fam_live: Vec::new(), fam_watch: Vec::new(), fam_driving: Default::default(), fam_error: None, fam_composer: None, fam_fixture: false, update: Default::default(), update_open: false, cli_rows: Vec::new(), fam_from: (0.0, 0.0), fam_to: None, fam_since: None, fam_hl: 0, agents: Vec::new(), idle: Vec::new(), active: 0, reveal: false, tab_window: 0, wheel: 0.0, tab_menu: false, tab_slide: Default::default(), tab_focus: None, tip: None, tip_shown: false, tip_warm_until: None, tip_wait: None, tab_first: 0, threads: Threads::Ready(Vec::new()), selected: None, query: String::new(), search: None, list_focus: None, core: None, watch: None, open: None, thread: None, steps: Default::default(), composer: None, send_error: None, start: Default::default(), err_open: Default::default(), side_root: None, sides: Vec::new(), side_win: false, side_input: None, side_ctx: Default::default(), block_hover: None, bar_hover: false, block_menu: None, sel: None, copied: None, ask: false, reply_files: Vec::new(), slash_sel: 0, slash_closed: false, slash_cmds: Default::default(), plan_open: false, plan_flips: 0, chip_menu: None, plan_hover: None, plan_edit: None, autos: Default::default(), agent_open: None, autos_page: false, session_pick: None, image_view: None, quit_ask: None, served: Default::default(), app_alive: Default::default(), map_pick: None, map_hover: false, flow_edit: None }
+        Cauldron { motion: ShellMotion::default(), section: 0, section_from: 0.0, section_since: None, swap: None, action_since: None, busy_shown: false, open_since: None, bubble_since: None, mine_for: None, mine_n_shown: 0, drawer_last: Some(Panel::Highlights), sidebar_open: true, drawer: None, support_tabs: vec![Panel::Highlights], support_pinned: vec![Panel::Highlights], support_menu: false, support_data: Default::default(), diff_since: None, restore_ask: false, files_open: Default::default(), painting: false, glass: Default::default(), plane: Default::default(), mark_ticker: None, ask_hover: false, ask_open: None, ask_answered: Default::default(), fam_questions: Default::default(), frost: backdrop::FrostLevel::Heavy, sidebar_shade: false, shell_flat: false, stream_bg: None, bg_wipe: None, stream_menu: None, closed_sides: Default::default(), sides_folded: Default::default(), groups_folded: Default::default(), done_open: true, snooze_open: false, done_card: Default::default(), ask_card: Default::default(), board: Default::default(), archive_open: false, color_target: theme::Target::Sidebar, hex_input: None, theme_mode: String::new(), root_focus: None, plan: false, open_in_menu: false, open_in: thread::OpenIn::Folder, search_open: false, spot: None, sfilter: Default::default(), sfilter_open: false, restart: None, crash: if cfg!(test) { None } else { backspace_core::crash::pending() }, lib_open: Default::default(), indent: false, indent_run: (0.0, None), indent_to: 0.0, indent_hide: None, queued: Default::default(), queue_paused: Default::default(), sidebar_w: metric::SIDEBAR_W, look_float: false, look_side: false, sidebar_drag: None, support_w: 0.0, support_drag: None, link: None, link_menu: None, link_hover: Default::default(), browser: Default::default(), browser_slot: Default::default(), usage: Default::default(), usage_page: false, section_page: false, pages: Default::default(), usage_hover: false, usage_card_hover: false, settings: None, accounts_file: None, terminal: false, term_blocks: Vec::new(), term_runs: Default::default(), term_cache: Default::default(), act_open: Default::default(), fold_at: Default::default(), auto: Default::default(), act_tick: None, term_input: None, term_note: None, term_scroll: ScrollHandle::new(), panes: Split::default(), layout_since: None, pane_drag: None, pane_content: [panes::Content::Thread, panes::Content::Empty, panes::Content::Empty], pane_focus: Vec::new(), thread_box: std::cell::Cell::new((0.0, 0.0)), transcript_scroll: ScrollHandle::new(), transcript_seen: Default::default(), transcript_fit: Default::default(), paced: Default::default(), pace_behind: Default::default(), unfurls: Default::default(), coordinator: None, familiar: None, fam_views: Vec::new(), fam_live: Vec::new(), fam_watch: Vec::new(), fam_driving: Default::default(), fam_error: None, fam_composer: None, fam_fixture: false, update: Default::default(), update_open: false, cli_rows: Vec::new(), fam_from: (0.0, 0.0), fam_to: None, fam_since: None, fam_hl: 0, agents: Vec::new(), idle: Vec::new(), active: 0, reveal: false, tab_window: 0, wheel: 0.0, tab_menu: false, tab_slide: Default::default(), tab_focus: None, tip: None, tip_shown: false, tip_warm_until: None, tip_wait: None, tab_first: 0, threads: Threads::Ready(Vec::new()), selected: None, query: String::new(), search: None, list_focus: None, list_scroll: ScrollHandle::new(), core: None, watch: None, open: None, thread: None, steps: Default::default(), composer: None, send_error: None, start: Default::default(), err_open: Default::default(), side_root: None, sides: Vec::new(), side_win: false, side_input: None, side_ctx: Default::default(), block_hover: None, bar_hover: false, block_menu: None, sel: None, copied: None, ask: false, reply_files: Vec::new(), slash_sel: 0, slash_closed: false, slash_cmds: Default::default(), plan_open: false, plan_flips: 0, chip_menu: None, plan_hover: None, plan_edit: None, autos: Default::default(), agent_open: None, autos_page: false, session_pick: None, image_view: None, quit_ask: None, served: Default::default(), app_alive: Default::default(), map_pick: None, map_hover: false, flow_edit: None }
     }
 
     /// Opens core off the main thread (the sidebar shows Loading meanwhile), then keeps the thread
@@ -892,9 +943,10 @@ impl Cauldron {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&self.list_scroll)
             .flex()
             .flex_col()
-            .pb(px(8.))
+            .pb(px(LIST_FOOT))
             .track_focus(&focus)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
                 let d = match ev.keystroke.key.as_str() {
@@ -958,19 +1010,28 @@ impl Cauldron {
             }
             Threads::Ready(v) => {
                 // Side streams live in their main's tab group, not as rows of their own.
-                let side_n = |id: &str| v.iter().filter(|t| t.side_of.as_deref() == Some(id)).count();
+                let mut sides: HashMap<&str, Vec<&ThreadInfo>> = HashMap::new();
+                for t in v {
+                    if let Some(m) = t.side_of.as_deref() {
+                        sides.entry(m).or_default().push(t);
+                    }
+                }
+                for subs in sides.values_mut() {
+                    subs.sort_by_key(|x| x.created);
+                }
+                let ids: HashSet<&str> = v.iter().map(|t| t.id.as_str()).collect();
                 // Archived streams stay out of the list until a search asks for them.
                 let searching = !self.query.trim().is_empty();
                 // An agent's threads stay in Agents (Charles, 22 Nov: "whatever you create for agents
                 // should stay inside the agents").
                 let mine = |t: &ThreadInfo| t.agent.as_deref().is_some_and(|a| self.agent_cached(a).is_some());
                 let now = backspace_core::chat::now_ms();
-                let top = |t: &ThreadInfo| t.side_of.as_ref().is_none_or(|m| !v.iter().any(|x| &x.id == m));
+                let top = |t: &ThreadInfo| t.side_of.as_deref().is_none_or(|m| !ids.contains(m));
                 let pass = |t: &ThreadInfo| self.sfilter.passes(t);
                 let mains: Vec<ThreadInfo> = v.iter().filter(|t| pass(t) && !t.archived && !mine(t) && !threads::snoozed(t, now) && top(t)).cloned().collect();
                 let dozing: Vec<ThreadInfo> = v.iter().filter(|t| pass(t) && !t.archived && !mine(t) && threads::snoozed(t, now) && top(t)).cloned().collect();
                 // Archived streams wait at the bottom, folded, so one can be opened and brought back.
-                let shelved: Vec<ThreadInfo> = v.iter().filter(|t| pass(t) && t.archived && t.side_of.as_ref().is_none_or(|m| !v.iter().any(|x| &x.id == m))).cloned().collect();
+                let shelved: Vec<ThreadInfo> = v.iter().filter(|t| pass(t) && t.archived && top(t)).cloned().collect();
                 let mut groups = threads::grouped(&mains, &self.query);
                 let nap: Vec<&ThreadInfo> = threads::grouped(&dozing, &self.query).into_iter().flat_map(|(_, ts)| ts).collect();
                 if !nap.is_empty() {
@@ -984,19 +1045,31 @@ impl Cauldron {
                     let q = self.query.trim().to_string();
                     return list.child(note("threads-no-match", format!("No threads match {q}"), None, format!("No threads match \u{201c}{q}\u{201d}"), None));
                 }
+                let is_folded = |g: Group| match g {
+                    Group::Archived => !self.archive_open && !searching,
+                    Group::Snoozed => !self.snooze_open && !searching,
+                    Group::Done => !self.done_open && !searching,
+                    _ => self.groups_folded.contains(g.label()),
+                };
+                // The side streams drawn under a row: none when they are folded into it.
+                let subs_of = |t: &ThreadInfo| if self.sides_folded.contains(&t.id) { &[][..] } else { sides.get(t.id.as_str()).map_or(&[][..], Vec::as_slice) };
+                // Every row has a fixed height, so the rows out of view become one empty box: laying
+                // out all of them took 36 ms a frame at 151 streams, whatever had changed.
+                let total = LIST_FOOT
+                    + groups
+                        .iter()
+                        .map(|(g, ts)| GROUP_H + if is_folded(*g) { 0. } else { ts.iter().map(|t| ROW_H + SIDE_ROW_H * subs_of(t).len() as f32).sum() })
+                        .sum::<f32>();
+                let mut near = Near::new(&self.list_scroll, total);
                 let mut i = 0usize;
                 let mut side_i = 0usize;
                 for (gi, (g, ts)) in groups.into_iter().enumerate() {
                     let n = ts.len();
-                    let folded = match g {
-                        Group::Archived => !self.archive_open && !searching,
-                        Group::Snoozed => !self.snooze_open && !searching,
-                        Group::Done => !self.done_open && !searching,
-                        _ => self.groups_folded.contains(g.label()),
-                    };
+                    let folded = is_folded(g);
                     let glabel = g.label().to_string();
                     // The board's `.grp`: the name, then its count in a quieter grey; click folds it.
-                    list = list.child(
+                    if near.place(GROUP_H) {
+                        list = list.children(near.gap()).child(
                         div()
                             .id(("group", gi))
                             .cursor_pointer()
@@ -1019,7 +1092,7 @@ impl Cauldron {
                             .flex()
                             .items_center()
                             .gap(px(6.))
-                            .h(px(34.))
+                            .h(px(GROUP_H))
                             .flex_none()
                             .px(px(8.))
                             .pt(px(14.))
@@ -1032,8 +1105,11 @@ impl Cauldron {
                             .child(g.label())
                             .child(div().font_features(tnum()).text_color(c(pal.fg4)).child(n.to_string()))
                             .test_support(),
-                    );
+                        );
+                    }
                     for t in ts.into_iter().filter(|_| !folded) {
+                        let subs = sides.get(t.id.as_str()).map_or(&[][..], Vec::as_slice);
+                        if near.place(ROW_H) {
                         let on = self.selected.as_deref() == Some(t.id.as_str());
                         let id = t.id.clone();
                         // The state in words where the dot was (Charles, 22 Nov, after T3 Code): "Working",
@@ -1105,9 +1181,10 @@ impl Cauldron {
                             })
                             .child(div().ml_auto().flex_none().pl(px(6.)).child(logos::maker_badges(&t.models, pal)))
                             .test_support();
-                        list = list.child(
+                        list = list.children(near.gap()).child(
                             div()
                                 .id(("thread-row", i))
+                                .h(px(ROW_H))
                                 .flex_none()
                                 .flex()
                                 .flex_col()
@@ -1131,8 +1208,8 @@ impl Cauldron {
                                 .child(slot.test_support())
                                 .child(div().flex_1().min_w_0().truncate().font_weight(if t.unread { FontWeight::SEMIBOLD } else { FontWeight::NORMAL }).child(t.title.clone()))
                                 .when_live(t.pinned, |d| d.child(glyph("pin", 11., fg3)))
-                                .when_live(side_n(&t.id) > 0, |d| {
-                                    let n = side_n(&t.id);
+                                .when_live(!subs.is_empty(), |d| {
+                                    let n = subs.len();
                                     let listed = !self.sides_folded.contains(&t.id);
                                     let tid = t.id.clone();
                                     d.child(
@@ -1185,11 +1262,15 @@ impl Cauldron {
                                 }))
                                 .test_support(),
                         );
-                        if !self.sides_folded.contains(&t.id) {
-                            let mut subs: Vec<&ThreadInfo> = v.iter().filter(|x| x.side_of.as_deref() == Some(t.id.as_str())).collect();
-                            subs.sort_by_key(|x| x.created);
+                        }
+                        {
+                            let subs = subs_of(t);
                             let n_subs = subs.len();
-                            for (k, x) in subs.into_iter().enumerate() {
+                            for (k, x) in subs.iter().enumerate() {
+                                if !near.place(SIDE_ROW_H) {
+                                    side_i += 1;
+                                    continue;
+                                }
                                 let sid = x.id.clone();
                                 let open_now = self.open.as_deref() == Some(sid.as_str());
                                 let (sm, sk) = (x.id.clone(), x.id.clone());
@@ -1200,12 +1281,12 @@ impl Cauldron {
                                 // or open; the highlight starts a little left of the first letter.
                                 let bar_x = 8. + mark::SIZE + 8.;
                                 let line = c(pal.line_strong);
-                                list = list.child(
+                                list = list.children(near.gap()).child(
                                     div()
                                         .relative()
                                         .flex()
                                         .flex_none()
-                                        .h(px(26.))
+                                        .h(px(SIDE_ROW_H))
                                         .child(div().absolute().left(px(bar_x)).top_0().w(px(10.)).h(px(13.)).border_l_1().border_b_1().border_color(line).rounded_bl(px(8.)))
                                         .when_live(!last, |d| d.child(div().absolute().left(px(bar_x)).top(px(13.)).w(px(1.)).h(px(13.)).bg(line)))
                                         .child(div().absolute().left(px(bar_x + 7.)).top(px(9.)).child(glyph("chevron-right", 8., c(pal.fg4))))
@@ -1246,7 +1327,7 @@ impl Cauldron {
                         i += 1;
                     }
                 }
-                list
+                list.children(near.gap())
             }
         }
     }
@@ -4688,6 +4769,37 @@ mod tests {
             window.click(("group", 2usize), cx);
             window.render_frame(cx);
             assert!(window.try_find(("thread", 4usize)).is_some(), "both open now");
+        })
+        .unwrap();
+    }
+
+    /// Only the rows near the view are drawn, and the rest still take their place: the end of a long
+    /// list is its last stream, and a list cut short under a far scroll still shows its rows.
+    #[gpui_kit::test]
+    fn a_long_list_draws_the_rows_in_view_wherever_it_is_scrolled(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let one = crate::threads::fixture(1_800_000_000_000).into_iter().find(|t| t.side_of.is_none() && !t.archived).unwrap();
+        let many: Vec<_> = (0..400).map(|k| backspace_core::chat::ThreadInfo { id: format!("n{k}"), busy: false, unread: false, asking: false, failed: None, snoozed_until: 0, agent: None, ..one.clone() }).collect();
+        let handle = open(cx, Cauldron { threads: Threads::Ready(many), ..Cauldron::new() });
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find(("thread", 399usize)).is_none(), "the last row waits for a scroll");
+        })
+        .unwrap();
+        handle.update(cx, |c, _, cx| { c.list_scroll.scroll_to_bottom(); cx.notify(); }).unwrap();
+        cx.update_window(handle.into(), |_, window, cx| {
+            // The first frame lands on the end; the next draws the rows there.
+            window.render_frame(cx);
+            window.render_frame(cx);
+            let (list, last) = (rect(window, "sidebar"), rect(window, ("thread", 399usize)));
+            assert!(last.y >= list.y && last.y + last.h <= list.y + list.h, "the last row is in view: {last:?} in {list:?}");
+            assert!(window.try_find(("thread", 0usize)).is_none(), "the first is not drawn");
+        })
+        .unwrap();
+        handle.update(cx, |c, _, cx| { if let Threads::Ready(v) = &mut c.threads { v.truncate(3); } cx.notify(); }).unwrap();
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find(("thread", 0usize)).is_some(), "no blank frame when the list gets shorter");
         })
         .unwrap();
     }
