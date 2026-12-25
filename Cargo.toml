@@ -8,6 +8,20 @@ version = "0.2.0"
 edition = "2021"
 license = "MIT"
 
+# Optimised in dev builds because they are most of the time the app's tests take, and most of the
+# first start of a debug build: decoding and blurring the backdrop paintings, drawing, layout.
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.image-webp]
+opt-level = 3
+
+[profile.dev.package.gpui-pre]
+opt-level = 1
+
+[profile.dev.package.taffy]
+opt-level = 2
+
 [workspace.dependencies]
 anyhow = "1"
 async-channel = "2"

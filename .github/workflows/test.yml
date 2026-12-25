@@ -1,6 +1,7 @@
 # Runs the Rust test suites (runner, core, cli, colony — the workspace's
 # default members) on every pull request and every push to main or nightly. The macOS
 # workflow only builds the app; this is the one that says whether it works.
+# The macOS sandbox tests are in test-macos.yml.
 name: Tests
 
 on:
@@ -11,6 +12,10 @@ on:
 concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  # No debug info: nothing in CI reads it, and it is most of the time spent linking.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   rust:
@@ -31,13 +36,15 @@ jobs:
       # The sandbox tests fail, rather than skip, when it cannot run.
       - name: Install bubblewrap
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q bubblewrap
+          sudo apt-get update -q -o Acquire::Retries=3
+          sudo apt-get install -y -q -o Acquire::Retries=3 bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net true
       - name: cargo test
         env:
           BACKSPACE_SANDBOX_TESTS: require
+          # Most of these tests wait on a mock server or a process, not on the CPU.
+          RUST_TEST_THREADS: 8
         run: |
           printf 'pub const BUILD: &str = "%s";\n' "$GITHUB_SHA" \
             > crates/core/src/build_stamp.rs
@@ -57,28 +64,13 @@ jobs:
           key: tests-linux-app
       - name: Install GPUI's libraries
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q libxkbcommon-x11-dev libxcb1-dev libwayland-dev libfontconfig-dev libfreetype-dev libssl-dev libvulkan1
+          sudo apt-get update -q -o Acquire::Retries=3
+          sudo apt-get install -y -q -o Acquire::Retries=3 libxkbcommon-x11-dev libxcb1-dev libwayland-dev libfontconfig-dev libfreetype-dev libssl-dev libvulkan1
       - name: cargo test -p backspace
         run: |
           printf 'pub const BUILD: &str = "%s";\n' "$GITHUB_SHA" \
             > crates/core/src/build_stamp.rs
           cargo test -p backspace --no-fail-fast
-
-  # M6: the Seatbelt sandbox and the herdr adapter, on a Mac.
-  sandbox-macos:
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: tests-macos-sandbox
-      - name: Sandbox and herdr tests
-        env:
-          BACKSPACE_SANDBOX_TESTS: require
-        run: cargo test -p backspace-core --test sandbox --test herdr --test workspace_boundary
 
   # M6: the Windows sandbox (low integrity, mandatory labels, job object).
   sandbox-windows:
@@ -93,4 +85,4 @@ jobs:
       - name: Sandbox and herdr tests
         env:
           BACKSPACE_SANDBOX_TESTS: require
-        run: cargo test -p backspace-core --test sandbox --test herdr --test workspace_boundary
+        run: cargo test -p backspace-core --test os

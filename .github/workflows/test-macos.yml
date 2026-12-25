@@ -1,0 +1,40 @@
+# M6: the Seatbelt sandbox and the herdr adapter, on a Mac. Apart from test.yml because GitHub's
+# macOS runners can take minutes to arrive, or never do, and every pull request waited for one.
+# It runs on each push to nightly and main, and on pull requests that touch what it tests.
+name: Tests on macOS
+
+on:
+  pull_request:
+    paths:
+      - "crates/core/src/sandbox.rs"
+      - "crates/core/src/herdr.rs"
+      - "crates/core/src/tools.rs"
+      - "crates/core/tests/os/**"
+      - "crates/runner/src/**"
+      - "crates/platform/**"
+      - "Cargo.lock"
+      - ".github/workflows/test-macos.yml"
+  push:
+    branches: [main, nightly]
+
+concurrency:
+  group: tests-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  sandbox-macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tests-macos-sandbox
+      - name: Sandbox and herdr tests
+        env:
+          BACKSPACE_SANDBOX_TESTS: require
+        run: cargo test -p backspace-core --test os
