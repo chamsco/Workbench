@@ -1225,9 +1225,9 @@ impl Cauldron {
         // overlaps: less padding under 360px, no cost line under 260px, no composer chips under 160px (Send stays).
         let (bw, bh) = self.thread_box.get();
         let narrow = bw > 0.0 && bw < 360.0;
-        // The Crew's big cat, where the newest reply can leave it room.
-        let cat = self.crew.on && bw >= 480.0;
-        let beside = (bw - 36.0).min(REPLY_W) - super::crew::CAT - 22.0;
+        // The Crew's big bunny, where the newest reply can leave it room.
+        let bunny = self.crew.on && bw >= 480.0;
+        let beside = (bw - 36.0).min(REPLY_W) - super::crew::BUNNY - 22.0;
         let short = bh > 0.0 && bh < 260.0;
         let tiny = bh > 0.0 && bh < 160.0;
         // The newest of the user's bubbles rises into place (a rise and fade, not a carry from
@@ -1342,7 +1342,7 @@ impl Cauldron {
                     div()
                         .id(("msg", i))
                         .self_end()
-                        // A short chat stands on the box, beside the cat.
+                        // A short chat stands on the box, beside the bunny.
                         .when(i == 0, |d| d.mt_auto())
                         .relative()
                         .top(px(8. * (1. - k)))
@@ -1386,8 +1386,8 @@ impl Cauldron {
             // The model above the reply (Tuff UI), with its maker's mark.
             let crew = self.crew.on;
             let who = self.reply_who(t.agent.as_deref(), pal).filter(|_| !crew);
-            // In the Crew look the words are the cat's own, in a bubble.
-            let talk = |el: AnyElement| if crew { super::crew::bubble(div(), false, pal).self_start().max_w(relative(if narrow { 0.96 } else if cat && i == last { 1. } else { 0.8 })).child(el).into_any_element() } else { el };
+            // In the Crew look the words are the bunny's own, in a bubble.
+            let talk = |el: AnyElement| if crew { super::crew::bubble(div(), false, pal).self_start().max_w(relative(if narrow { 0.96 } else if bunny && i == last { 1. } else { 0.8 })).child(el).into_any_element() } else { el };
             let model_el = l.model.clone().filter(|_| !crew).map(|md| {
                 let mark = super::logos::maker_mark(&md).or_else(|| super::logos::house_maker(&t.route.provider)).and_then(|n| super::logos::image(n, &pal.fg3.to_hex()));
                 div()
@@ -1406,9 +1406,9 @@ impl Cauldron {
             let mut say = div()
                 .id(("msg", i))
                 .group(SharedString::from(format!("say{i}")))
-                // Room for the big cat beside the newest reply.
+                // Room for the big bunny beside the newest reply.
                 .when(crew && i == 0, |d| d.mt_auto())
-                .when(cat && i == last, |d| d.min_h(px(super::crew::ledge())).max_w(px(beside)))
+                .when(bunny && i == last, |d| d.min_h(px(super::crew::ledge())).max_w(px(beside)))
                 .flex()
                 .flex_col()
                 .gap(px(6.))
@@ -1752,8 +1752,8 @@ impl Cauldron {
                     .children(self.done_el(t, pal, cx))
                     .children(self.plan_el(t, pal, cx))
                     .child(composer.test_support())
-                    .when(cat && !short, |d| {
-                        d.child(div().absolute().right(px(side + 14.)).bottom(relative(1.)).child(self.crew_cat(t, at_bottom, cx)))
+                    .when(bunny && !short, |d| {
+                        d.child(div().absolute().right(px(side + 14.)).bottom(relative(1.)).child(self.crew_bunny(t, at_bottom, cx)))
                     }),
             )
             // Under the box and as wide as it (Charles, 10 Dec: it sat at the card's far left).

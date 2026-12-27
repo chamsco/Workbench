@@ -296,7 +296,7 @@ impl Cauldron {
                     .test_support(),
             );
         }
-        col = col.child(row(("appearance", 9), "Look".into(), "Crew gives each folder a cat, with its chats nested under it. Classic keeps the right-hand panel as one card. Floating splits it into separate cards over the stream: its context, its side streams, and each panel you open. Floating + sidebar also lifts the sidebar into a card on the stream.".into(), look_seg.test_support().into_any_element()));
+        col = col.child(row(("appearance", 9), "Look".into(), "Crew gives each folder a bunny, with its chats nested under it. Classic keeps the right-hand panel as one card. Floating splits it into separate cards over the stream: its context, its side streams, and each panel you open. Floating + sidebar also lifts the sidebar into a card on the stream.".into(), look_seg.test_support().into_any_element()));
         // The app's main area: the rounded surface (the default) or flat on the frame (Charles, 10 Dec:
         // "what we had before ... should be the second approach ... as a theme").
         let mut seg = div().id("set-shell-look").flex().gap(px(2.)).p(px(2.)).rounded(px(radius::CONTROL)).border_1().border_color(c(pal.line_strong));

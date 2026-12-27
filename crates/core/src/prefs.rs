@@ -120,7 +120,7 @@ pub struct Prefs {
     /// Cauldron: how the New stream box shows its model picker. "stacked" is a card tucked behind
     /// the box that drops out below it; None (or anything else) unfolds the tray under the box.
     pub model_tray: Option<String>,
-    /// Cauldron: the look. None or "crew" is the cats' sidebar (shell/crew.rs); "floating" turns the
+    /// Cauldron: the look. None or "crew" is the bunnies' sidebar (shell/crew.rs); "floating" turns the
     /// support area into separate floating cards, "floating-side" the sidebar too; anything else is
     /// the classic look.
     pub look: Option<String>,

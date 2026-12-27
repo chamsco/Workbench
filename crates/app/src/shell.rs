@@ -2744,7 +2744,7 @@ impl Render for Cauldron {
         // A familiar's tabs are its own folder tabs on its stream card (familiar.rs).
         let fam = self.familiar.is_some().then(|| self.familiar_strips(s.main, pal, now, reduce, window, cx));
         if crew && self.familiar.is_none() && self.settings.is_none() {
-            // The chat / canvas switch, then the cat's chats up to the window's buttons.
+            // The chat / canvas switch, then the bunny's chats up to the window's buttons.
             let end = s.caps.filter(|_| s.support.is_none()).map_or(s.main.right(), |cp| cp.rect.x);
             let x = s.tabs.x + crew::VIEW_W + 10.0;
             root = root.child(abs(Rect::new(s.tabs.x, 6.0, crew::VIEW_W, 28.0)).child(self.crew_view(group, pal, cx)));

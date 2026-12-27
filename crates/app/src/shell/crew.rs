@@ -1,10 +1,10 @@
 //! The Crew look (Charles, 27 Dec: "a version of the app like this ... the same UI, UX, and
-//! avatars"): the sidebar is a crew of cats, each keeping one folder (or one of your agents) with
-//! its chats nested under it; the open cat's chats are the tabs; the cat itself sits on the chat
+//! avatars"): the sidebar is a crew of bunnies, each keeping one folder (or one of your agents) with
+//! its chats nested under it; the open bunny's chats are the tabs; the bunny itself sits on the chat
 //! box and its face says what it is doing. Dark, flat, pixel lettering for names.
 //!
 //! It is a look (Settings > Appearance > Look), not a second app: streams, panels, the terminal
-//! and the pages are the same ones. The cats are ours (`tools/crew/build.py`).
+//! and the pages are the same ones. The bunnies are ours (`tools/crew/build.py`).
 
 use super::*;
 use gpui_kit::prelude::FluentBuilder;
@@ -20,16 +20,16 @@ pub(super) const TOP: f32 = 40.0;
 /// The sidebar's width in this look, and the least that holds its toolbar.
 pub(super) const SIDE_W: f32 = 324.0;
 pub(super) const SIDE_MIN: f32 = 300.0;
-/// The big cat's square, and the room under it the transcript's last reply keeps.
-/// How far each card under a closed cat shows.
+/// The big bunny's square, and the room under it the transcript's last reply keeps.
+/// How far each card under a closed bunny shows.
 const PEEK: f32 = 7.0;
 /// The chat / canvas switch.
 pub(super) const VIEW_W: f32 = 66.0;
-pub(super) const CAT: f32 = 136.0;
+pub(super) const BUNNY: f32 = 136.0;
 const LEDGE: f32 = 112.0;
 /// A toolbar cell with no label.
 const CELL: f32 = 28.0;
-/// Chats listed under a cat before "Show all".
+/// Chats listed under a bunny before "Show all".
 const NESTED: usize = 3;
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -95,8 +95,8 @@ fn art(coat: usize, face: Face, close: bool) -> Arc<Image> {
         .clone()
 }
 
-/// One cat: a folder's chats, one of your agents', or (the chief) those with neither.
-pub(crate) struct Cat<'a> {
+/// One bunny: a folder's chats, one of your agents', or (the chief) those with neither.
+pub(crate) struct Bunny<'a> {
     pub key: String,
     pub name: String,
     pub coat: usize,
@@ -108,7 +108,7 @@ pub(crate) struct Cat<'a> {
 pub(crate) const CHIEF: &str = "chief";
 
 /// Which coat each key wears: the chief is snow; the rest take the coat their name hashes to, or
-/// the next free one. `keys` come oldest first, so a new cat never changes another's coat.
+/// the next free one. `keys` come oldest first, so a new bunny never changes another's coat.
 fn dress(keys: &[&str]) -> HashMap<String, usize> {
     let mut out = HashMap::new();
     let mut taken = HashSet::new();
@@ -167,9 +167,9 @@ pub(crate) struct Quote {
 pub(crate) struct Crew {
     pub on: bool,
     nav: Nav,
-    /// The cat whose chats the tabs show; it stays while a new chat is being written.
+    /// The bunny whose chats the tabs show; it stays while a new chat is being written.
     cur: Option<String>,
-    /// Cats folded by hand, and those showing every chat.
+    /// Bunnies folded by hand, and those showing every chat.
     folded: HashSet<String>,
     all: HashSet<String>,
     back: Vec<String>,
@@ -177,14 +177,14 @@ pub(crate) struct Crew {
     last: Option<String>,
     blink: bool,
     blinker: Option<Task<()>>,
-    /// When the big cat was last petted (it is pleased for a moment).
+    /// When the big bunny was last petted (it is pleased for a moment).
     pet: Option<Instant>,
     /// When the chat / canvas switch was last thrown (its knob slides then).
     flip: Option<Instant>,
     pub quote: Option<Quote>,
 }
 
-const NAV: [(&str, &str); 5] = [("bs/cat.svg", "Crew"), ("bs/bars.svg", "Usage"), ("bs/tasks.svg", "Routines"), ("bs/books.svg", "Library"), ("bs/robot.svg", "Agents")];
+const NAV: [(&str, &str); 5] = [("bs/bunny.svg", "Crew"), ("bs/bars.svg", "Usage"), ("bs/tasks.svg", "Routines"), ("bs/books.svg", "Library"), ("bs/robot.svg", "Agents")];
 
 fn mark(path: &'static str, size: f32, color: Hsla) -> Svg {
     svg().path(path).size(px(size)).flex_none().text_color(color)
@@ -200,8 +200,8 @@ fn mix_rect(a: (f32, f32), b: (f32, f32), t: f32) -> (f32, f32) {
 }
 
 impl Cauldron {
-    /// Which cat a stream belongs to; a side stream goes with its main.
-    fn cat_key(&self, t: &ThreadInfo, all: &[ThreadInfo]) -> String {
+    /// Which bunny a stream belongs to; a side stream goes with its main.
+    fn bunny_key(&self, t: &ThreadInfo, all: &[ThreadInfo]) -> String {
         let t = t.side_of.as_deref().and_then(|m| all.iter().find(|x| x.id == m)).unwrap_or(t);
         if let Some(a) = t.agent.as_deref().filter(|a| self.agent_cached(a).is_some()) {
             return format!("agent:{a}");
@@ -209,9 +209,9 @@ impl Cauldron {
         t.project.as_deref().map_or_else(|| CHIEF.to_string(), |p| format!("dir:{p}"))
     }
 
-    /// A cat's chats with its main one first, then the newest (Charles, 27 Dec: "Main chat should
+    /// A bunny's chats with its main one first, then the newest (Charles, 27 Dec: "Main chat should
     /// always be the 1st thread / pill"). The main one is the chat titled Main chat, else the
-    /// cat's oldest that is not a side stream.
+    /// bunny's oldest that is not a side stream.
     fn main_first<'a>(chats: &[&'a ThreadInfo]) -> Vec<&'a ThreadInfo> {
         let named = |t: &ThreadInfo| t.title.trim().eq_ignore_ascii_case("main chat");
         let mut out = chats.to_vec();
@@ -223,18 +223,18 @@ impl Cauldron {
     }
 
     /// The crew, the one with the newest chat first. The chief is always there.
-    pub(super) fn cats(&self) -> Vec<Cat<'_>> {
+    pub(super) fn bunnies(&self) -> Vec<Bunny<'_>> {
         let Threads::Ready(v) = &self.threads else { return Vec::new() };
         let now = backspace_core::chat::now_ms();
         let mut by: BTreeMap<String, Vec<&ThreadInfo>> = BTreeMap::new();
         by.insert(CHIEF.into(), Vec::new());
         for t in v.iter().filter(|t| !t.archived && !threads::snoozed(t, now)) {
-            by.entry(self.cat_key(t, v)).or_default().push(t);
+            by.entry(self.bunny_key(t, v)).or_default().push(t);
         }
         let mut age: Vec<(u64, &str)> = by.iter().map(|(k, ts)| (ts.iter().map(|t| t.created).min().unwrap_or(0), k.as_str())).collect();
         age.sort();
         let coats = dress(&age.iter().map(|a| a.1).collect::<Vec<_>>());
-        let mut out: Vec<Cat> = by
+        let mut out: Vec<Bunny> = by
             .into_iter()
             .map(|(key, mut chats)| {
                 chats.sort_by(|a, b| b.updated.cmp(&a.updated));
@@ -244,29 +244,29 @@ impl Cauldron {
                     None => "Chief".into(),
                 };
                 let folder = chats.iter().find_map(|t| t.project.clone());
-                Cat { coat: coats[&key], key, name, folder, chats }
+                Bunny { coat: coats[&key], key, name, folder, chats }
             })
             .collect();
         out.sort_by_key(|k| std::cmp::Reverse(k.chats.first().map_or(0, |t| t.updated)));
         out
     }
 
-    /// The cat on duty: the open stream's, else the one a new chat is being written to.
-    fn cat_now(&self) -> Option<Cat<'_>> {
-        let mut cats = self.cats();
+    /// The bunny on duty: the open stream's, else the one a new chat is being written to.
+    fn bunny_now(&self) -> Option<Bunny<'_>> {
+        let mut bunnies = self.bunnies();
         let i = match (&self.open, &self.crew.cur) {
-            (Some(o), _) => cats.iter().position(|k| k.chats.iter().any(|t| &t.id == o)),
-            (None, Some(k)) => cats.iter().position(|x| &x.key == k),
+            (Some(o), _) => bunnies.iter().position(|k| k.chats.iter().any(|t| &t.id == o)),
+            (None, Some(k)) => bunnies.iter().position(|x| &x.key == k),
             _ => None,
         }
-        .or_else(|| cats.iter().position(|k| k.key == CHIEF))?;
-        Some(cats.swap_remove(i))
+        .or_else(|| bunnies.iter().position(|k| k.key == CHIEF))?;
+        Some(bunnies.swap_remove(i))
     }
 
-    /// Once a frame: the cat on duty, the back and forward lists, and the blink.
+    /// Once a frame: the bunny on duty, the back and forward lists, and the blink.
     pub(super) fn crew_tick(&mut self, cx: &mut Context<Self>) {
         if self.open.is_some() {
-            self.crew.cur = self.cat_now().map(|k| k.key);
+            self.crew.cur = self.bunny_now().map(|k| k.key);
         }
         if self.open != self.crew.last {
             if let (Some(was), true) = (self.crew.last.take(), self.open.is_some()) {
@@ -515,7 +515,7 @@ impl Cauldron {
         v
     }
 
-    /// The crew itself: a heading with its buttons, then each cat and the open one's chats.
+    /// The crew itself: a heading with its buttons, then each bunny and the open one's chats.
     #[inline(never)]
     pub(super) fn crew_list(&self, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let (fg, fg3) = (c(pal.fg), c(pal.fg3));
@@ -533,10 +533,10 @@ impl Cauldron {
             .text_size(px(14.))
             .text_color(c(pal.fg2))
             .child("CREW")
-            .child(self.tipped("crew-info", info, "Each cat keeps one folder and its chats", Side::Below, pal, cx))
+            .child(self.tipped("crew-info", info, "Each bunny keeps one folder and its chats", Side::Below, pal, cx))
             .child(div().flex_1())
             .child(self.tipped("crew-search", btn("crew-search", "search", "Search chats"), "Search chats", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| this.open_spotlight(window, cx))).test_support())
-            .child(self.tipped("crew-hire", btn("crew-hire", "folder-plus", "New cat: pick its folder"), "New cat: pick its folder", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| {
+            .child(self.tipped("crew-hire", btn("crew-hire", "folder-plus", "New bunny: pick its folder"), "New bunny: pick its folder", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| {
                 this.new_thread(window, cx);
                 this.pick_folder(window, cx);
             })).test_support())
@@ -547,9 +547,9 @@ impl Cauldron {
             Threads::Error(e) => list = list.child(div().p(px(8.)).text_size(px(12.5)).text_color(c(pal.bad)).child(format!("Chats could not load: {e}"))),
             Threads::Ready(_) => {}
         }
-        let here = self.cat_now().map(|k| k.key);
+        let here = self.bunny_now().map(|k| k.key);
         let mut row = 0usize;
-        for (i, k) in self.cats().into_iter().enumerate() {
+        for (i, k) in self.bunnies().into_iter().enumerate() {
             let on = here.as_deref() == Some(k.key.as_str());
             let unread = k.chats.iter().filter(|t| t.unread).count();
             let newest = k.chats.first().copied();
@@ -574,7 +574,7 @@ impl Cauldron {
             };
             let disc = |col: u32, label: String| {
                 let col = c(Rgb::hex(col));
-                div().id(("cat-state", i)).size(px(16.)).flex_none().flex().items_center().justify_center().rounded_full().bg(col).shadow(vec![BoxShadow { color: col.opacity(0.45), offset: point(px(0.), px(0.)), blur_radius: px(8.), spread_radius: px(0.), inset: false }]).aria_label(label)
+                div().id(("bunny-state", i)).size(px(16.)).flex_none().flex().items_center().justify_center().rounded_full().bg(col).shadow(vec![BoxShadow { color: col.opacity(0.45), offset: point(px(0.), px(0.)), blur_radius: px(8.), spread_radius: px(0.), inset: false }]).aria_label(label)
             };
             let dot = c(Rgb::hex(0x0b0b0b));
             let state = if unread > 0 {
@@ -593,7 +593,7 @@ impl Cauldron {
             let says = newest.map_or_else(|| "Nothing yet. Say hello.".to_string(), |t| if t.preview.trim().is_empty() { t.title.clone() } else { t.preview.lines().find(|l| !l.trim().is_empty()).unwrap_or("").to_string() });
             let folded = self.crew.folded.contains(&k.key);
             let (key, first, folder) = (k.key.clone(), newest.map(|t| t.id.clone()), k.folder.clone());
-            // A closed cat with more chats than the one it shows is the top of a stack: their cards'
+            // A closed bunny with more chats than the one it shows is the top of a stack: their cards'
             // edges peek out under it, each fainter than the last (Charles, 27 Dec).
             let under = if on && !folded { 0 } else { k.chats.len().saturating_sub(1).min(2) };
             let tone = |a: f32| super::thread::mix(pal.frame, pal.fg, a);
@@ -612,7 +612,7 @@ impl Cauldron {
             };
             list = list.child(
                 div().relative().flex_none().pb(px(PEEK * under as f32)).children((0..under).rev().map(edge)).child(div()
-                    .id(("cat", i))
+                    .id(("bunny", i))
                     .h(px(56.))
                     .flex_none()
                     .flex()
@@ -678,7 +678,7 @@ impl Cauldron {
                 let (id, menu) = (t.id.clone(), t.id.clone());
                 nest = nest.child(
                     div()
-                        .id(("cat-chat", row))
+                        .id(("bunny-chat", row))
                         .h(px(27.))
                         .flex()
                         .items_center()
@@ -713,7 +713,7 @@ impl Cauldron {
                 let key = k.key.clone();
                 nest = nest.child(
                     div()
-                        .id(("cat-all", i))
+                        .id(("bunny-all", i))
                         .h(px(27.))
                         .flex()
                         .items_center()
@@ -747,9 +747,9 @@ impl Cauldron {
         }
     }
 
-    /// A new chat with the cat on duty, in its folder.
+    /// A new chat with the bunny on duty, in its folder.
     pub(super) fn crew_new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (key, folder) = self.cat_now().map_or((None, None), |k| (Some(k.key), k.folder));
+        let (key, folder) = self.bunny_now().map_or((None, None), |k| (Some(k.key), k.folder));
         self.settings = None;
         self.new_thread(window, cx);
         self.crew.cur = key;
@@ -804,15 +804,15 @@ impl Cauldron {
             .into_any_element()
     }
 
-    /// The cat's chats as pills over the card, then + for another. A right click on + asks a
+    /// The bunny's chats as pills over the card, then + for another. A right click on + asks a
     /// side question off the open chat, as + does in the other looks.
     #[inline(never)]
     pub(super) fn crew_tabs(&self, r: Rect, pal: &'static Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         const GAP: f32 = 6.0;
         let (fg, fg3) = (c(pal.fg), c(pal.fg3));
         let fits = (((r.w - 34.0) / (118.0 + GAP)).floor().max(2.0) as usize).min(6);
-        let cat = self.cat_now();
-        let chats = cat.as_ref().map(|k| Self::main_first(&k.chats)).unwrap_or_default();
+        let bunny = self.bunny_now();
+        let chats = bunny.as_ref().map(|k| Self::main_first(&k.chats)).unwrap_or_default();
         let fresh = self.open.is_none();
         let room = if fresh { fits.saturating_sub(1) } else { fits };
         let mut shown: Vec<&ThreadInfo> = chats.iter().copied().take(room.min(4)).collect();
@@ -871,7 +871,7 @@ impl Cauldron {
         if fresh {
             row = row.child(pill(("tab", 99), true).aria_label("New chat").child(glyph("sparkles", 13., fg3)).child("New chat").test_support());
         }
-        let mut add = round("tab-add", "plus", "New chat with this cat", pal)
+        let mut add = round("tab-add", "plus", "New chat with this bunny", pal)
             .relative()
             .bg(ca(pal.fg, 0.07))
             .on_mouse_down(MouseButton::Right, cx.listener(|this, _, window, cx| {
@@ -896,7 +896,7 @@ impl Cauldron {
         }
     }
 
-    /// The notch the card's top hangs over the reading column: where it runs, the cat's folder,
+    /// The notch the card's top hangs over the reading column: where it runs, the bunny's folder,
     /// and what is left of the subscriptions. The panes' buttons are drawn over its right end.
     pub(super) fn crew_notch(&self, w: f32, pal: &'static Palette) -> AnyElement {
         let (fg2, fg3) = (c(pal.fg2), c(pal.fg3));
@@ -951,9 +951,9 @@ impl Cauldron {
             .into_any_element()
     }
 
-    /// The cat's name, tiled on a slant and all but gone, in the card's two top corners.
+    /// The bunny's name, tiled on a slant and all but gone, in the card's two top corners.
     pub(super) fn crew_ghost(&self, w: f32, pal: &'static Palette) -> AnyElement {
-        let name = self.cat_now().map_or_else(String::new, |k| k.name.to_uppercase());
+        let name = self.bunny_now().map_or_else(String::new, |k| k.name.to_uppercase());
         let [a, b] = ghost(&name, &pal.fg.to_hex());
         let pic = |i: Arc<Image>| img(i).size(px(260.));
         div()
@@ -970,7 +970,7 @@ impl Cauldron {
 
     // ---- the chat ----------------------------------------------------------------------------
 
-    /// The open stream's cat, by what its last reply is doing.
+    /// The open stream's bunny, by what its last reply is doing.
     fn crew_face(&self, t: &Thread, cx: &App) -> Face {
         use backspace_core::chat::Status as S;
         let now = backspace_core::chat::now_ms();
@@ -1005,38 +1005,38 @@ impl Cauldron {
         }
     }
 
-    /// The big cat, sitting on the chat box at the right. It ducks behind the box while you read
+    /// The big bunny, sitting on the chat box at the right. It ducks behind the box while you read
     /// further up, so it never covers a message, and a click on it is a stroke.
     #[inline(never)]
-    pub(super) fn crew_cat(&self, t: &Thread, up: bool, cx: &mut Context<Self>) -> AnyElement {
-        let coat = self.cat_now().map_or(0, |k| k.coat);
+    pub(super) fn crew_bunny(&self, t: &Thread, up: bool, cx: &mut Context<Self>) -> AnyElement {
+        let coat = self.bunny_now().map_or(0, |k| k.coat);
         let face = self.crew_face(t, cx);
-        self.crew_sitter(coat, face, format!("cat:{}:{up}", t.id), up, cx)
+        self.crew_sitter(coat, face, format!("bunny:{}:{up}", t.id), up, cx)
     }
 
-    /// The new chat's cat, over its box.
+    /// The new chat's bunny, over its box.
     pub(super) fn crew_greeter(&self, typed: bool, cx: &mut Context<Self>) -> AnyElement {
-        let coat = self.cat_now().map_or(0, |k| k.coat);
-        self.crew_sitter(coat, if typed { Face::Curious } else { Face::Calm }, format!("cat:new:{coat}"), true, cx)
+        let coat = self.bunny_now().map_or(0, |k| k.coat);
+        self.crew_sitter(coat, if typed { Face::Curious } else { Face::Calm }, format!("bunny:new:{coat}"), true, cx)
     }
 
     fn crew_sitter(&self, coat: usize, face: Face, key: String, up: bool, cx: &mut Context<Self>) -> AnyElement {
         let shut = face == Face::Calm && self.crew.blink;
         // Both faces are always there, so the first blink does not flash while its art decodes.
-        let pic = |f: Face, on: bool| img(art(coat, f, false)).absolute().inset_0().size(px(CAT)).when(!on, |d| d.opacity(0.));
+        let pic = |f: Face, on: bool| img(art(coat, f, false)).absolute().inset_0().size(px(BUNNY)).when(!on, |d| d.opacity(0.));
         div()
-            .id("crew-cat")
-            .w(px(CAT))
-            .h(px(CAT))
+            .id("crew-bunny")
+            .w(px(BUNNY))
+            .h(px(BUNNY))
             .overflow_hidden()
-            .aria_label("Your cat")
+            .aria_label("Your bunny")
             .child(
                 div()
                     .relative()
-                    .size(px(CAT))
+                    .size(px(BUNNY))
                     .child(pic(face, !shut))
                     .child(pic(Face::Blink, shut))
-                    .with_animation(SharedString::from(key), super::motion::spring(super::motion::FOLD), move |d, k| d.top(px(CAT * if up { 1.0 - k } else { k.min(1.0) }))),
+                    .with_animation(SharedString::from(key), super::motion::spring(super::motion::FOLD), move |d, k| d.top(px(BUNNY * if up { 1.0 - k } else { k.min(1.0) }))),
             )
             .when(up, |d| {
                 d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
@@ -1056,7 +1056,7 @@ impl Cauldron {
     /// The strip on the box naming the message this one answers.
     fn crew_quote(&self, pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let q = self.crew.quote.clone()?;
-        let cat = self.cat_now()?;
+        let bunny = self.bunny_now()?;
         Some(
             div()
                 .id("crew-quote")
@@ -1075,7 +1075,7 @@ impl Cauldron {
                 .text_size(px(12.5))
                 .text_color(c(pal.fg3))
                 .child(glyph("corner-up-left", 13., c(pal.fg3)))
-                .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(c(Rgb::hex(SCARF[cat.coat]))).child(cat.name))
+                .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(c(Rgb::hex(SCARF[bunny.coat]))).child(bunny.name))
                 .child(div().flex_1().min_w_0().truncate().child(q.text))
                 .child(round("crew-unquote", "x", "Stop replying to it", pal).size(px(22.)).bg(ca(pal.fg, 0.08)).on_click(cx.listener(|this, _, _, cx| {
                     this.crew.quote = None;
@@ -1108,7 +1108,7 @@ impl Cauldron {
             .w_full()
             .max_w(px(thread::REPLY_W))
             .mx_auto()
-            .aria_label(format!("Message {}", self.cat_now().map_or_else(String::new, |k| k.name)))
+            .aria_label(format!("Message {}", self.bunny_now().map_or_else(String::new, |k| k.name)))
             .children(self.queue_el(t, pal, cx))
             .children(self.crew_quote(pal, cx))
             .child(inner.test_support())
@@ -1149,7 +1149,7 @@ pub(super) fn send_face(d: Stateful<Div>) -> Stateful<Div> {
     d.size(px(30.)).rounded_full().bg(linear_gradient(180., linear_color_stop(c(Rgb::hex(0x9dbaff)), 0.), linear_color_stop(c(Rgb::hex(0x5b86f5)), 1.))).shadow(vec![glow])
 }
 
-/// A bubble's face: a cat's words, or yours.
+/// A bubble's face: a bunny's words, or yours.
 pub(super) fn bubble(d: Div, mine: bool, pal: &'static Palette) -> Div {
     let dark = pal.panel.0 < 0x80;
     let fill = match (dark, mine) {
@@ -1162,7 +1162,7 @@ pub(super) fn bubble(d: Div, mine: bool, pal: &'static Palette) -> Div {
     if mine { d.pr(px(28.)) } else { d.rounded_bl(px(4.)) }
 }
 
-/// The room the last reply keeps, so the big cat sits beside it and not on the message above.
+/// The room the last reply keeps, so the big bunny sits beside it and not on the message above.
 pub(super) const fn ledge() -> f32 {
     LEDGE
 }
