@@ -18,11 +18,11 @@ COATS = {
     "snow":   dict(fur="f8f9ff e6eafc d3d9f4 bcc4e8 9fa8d6 7d86bb", ear="ffb3a8 e98a86", eye="ffd36a e39a2d", ink="2a2b4a", nose="f08d8d", scarf="ff7a66 e0523f a93434", mark="none", ears="up"),
     "ink":    dict(fur="5a5c86 474a73 383a60 2c2d4e 22223f 18182e", ear="c26a9a 8d4274", eye="c6ff7a 6fcf4a", ink="0d0d1c", nose="d77a9c", scarf="ffd166 e8a838 b0762a", mark="dutch", ears="up"),
     "clay":   dict(fur="ffc08a f9a76a ec8f52 d67640 b75f33 8f4728", ear="ffd2c0 e89b86", eye="8fe3c2 3aa98a", ink="3b1a12", nose="b8503e", scarf="5fb7ff 3a86e0 2a5cae", mark="dutch", ears="bent"),
-    "latte":  dict(fur="fff1dc f7e2c4 ebcfa9 d9b78c bd9669 94704b", ear="6b4a3f 4a312c", eye="8fd0ff 3f8fe0", ink="2e1d1a", nose="7a4a42", scarf="8ee08a 55b862 35824a", mark="mask", ears="up"),
+    "latte":  dict(fur="fff1dc f7e2c4 ebcfa9 d9b78c bd9669 94704b", ear="6b4a3f 4a312c", eye="8fd0ff 3f8fe0", ink="2e1d1a", nose="7a4a42", scarf="8ee08a 55b862 35824a", mark="mask", ears="up", wear="glasses"),
     "rose":   dict(fur="ffdbe6 fbc2d4 f1a6c0 e08aaa c66f92 9c5073", ear="fff0c9 f0c98a", eye="b79bff 7a57e0", ink="4a1c38", nose="d1547f", scarf="7be3e0 3fb8be 2a8290", mark="none", ears="lop"),
     "moss":   dict(fur="d5efc6 b9dfa9 9ccb90 7fb27a 629664 45744f", ear="ffd0b0 e59a7c", eye="ffb347 e0701f", ink="17301f", nose="c56a5a", scarf="f2a0ff c166e0 8a3fae", mark="socks", ears="bent"),
-    "storm":  dict(fur="d5dee6 b9c6d2 9caebd 8094a6 66798c 4a5b6d", ear="f5b5c2 cf8397", eye="ffe27a d9a92b", ink="1a2430", nose="c47485", scarf="ff9f5a e2742f a94d22", mark="patch", ears="up"),
-    "plum":   dict(fur="dcb8ff c497f7 a977e6 8c5bcc 7046ab 523284", ear="ffc2dd e589b4", eye="7ff0ff 2fb4d6", ink="24103f", nose="f08fb8", scarf="fff08a e6cd45 a89228", mark="dutch", ears="lop"),
+    "storm":  dict(fur="d5dee6 b9c6d2 9caebd 8094a6 66798c 4a5b6d", ear="f5b5c2 cf8397", eye="ffe27a d9a92b", ink="1a2430", nose="c47485", scarf="ff9f5a e2742f a94d22", mark="patch", ears="up", wear="headset"),
+    "plum":   dict(fur="dcb8ff c497f7 a977e6 8c5bcc 7046ab 523284", ear="ffc2dd e589b4", eye="7ff0ff 2fb4d6", ink="24103f", nose="f08fb8", scarf="fff08a e6cd45 a89228", mark="dutch", ears="lop", teeth=True),
 }
 MOODS = ["calm", "blink", "happy", "work", "talk", "sleepy", "oops", "curious"]
 
@@ -163,22 +163,32 @@ def draw(coat, mood):
         for x, y, q in ((104, 14, 7), (114, 0, 5)):
             L("#ffffff", 2, (x - q, y), (x, y), (x - q, y + q), (x, y + q))
 
-    # nose, mouth and the two front teeth
+    # nose and mouth. Only one of them shows its front teeth (Charles, 27 Dec)
+    teeth = k.get("teeth")
     P("#" + k["nose"], (59, 79), (73, 79), (70, 84), (66, 87), (62, 84))
     m = ink if not mask else f[1]
     if mood == "talk":
-        P(ink, (56, 92), (76, 92), (72, 107), (60, 107)); P("#e8637a", (61, 101), (71, 101), (70, 106), (62, 106)); R("#ffffff", 61, 92, 65, 98); R("#ffffff", 67, 92, 71, 98)
+        P(ink, (56, 92), (76, 92), (72, 107), (60, 107)); P("#e8637a", (61, 101), (71, 101), (70, 106), (62, 106))
         L(m, 2, (66, 87), (66, 91))
+        if teeth:
+            R("#ffffff", 61, 92, 65, 98); R("#ffffff", 67, 92, 71, 98)
     elif mood == "oops":
         L(m, 2, (66, 87), (66, 93)); L(m, 2, (56, 100), (61, 95), (71, 95), (76, 100))
     else:
         up = 3 if mood == "happy" else 1
-        R(ink, 60, 95, 72, 104); R("#ffffff", 61, 95, 65, 103); R("#ffffff", 67, 95, 71, 103)
+        if teeth:
+            R(ink, 60, 95, 72, 104); R("#ffffff", 61, 95, 65, 103); R("#ffffff", 67, 95, 71, 103)
         L(m, 2, (66, 87), (66, 94)); L(m, 2, (66, 94), (59, 97), (53, 96 - up)); L(m, 2, (66, 94), (73, 97), (79, 96 - up))
     w = f[4] if coat not in ("ink", "plum") else f[0]
     for p in (((36, 89), (20, 86)), ((36, 93), (22, 97)), ((97, 88), (114, 84)), ((97, 92), (112, 96))):
         L(w, 1, *p)
-    if coat == "storm":     # the headset
+    if k.get("wear") == "glasses":
+        ring = [(-15, -7), (-7, -15), (7, -15), (15, -7), (15, 7), (7, 15), (-7, 15), (-15, 7), (-15, -7)]
+        L(ink, 2, (33, 67), (24, 63)); L(ink, 2, (101, 66), (109, 61)); L(ink, 3, (60, 66), (64, 64), (69, 64), (73, 65))
+        for x, y in (A, Z):
+            L(ink, 3, *[(x + p, y + q) for p, q in ring])
+            L("#ffffff", 1, (x - 12, y - 5), (x - 5, y - 12)); L("#ffffff", 1, (x + 6, y + 11), (x + 11, y + 6))
+    if k.get("wear") == "headset":
         L(ink, 5, (26, 58), (38, 38), (66, 27), (95, 37), (108, 57)); L(scarf[0], 2, (27, 56), (39, 37), (66, 26), (94, 36), (107, 55))
         P(ink, (14, 58), (28, 54), (30, 78), (17, 78)); P(scarf[1], (17, 61), (26, 58), (27, 75), (19, 75))
         P(ink, (107, 54), (121, 58), (118, 78), (105, 77)); P(scarf[1], (110, 58), (118, 61), (116, 75), (108, 74))

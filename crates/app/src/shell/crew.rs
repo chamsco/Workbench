@@ -222,7 +222,8 @@ impl Cauldron {
         out
     }
 
-    /// The crew, the one with the newest chat first. The chief is always there.
+    /// The crew: the chief, always there and always first (Charles, 27 Dec), then the one with the
+    /// newest chat.
     pub(super) fn bunnies(&self) -> Vec<Bunny<'_>> {
         let Threads::Ready(v) = &self.threads else { return Vec::new() };
         let now = backspace_core::chat::now_ms();
@@ -247,7 +248,7 @@ impl Cauldron {
                 Bunny { coat: coats[&key], key, name, folder, chats }
             })
             .collect();
-        out.sort_by_key(|k| std::cmp::Reverse(k.chats.first().map_or(0, |t| t.updated)));
+        out.sort_by_key(|k| (k.key != CHIEF, std::cmp::Reverse(k.chats.first().map_or(0, |t| t.updated))));
         out
     }
 
