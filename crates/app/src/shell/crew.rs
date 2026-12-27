@@ -21,6 +21,10 @@ pub(super) const TOP: f32 = 40.0;
 pub(super) const SIDE_W: f32 = 324.0;
 pub(super) const SIDE_MIN: f32 = 300.0;
 /// The big cat's square, and the room under it the transcript's last reply keeps.
+/// How far each card under a closed cat shows.
+const PEEK: f32 = 7.0;
+/// The chat / canvas switch.
+pub(super) const VIEW_W: f32 = 66.0;
 pub(super) const CAT: f32 = 136.0;
 const LEDGE: f32 = 112.0;
 /// A toolbar cell with no label.
@@ -175,6 +179,8 @@ pub(crate) struct Crew {
     blinker: Option<Task<()>>,
     /// When the big cat was last petted (it is pleased for a moment).
     pet: Option<Instant>,
+    /// When the chat / canvas switch was last thrown (its knob slides then).
+    flip: Option<Instant>,
     pub quote: Option<Quote>,
 }
 
@@ -201,6 +207,19 @@ impl Cauldron {
             return format!("agent:{a}");
         }
         t.project.as_deref().map_or_else(|| CHIEF.to_string(), |p| format!("dir:{p}"))
+    }
+
+    /// A cat's chats with its main one first, then the newest (Charles, 27 Dec: "Main chat should
+    /// always be the 1st thread / pill"). The main one is the chat titled Main chat, else the
+    /// cat's oldest that is not a side stream.
+    fn main_first<'a>(chats: &[&'a ThreadInfo]) -> Vec<&'a ThreadInfo> {
+        let named = |t: &ThreadInfo| t.title.trim().eq_ignore_ascii_case("main chat");
+        let mut out = chats.to_vec();
+        if let Some(i) = (0..out.len()).min_by_key(|&i| (!named(out[i]), out[i].side_of.is_some(), out[i].created)) {
+            let main = out.remove(i);
+            out.insert(0, main);
+        }
+        out
     }
 
     /// The crew, the one with the newest chat first. The chief is always there.
@@ -574,8 +593,25 @@ impl Cauldron {
             let says = newest.map_or_else(|| "Nothing yet. Say hello.".to_string(), |t| if t.preview.trim().is_empty() { t.title.clone() } else { t.preview.lines().find(|l| !l.trim().is_empty()).unwrap_or("").to_string() });
             let folded = self.crew.folded.contains(&k.key);
             let (key, first, folder) = (k.key.clone(), newest.map(|t| t.id.clone()), k.folder.clone());
-            list = list.child(
+            // A closed cat with more chats than the one it shows is the top of a stack: their cards'
+            // edges peek out under it, each fainter than the last (Charles, 27 Dec).
+            let under = if on && !folded { 0 } else { k.chats.len().saturating_sub(1).min(2) };
+            let tone = |a: f32| super::thread::mix(pal.frame, pal.fg, a);
+            let edge = |n: usize| {
+                let (inset, rim, a) = [(9.0, 0.24, 0.15), (19.0, 0.15, 0.09)][n];
                 div()
+                    .absolute()
+                    .left(px(inset))
+                    .right(px(inset))
+                    .top(px(20.))
+                    .h(px(36. + PEEK * (n + 1) as f32))
+                    .rounded_b(px(12.))
+                    .border_1()
+                    .border_color(tone(rim))
+                    .bg(linear_gradient(180., linear_color_stop(tone(a), 0.6), linear_color_stop(tone(a * 0.3), 1.)))
+            };
+            list = list.child(
+                div().relative().flex_none().pb(px(PEEK * under as f32)).children((0..under).rev().map(edge)).child(div()
                     .id(("cat", i))
                     .h(px(56.))
                     .flex_none()
@@ -585,9 +621,10 @@ impl Cauldron {
                     .pr(px(12.))
                     .rounded(px(13.))
                     .border_1()
-                    .border_color(if on { ca(pal.fg, 0.07) } else { gpui_kit::transparent_black() })
+                    .border_color(if under > 0 { tone(0.12) } else if on { ca(pal.fg, 0.07) } else { gpui_kit::transparent_black() })
+                    .when(under > 0, |d| d.bg(linear_gradient(180., linear_color_stop(tone(0.035), 0.), linear_color_stop(tone(0.07), 1.))))
                     .when(on, |d| d.bg(linear_gradient(90., linear_color_stop(ca(pal.fg, 0.02), 0.), linear_color_stop(ca(pal.fg, 0.05), 1.))))
-                    .when(!on, |d| d.hover(|d| d.bg(ca(pal.fg, 0.035))))
+                    .when(!on, |d| d.hover(|d| d.bg(if under > 0 { tone(0.09) } else { ca(pal.fg, 0.035) })))
                     .overflow_hidden()
                     .cursor_pointer()
                     .aria_label(format!("{}, {says}", k.name))
@@ -628,7 +665,7 @@ impl Cauldron {
                         }
                         cx.notify();
                     }))
-                    .test_support(),
+                    .test_support()),
             );
             if !on || folded || k.chats.is_empty() {
                 continue;
@@ -636,7 +673,7 @@ impl Cauldron {
             let all = self.crew.all.contains(&k.key);
             let more = k.chats.len() > NESTED;
             let mut nest = div().relative().flex().flex_col().flex_none().gap(px(5.)).pl(px(50.)).pb(px(2.)).child(div().absolute().left(px(26.)).top(px(-1.)).w(px(14.)).h(px(15.)).border_l_2().border_b_2().border_color(ca(pal.fg, 0.16)).rounded_bl(px(6.)));
-            for t in k.chats.iter().take(if all { usize::MAX } else { NESTED }) {
+            for t in Self::main_first(&k.chats).into_iter().take(if all { usize::MAX } else { NESTED }) {
                 let open = self.open.as_deref() == Some(t.id.as_str());
                 let (id, menu) = (t.id.clone(), t.id.clone());
                 nest = nest.child(
@@ -723,15 +760,59 @@ impl Cauldron {
 
     // ---- the tabs and the notch --------------------------------------------------------------
 
+    /// The switch before the first tab: the open chat as a chat, or as its canvas (Charles, 27 Dec).
+    /// It keeps its place, dimmed, where there is no canvas (a side stream, a new chat, a page).
+    pub(super) fn crew_view(&self, can: bool, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+        const CELL: f32 = (VIEW_W - 4.0) / 2.0;
+        let canvas = can && self.board.canvas && self.open.as_deref() == Some(self.board.thread.as_str());
+        let says = match (can, canvas) {
+            (false, _) => "No canvas here",
+            (_, true) => "Canvas view. Click for the chat",
+            _ => "Chat view. Click for the canvas",
+        };
+        let at = move |v: bool| if v { CELL } else { 0.0 };
+        let knob = div().absolute().top_0().left(px(at(canvas))).w(px(CELL)).h_full().rounded_full().bg(c(if pal.panel.0 < 0x80 { Rgb::hex(0xf4f4f5) } else { Rgb::hex(0x161616) }));
+        let slid = self.crew.flip.is_some_and(|t| t.elapsed() < Duration::from_millis(260)) && !cx.reduce_motion();
+        let knob = if slid {
+            knob.with_animation(("view-knob", canvas as usize), Animation::new(Duration::from_millis(220)).with_easing(gpui::ease_out_quint()), move |d, t| d.left(px(at(!canvas) + (at(canvas) - at(!canvas)) * t))).into_any_element()
+        } else {
+            knob.into_any_element()
+        };
+        let icon = |name: &'static str, on: bool| div().relative().w(px(CELL)).h_full().flex().items_center().justify_center().child(glyph(name, 14., if on { c(if pal.panel.0 < 0x80 { Rgb::hex(0x111111) } else { Rgb::hex(0xffffff) }) } else { c(pal.fg3) }));
+        let sw = div()
+            .id("view-switch")
+            .w(px(VIEW_W))
+            .h(px(27.))
+            .p(px(1.))
+            .rounded_full()
+            .border_1()
+            .border_color(ca(pal.fg, 0.07))
+            .bg(ca(pal.fg, 0.04))
+            .occlude()
+            .aria_label(says)
+            .aria_selected(canvas)
+            .child(div().relative().size_full().flex().child(knob).child(icon("message-square", !canvas)).child(icon("workflow", canvas)))
+            .when(!can, |d| d.opacity(0.35));
+        self.tipped("view-switch", sw, says, Side::Below, pal, cx)
+            .when(can, |d| {
+                d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+                    this.crew.flip = Some(Instant::now());
+                    this.set_stream_view(!canvas as u8, cx);
+                }))
+            })
+            .test_support()
+            .into_any_element()
+    }
+
     /// The cat's chats as pills over the card, then + for another. A right click on + asks a
     /// side question off the open chat, as + does in the other looks.
     #[inline(never)]
     pub(super) fn crew_tabs(&self, r: Rect, pal: &'static Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         const GAP: f32 = 6.0;
         let (fg, fg3) = (c(pal.fg), c(pal.fg3));
-        let fits = (((r.w - 34.0) / (118.0 + GAP)).floor().max(1.0) as usize).min(6);
+        let fits = (((r.w - 34.0) / (118.0 + GAP)).floor().max(2.0) as usize).min(6);
         let cat = self.cat_now();
-        let chats = cat.as_ref().map(|k| k.chats.as_slice()).unwrap_or_default();
+        let chats = cat.as_ref().map(|k| Self::main_first(&k.chats)).unwrap_or_default();
         let fresh = self.open.is_none();
         let room = if fresh { fits.saturating_sub(1) } else { fits };
         let mut shown: Vec<&ThreadInfo> = chats.iter().copied().take(room.min(4)).collect();
@@ -739,8 +820,10 @@ impl Cauldron {
             shown.pop();
             shown.push(o);
         }
-        // Oldest first, so a tab keeps its place as chats get busy.
-        shown.sort_by_key(|t| t.created);
+        // The main chat, then oldest first, so a tab keeps its place as chats get busy.
+        if let Some((_, rest)) = shown.split_first_mut() {
+            rest.sort_by_key(|t| t.created);
+        }
         let n = (shown.len() + fresh as usize).max(1);
         let w = ((r.w - 34.0) / n as f32 - GAP).clamp(60.0, 164.0);
         let pill = |id: (&'static str, usize), on: bool| {

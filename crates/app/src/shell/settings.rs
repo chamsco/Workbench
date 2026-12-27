@@ -691,7 +691,7 @@ impl Cauldron {
             col = col.child(row(("general", 4), "Start at login".into(), "Cauldron opens when you sign in to this computer.".into(), flip("set-login", "Start at login", p.start_at_login, |p| p.start_at_login = !p.start_at_login).into_any_element()));
             col = col.child(section("Data"));
             col = col.child(row(("general", 1), "Data folder".into(), "Where streams, accounts and settings are kept.".into(), value(Prefs::path().as_deref().and_then(|p| p.parent()).map_or_else(|| "Unknown".into(), |d| d.display().to_string())).into_any_element()));
-            col = col.child(row(("general", 2), "Version".into(), "This build.".into(), value(env!("CARGO_PKG_VERSION").to_string()).into_any_element()));
+            col = col.child(row(("general", 2), "Version".into(), "This build. Click it to look for a newer one.".into(), value(env!("CARGO_PKG_VERSION").to_string()).id("set-version").cursor_pointer().hover(|d| d.bg(c(pal.hover))).aria_label("Check for updates").on_click(cx.listener(|this, _, _, cx| this.check_for_update(cx))).test_support().into_any_element()));
             return div().id("settings-body").size_full().overflow_y_scroll().flex().justify_center().child(col).test_support().into_any_element();
         }
         if page == 4 {

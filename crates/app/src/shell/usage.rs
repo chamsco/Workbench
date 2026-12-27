@@ -138,10 +138,14 @@ impl Cauldron {
         if lines.is_empty() {
             bars = bars.child(div().w(px(16.)).h(px(4.)).rounded_full().bg(c(pal.line_strong)));
         }
+        // The Crew's foot has just the ring, of the account with the least left (Charles, 27 Dec).
+        use gpui_kit::prelude::FluentBuilder;
+        let icon = self.crew.on;
+        let least = lines.iter().filter_map(|l| l.left).min();
         div()
             .id("usage-button")
             .h(px(26.))
-            .px(px(8.))
+            .px(px(if icon { 6. } else { 8. }))
             .flex_none()
             .flex()
             .items_center()
@@ -154,8 +158,11 @@ impl Cauldron {
             .hover(|d| d.bg(c(pal.hover)))
             .aria_label(label)
             .aria_selected(self.usage_page)
-            .child("Usage")
-            .child(bars)
+            .map(|d| match (icon, least) {
+                (false, _) => d.child("Usage").child(bars),
+                (true, Some(l)) => d.child(ring(Some(l), 15., Self::ring_col(Some(l), pal), c(pal.line_strong))),
+                (true, None) => d.child(super::glyph("gauge", 15., c(pal.fg2))),
+            })
             .on_hover(cx.listener(|this, on: &bool, _, cx| {
                 this.usage_hover = *on;
                 if *on && this.start.providers.is_empty() {

@@ -573,6 +573,7 @@ impl Cauldron {
         // The Crew stands on plain black. The painting is what an unset backdrop means, so it is not
         // told apart from one that was picked; it can still be turned on until the app closes.
         c.painting &= !c.crew.on;
+        Self::watch_updates(cx);
         c.sidebar_w = prefs.sidebar_w.map_or(if c.crew.on { crew::SIDE_W } else { metric::SIDEBAR_W }, |w| layout::sidebar_width(w, platform()));
         c.support_w = prefs.support_w.unwrap_or(0.0);
         c.look_float = matches!(prefs.look.as_deref(), Some("floating" | "floating-side"));
@@ -1498,7 +1499,8 @@ impl Cauldron {
                 // Usage sits beside your name (Charles, 21 Nov 16:00Z): hover lists the accounts,
                 // click opens the Usage page.
                 .child(self.usage_button(pal, cx).test_support())
-                .child(
+                .when_live(self.crew.on, |d| d.children(self.update_mark(pal, cx)))
+                .when_live(!self.crew.on, |d| d.child(
                     div()
                         .id("version")
                         .h(px(22.))
@@ -1527,7 +1529,7 @@ impl Cauldron {
                             }
                         }))
                         .test_support(),
-                )
+                ))
                 .child(self.tipped("settings", icon_button("settings", "settings", "Settings", pal, self.settings.is_some()), "Settings", Side::Right, pal, cx).on_click(cx.listener(|this, _, _, cx| {
                     this.usage_page = false;
                             this.section_page = false;
@@ -2742,10 +2744,12 @@ impl Render for Cauldron {
         // A familiar's tabs are its own folder tabs on its stream card (familiar.rs).
         let fam = self.familiar.is_some().then(|| self.familiar_strips(s.main, pal, now, reduce, window, cx));
         if crew && self.familiar.is_none() && self.settings.is_none() {
-            // The cat's chats, up to the Chat | Canvas switch or the window's buttons.
-            let end = s.caps.filter(|_| s.support.is_none()).map_or(s.main.right(), |cp| cp.rect.x) - if group { 178.0 } else { 0.0 };
-            tab_row = Some(self.crew_tabs(Rect::new(s.tabs.x, 6.0, (end - s.tabs.x - 8.0).max(90.0), 28.0), pal, cx));
-        } else if let Some(anchor_label) = self.coordinator.clone().filter(|_| self.familiar.is_none()) {
+            // The chat / canvas switch, then the cat's chats up to the window's buttons.
+            let end = s.caps.filter(|_| s.support.is_none()).map_or(s.main.right(), |cp| cp.rect.x);
+            let x = s.tabs.x + crew::VIEW_W + 10.0;
+            root = root.child(abs(Rect::new(s.tabs.x, 6.0, crew::VIEW_W, 28.0)).child(self.crew_view(group, pal, cx)));
+            tab_row = Some(self.crew_tabs(Rect::new(x, 6.0, (end - x - 8.0).max(90.0), 28.0), pal, cx));
+        } else if let Some(anchor_label) = self.coordinator.clone().filter(|_| self.familiar.is_none() && !crew) {
             let focus = self.tab_focus.get_or_insert_with(|| cx.focus_handle()).clone();
             let label_w = {
                 let run = TextRun { len: anchor_label.len(), font: Font { weight: FontWeight::MEDIUM, features: sans_features(), ..font(SANS) }, color: fg, background_color: None, underline: None, strikethrough: None };
@@ -3032,15 +3036,9 @@ impl Render for Cauldron {
         // The title is the card's one tab when there are no stream tabs: a pill in the card's tab,
         // drawn on the window over the tab's corner pieces, as the tab row is.
         let mut title_el = None;
-        if group {
+        if group && !crew {
             // Centred in the card's top row (Charles, 23 Nov: "the board should be centered in the top bar").
-            let at = if crew {
-                let end = s.caps.filter(|_| s.support.is_none()).map_or(s.main.right(), |cp| cp.rect.x);
-                Rect::new(end - 178.0, 6.0, 170.0, metric::TAB_H)
-            } else {
-                Rect::new(s.main.x, s.tools.y, s.main.w, metric::TAB_H)
-            };
-            title_el = Some(abs(at).flex().justify_center().child(self.view_switch(pal, cx)));
+            title_el = Some(abs(Rect::new(s.main.x, s.tools.y, s.main.w, metric::TAB_H)).flex().justify_center().child(self.view_switch(pal, cx)));
         } else if tab_row.is_none() && self.familiar.is_none() {
             let measure = |t: &str, weight: FontWeight, window: &Window| {
                 let run = TextRun { len: t.len(), font: Font { weight, features: sans_features(), ..font(SANS) }, color: fg, background_color: None, underline: None, strikethrough: None };

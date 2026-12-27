@@ -97,6 +97,59 @@ impl UpdateState {
 
 impl Cauldron {
     /// Opens the card and checks, unless a check or an install is already running.
+    /// The Crew's foot shows an update only once there is one (Charles, 27 Dec), so something has to
+    /// look: soon after the start, then every six hours, unless Settings says not to. A check that
+    /// fails says nothing.
+    pub(super) fn watch_updates(cx: &mut Context<Self>) {
+        if cfg!(test) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let mut wait = std::time::Duration::from_secs(5);
+            loop {
+                cx.background_executor().timer(wait).await;
+                wait = std::time::Duration::from_secs(6 * 3600);
+                let Ok(idle) = this.update(cx, |this, _| this.crew.on && Prefs::load().check_updates && !this.update_open && matches!(this.update, UpdateState::Idle | UpdateState::Ready(_) | UpdateState::Failed(_))) else { return };
+                if !idle {
+                    continue;
+                }
+                let found = cx.background_executor().spawn(async { upd::check_blocking() }).await;
+                let put = this.update(cx, |this, cx| {
+                    // The person may have opened the card, or started the update, meanwhile.
+                    if let (Ok(i), false, UpdateState::Idle | UpdateState::Ready(_) | UpdateState::Failed(_)) = (found, this.update_open, &this.update) {
+                        this.update = UpdateState::Ready(i);
+                        cx.notify();
+                    }
+                });
+                if put.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// The Crew's update button: there only while there is something to download or restart into,
+    /// or its card is open.
+    pub(super) fn update_mark(&self, pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (icon, tone, says) = match &self.update {
+            UpdateState::Ready(i) if i.newer => ("download", pal.accent, "A new version is ready to download"),
+            UpdateState::Downloading(..) => ("download", pal.fg3, "Downloading the new version"),
+            UpdateState::Staged(_) | UpdateState::Installing => ("refresh-cw", pal.ok, "Restart into the new version"),
+            _ if self.update_open => ("download", pal.fg3, "Updates"),
+            _ => return None,
+        };
+        let b = div().id("version").size(px(26.)).flex_none().flex().items_center().justify_center().rounded(px(radius::CONTROL)).cursor_pointer().hover(|d| d.bg(c(pal.hover))).aria_label(says).child(glyph(icon, 15., c(tone)));
+        Some(self.tipped("version", b, says, super::Side::Right, pal, cx).on_click(cx.listener(|this, _, _, cx| {
+            if this.update_open {
+                this.update_open = false;
+                cx.notify();
+            } else {
+                this.check_for_update(cx);
+            }
+        })).test_support().into_any_element())
+    }
+
     pub(super) fn check_for_update(&mut self, cx: &mut Context<Self>) {
         self.update_open = true;
         if matches!(self.update, UpdateState::Checking | UpdateState::Installing | UpdateState::Downloading(..) | UpdateState::Staged(_)) {
