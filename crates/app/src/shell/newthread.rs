@@ -180,6 +180,13 @@ impl Cauldron {
         self.start.familiar = false;
         self.start.captain = None;
         self.crew.hire = false;
+        // In the Crew look a new chat finds its own folder, unless its caller names one.
+        if self.crew.on {
+            self.crew.auto = true;
+            self.crew.guess = Default::default();
+            self.start.folder = None;
+            self.start.folder_forced = false;
+        }
         self.coordinator = None;
         self.agents.clear();
         self.idle.clear();
@@ -556,6 +563,11 @@ impl Cauldron {
         let shown = self.start_folder(&typed);
         let auto = !self.start.folder_forced && self.start.folder.is_none();
         let folder_name = shown.as_deref().map_or_else(|| "Cauldron workspace".to_string(), |p| p.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(p).to_string());
+        let folder_name = match (self.crew.on && self.crew.auto, shown.is_some()) {
+            (true, false) => "Auto folder".to_string(),
+            (true, true) => format!("{folder_name} \u{b7} auto"),
+            _ => folder_name,
+        };
         let folder = div()
             .id("nt-folder")
             .relative()

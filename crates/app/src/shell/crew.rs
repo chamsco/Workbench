@@ -175,7 +175,7 @@ pub(crate) struct Crew {
     /// The bunny whose chats the tabs show; it stays while a new chat is being written.
     pub(super) cur: Option<String>,
     /// Bunnies folded by hand, and those showing every chat.
-    folded: HashSet<String>,
+    pub(super) folded: HashSet<String>,
     all: HashSet<String>,
     back: Vec<String>,
     fwd: Vec<String>,
@@ -196,6 +196,15 @@ pub(crate) struct Crew {
     /// The bunny whose card shows beside the rail, and the wait before it shows or goes.
     pub(super) peek: Option<String>,
     pub(super) peek_wait: Option<Task<()>>,
+    /// The new chat's folder follows what is typed, until one is picked: the text last read, and the
+    /// folder it gave.
+    pub(super) auto: bool,
+    pub(super) guess: (String, Option<String>),
+    /// What each working chat is doing, and when that was read.
+    pub(super) doing: HashMap<String, String>,
+    pub(super) read_at: Option<Instant>,
+    /// Now shows every row.
+    pub(super) now_all: bool,
 }
 
 pub(super) const NAV: [(&str, &str); 5] = [("", "Crew"), ("bs/bars.svg", "Usage"), ("bs/tasks.svg", "Routines"), ("bs/books.svg", "Library"), ("bs/robot.svg", "Agents")];
@@ -256,7 +265,7 @@ impl Cauldron {
         let now = backspace_core::chat::now_ms();
         let mut by: BTreeMap<String, Vec<&ThreadInfo>> = BTreeMap::new();
         by.insert(CHIEF.into(), Vec::new());
-        for t in v.iter().filter(|t| !t.archived && !threads::snoozed(t, now)) {
+        for t in v.iter().filter(|t| (!t.archived && !threads::snoozed(t, now)) || self.open.as_deref() == Some(t.id.as_str())) {
             by.entry(self.bunny_key(t, v)).or_default().push(t);
         }
         let mut age: Vec<(u64, &str)> = by.iter().map(|(k, ts)| (ts.iter().map(|t| t.created).min().unwrap_or(0), k.as_str())).collect();
@@ -294,7 +303,8 @@ impl Cauldron {
     /// Once a frame: the bunny on duty, the back and forward lists, and the blink.
     pub(super) fn crew_tick(&mut self, cx: &mut Context<Self>) {
         self.crew.home.get_or_insert_with(|| Prefs::default_workspace().display().to_string());
-        self.crew_follow();
+        self.crew_follow(cx);
+        self.crew_watch();
         // The open sidebar's toolbar keeps this itself, as it is drawn.
         let sel = self.nav_at();
         let n = &mut self.crew.nav;
@@ -637,7 +647,7 @@ impl Cauldron {
 
     /// The crew itself: a heading with its buttons, then each bunny and the open one's chats.
     #[inline(never)]
-    pub(super) fn crew_list(&self, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn crew_list(&self, w: f32, h: f32, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let (fg, fg3) = (c(pal.fg), c(pal.fg3));
         let now = backspace_core::chat::now_ms();
         let btn = |id: &'static str, icon: &'static str, label: &'static str| round(id, icon, label, pal);
@@ -657,7 +667,10 @@ impl Cauldron {
             .child(div().flex_1())
             .child(self.tipped("crew-search", btn("crew-search", "search", "Search chats"), "Search chats", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| this.open_spotlight(window, cx))).test_support())
             .child(self.tipped("crew-hire", btn("crew-hire", "folder-plus", "New project, with its own bunny"), "New project, with its own bunny", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| this.crew_hire(window, cx))).test_support())
-            .child(self.tipped("crew-chat", btn("crew-chat", "message-square-plus", "New chat"), "New chat", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| this.crew_new_chat(window, cx))).test_support());
+            .child(self.tipped("crew-chat", btn("crew-chat", "message-square-plus", "New chat"), "New chat", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| {
+                this.settings = None;
+                this.new_thread(window, cx);
+            })).test_support());
         let mut list = div().id("crew-list").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(4.)).pb(px(8.));
         match &self.threads {
             Threads::Loading => list = list.child(div().p(px(8.)).text_size(px(12.5)).text_color(fg3).child("Waking the crew\u{2026}")),
@@ -668,6 +681,9 @@ impl Cauldron {
         let mut row = 0usize;
         for (i, k) in self.bunnies().into_iter().enumerate() {
             let on = here.as_deref() == Some(k.key.as_str());
+            if super::crewside::resting(&k, on, now) {
+                continue;
+            }
             let (face, state) = self.crew_mood(i, &k, on, 16., now);
             let unread = k.chats.iter().filter(|t| t.unread).count();
             let newest = k.chats.first().copied();
@@ -818,7 +834,19 @@ impl Cauldron {
             }
             list = list.child(nest);
         }
-        div().flex_1().min_h_0().flex().flex_col().child(head).child(list.test_support()).into_any_element()
+        // Short windows give Now fewer rows, so some of the list is always there.
+        let rows = (((h - 440.0) / 62.0).floor().clamp(3.0, 6.0)) as usize;
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(head)
+            .child(self.crew_pill(w - 12.0, here.as_deref(), pal, cx))
+            .children(self.crew_now(rows, pal, cx))
+            .child(list.test_support())
+            .child(self.crew_rest(h >= 700.0, here.as_deref(), pal, cx))
+            .into_any_element()
     }
 
     pub(super) fn crew_logo(&self, r: &backspace_core::chat::Route, pal: &'static Palette) -> AnyElement {
@@ -836,6 +864,7 @@ impl Cauldron {
         self.crew.cur = key;
         self.start.folder = folder;
         self.start.folder_forced = true;
+        self.crew.auto = false;
         cx.notify();
     }
 

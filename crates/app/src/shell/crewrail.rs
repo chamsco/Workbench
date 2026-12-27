@@ -32,7 +32,8 @@ impl Cauldron {
             .child(self.tipped("rail-search", btn("rail-search", "search", "Search chats"), "Search chats", Side::Right, pal, cx).on_click(cx.listener(|this, _, window, cx| this.open_spotlight(window, cx))).test_support())
             .child(self.tipped("rail-chat", btn("rail-chat", "message-square-plus", "New chat"), "New chat", Side::Right, pal, cx).on_click(cx.listener(|this, _, window, cx| {
                 this.section = 0;
-                this.crew_new_chat(window, cx);
+                this.settings = None;
+                this.new_thread(window, cx);
             })).test_support())
             .child(rule())
             .child(self.crew_rail_list(pal, cx))
@@ -104,8 +105,8 @@ impl Cauldron {
         for (i, k) in self.bunnies().into_iter().enumerate() {
             let on = here.as_deref() == Some(k.key.as_str());
             let (face, state) = self.crew_mood(i, &k, on, 14., now);
-            let (key, over, first, folder) = (k.key.clone(), k.key.clone(), k.chats.first().map(|t| t.id.clone()), k.folder.clone());
-            let shown = self.crew.peek.as_deref() == Some(k.key.as_str());
+            let (key, over, first, folder) = (k.key.clone(), format!("rail:{}", k.key), k.chats.first().map(|t| t.id.clone()), k.folder.clone());
+            let shown = self.crew.peek.as_deref() == Some(over.as_str());
             list = list.child(
                 div()
                     .id(("rail-bunny", i))
@@ -130,20 +131,9 @@ impl Cauldron {
                     .children(state.map(|s| div().absolute().right(px(-5.)).bottom(px(-4.)).rounded_full().border_2().border_color(c(pal.frame)).bg(c(pal.frame)).child(s)))
                     .on_hover(cx.listener(move |this, h: &bool, _, cx| this.crew_peek(h.then(|| over.clone()), cx)))
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.section = 0;
-                        this.settings = None;
-                        this.usage_page = false;
-                        this.section_page = false;
-                        if let Some(id) = first.clone() {
-                            this.open_thread(id);
-                        } else {
-                            this.crew.cur = Some(key.clone());
-                            this.start.folder = folder.clone();
-                            this.crew_new_chat(window, cx);
-                        }
-                        cx.notify();
+                        this.crew_go(key.clone(), first.clone(), folder.clone(), window, cx);
                     }))
-                    .when(shown, |d| d.child(self.crew_card(&k, now, pal, cx)))
+                    .when(shown, |d| d.child(self.crew_card(&k, format!("rail:{}", k.key), now, pal, cx)))
                     .test_support(),
             );
             if !on || k.chats.len() < 2 {
@@ -201,8 +191,9 @@ impl Cauldron {
         .into_any_element()
     }
 
-    /// A bunny's name and chats, beside the rail while the pointer rests on it or on this.
-    fn crew_card(&self, k: &Bunny, now: u64, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+    /// A bunny's name and chats, while the pointer rests on its face or on this. `spot` is which face:
+    /// `rail:`, beside it; `pill:`, under it; `rest:`, over it.
+    pub(super) fn crew_card(&self, k: &Bunny, spot: String, now: u64, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let (fg, fg2, fg3) = (c(pal.fg), c(pal.fg2), c(pal.fg3));
         let place = k.folder.as_deref().map_or_else(|| if k.key == CHIEF { "Workspace".into() } else { String::new() }, leaf);
         let mut card = div()
@@ -222,8 +213,8 @@ impl Cauldron {
             // The face under it is a button; a click here is the card's own.
             .on_click(|_, _, cx| cx.stop_propagation())
             .on_hover(cx.listener({
-                let key = k.key.clone();
-                move |this, h: &bool, _, cx| this.crew_peek(h.then(|| key.clone()), cx)
+                let spot = spot.clone();
+                move |this, h: &bool, _, cx| this.crew_peek(h.then(|| spot.clone()), cx)
             }))
             .child(
                 div()
@@ -275,6 +266,12 @@ impl Cauldron {
         } else if k.chats.len() > DOTS {
             card = card.child(div().px(px(8.)).pb(px(5.)).pt(px(2.)).text_size(px(12.)).text_color(fg3).child(format!("{} more", k.chats.len() - DOTS)));
         }
-        div().absolute().left(px(FACE + 10.0)).top(px(-6.)).child(deferred(gpui::anchored().snap_to_window_with_margin(px(8.)).child(card.test_support())).with_priority(4)).into_any_element()
+        let at = div().absolute();
+        let (at, corner) = match spot.split_once(':').map_or("", |s| s.0) {
+            "pill" => (at.left(px(-8.)).top(px(33.)), gpui::Anchor::TopLeft),
+            "rest" => (at.left(px(-6.)).top(px(-8.)), gpui::Anchor::BottomLeft),
+            _ => (at.left(px(FACE + 10.0)).top(px(-6.)), gpui::Anchor::TopLeft),
+        };
+        at.child(deferred(gpui::anchored().anchor(corner).snap_to_window_with_margin(px(8.)).child(card.test_support())).with_priority(4)).into_any_element()
     }
 }

@@ -33,6 +33,7 @@ mod crashcard;
 pub(crate) mod crew;
 mod crewnew;
 mod crewrail;
+mod crewside;
 mod slash;
 mod plan;
 mod queue;
@@ -2709,7 +2710,7 @@ impl Render for Cauldron {
                 .when_live(self.settings.is_none() && has_new && !(self.crew.on && self.section == 0), |d| d.child(new_thread))
                 .when_live(self.settings.is_some(), |d| d.child(self.settings_nav(self.settings.unwrap_or(0), pal, cx).test_support()))
                 .when_live(self.settings.is_none() && self.section == 0 && !self.crew.on, |d| d.child(familiars).child(self.streams_head(pal, cx)).child(list))
-                .when_live(self.settings.is_none() && self.section == 0 && self.crew.on, |d| d.child(self.crew_list(pal, cx)))
+                .when_live(self.settings.is_none() && self.section == 0 && self.crew.on, |d| d.child(self.crew_list(sp.rect.w, h, pal, cx)))
                 .when_live(self.settings.is_none() && self.section != 0, |d| d.child(self.app_list(self.section, pal, cx)))
                 .child(self.sidebar_foot(pal, accent, &user, &initial, cx));
             if side_float {

@@ -34,13 +34,33 @@ impl Cauldron {
     }
 
     /// Keeps the bunny on the new chat's box in step with the folder picked, however it was picked.
-    pub(super) fn crew_follow(&mut self) {
+    pub(super) fn crew_follow(&mut self, cx: &App) {
         if self.open.is_some() {
             return;
         }
         // Before the chats load every folder would look new.
         if !matches!(self.threads, Threads::Ready(_)) {
             return;
+        }
+        // Picked by anything but the guess, it is picked.
+        self.crew.auto &= !self.start.folder_forced && self.start.folder == self.crew.guess.1;
+        if self.crew.auto {
+            let said = self.start.input.as_ref().map_or_else(String::new, |(st, _)| st.read(cx).value().to_string());
+            if said != self.crew.guess.0 {
+                let to = {
+                    let bunnies = self.bunnies();
+                    let mut known: Vec<(String, Vec<&str>)> = bunnies.iter().filter(|k| k.key.starts_with("dir:")).filter_map(|k| Some((k.folder.clone()?, k.chats.iter().map(|t| t.title.as_str()).collect()))).collect();
+                    for p in Prefs::load().projects {
+                        if self.crew.home.as_ref() != Some(&p) && !known.iter().any(|k| k.0 == p) {
+                            known.push((p, Vec::new()));
+                        }
+                    }
+                    super::crewside::guess(&said, &known)
+                };
+                self.start.folder = to.clone();
+                self.crew.guess = (said, to);
+                self.crew.hire &= self.start.folder.is_some();
+            }
         }
         let now = self.crew.cur.clone().unwrap_or_else(|| CHIEF.into());
         if let Some(p) = self.start.folder.clone() {
@@ -79,6 +99,8 @@ impl Cauldron {
             String::new()
         } else if self.crew_hiring() {
             self.start.folder.as_deref().map_or_else(|| "Describe the project. It gets a folder and a bunny of its own.".into(), |p| format!("What should {} start with?", leaf(p)))
+        } else if self.crew.auto && self.start.folder.is_none() {
+            "What needs doing? The right bunny takes it.".into()
         } else {
             format!("What should {} work on?", self.bunny_now().map_or_else(|| "Chief".into(), |k| k.name))
         };
