@@ -124,6 +124,10 @@ pub struct Prefs {
     /// support area into separate floating cards, "floating-side" the sidebar too; anything else is
     /// the classic look.
     pub look: Option<String>,
+    /// Cauldron: the looks this file's `look` was picked from. An older one moves to the bunnies once.
+    pub look_v: u8,
+    /// Cauldron: the bunnies' look keeps your picture off the open chat.
+    pub stream_bg_hidden: bool,
     /// Cauldron: Routines shows its board instead of its list.
     pub routines_board: bool,
     /// Cauldron: where the side chat docks ("left", "bottom" or "right") and its share of the card.
@@ -222,6 +226,8 @@ impl Default for Prefs {
             backdrop: "harbour".into(),
             stream_bg: None,
             stream_dim: None,
+            look_v: 0,
+            stream_bg_hidden: false,
             frost: None,
             sidebar_shade: false,
             shell_flat: false,

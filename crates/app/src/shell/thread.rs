@@ -1630,7 +1630,10 @@ impl Cauldron {
                         .child(glyph("corner-down-right", 12., fg3))
                         .child("Side stream")
                         .child(div().min_w_0().truncate().text_color(c(pal.accent)).child(title.clone()))
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if this.crew.on {
+                                return this.dock_open(Some(sid.clone()), None, window, cx);
+                            }
                             this.selected = Some(sid.clone());
                             this.open_thread(sid.clone());
                             cx.notify();

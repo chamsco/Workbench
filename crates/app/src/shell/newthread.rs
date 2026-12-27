@@ -608,6 +608,8 @@ impl Cauldron {
                 .mx(px(4.))
                 .flex()
                 .items_center()
+                // Your picture is under it: it stands on a strip of the card.
+                .when(self.stream_bg.is_some(), |d| d.py(px(2.)).px(px(4.)).rounded_full().bg(ca(pal.panel, 0.75)))
                 .child(self.machine_chip(pal, cx))
                 .children(folder.take().filter(|_| !self.crew_hiring()))
                 .child(div().flex_1())

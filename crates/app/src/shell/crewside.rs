@@ -28,7 +28,7 @@ pub(super) fn said(col: u32, pal: &Palette) -> Hsla {
         other => other,
     }))
 }
-const GREEN: u32 = 0x7be495;
+pub(super) const GREEN: u32 = 0x7be495;
 
 /// Why a chat is in Now, the most pressing first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -179,7 +179,8 @@ impl Cauldron {
         let more = bunnies.len().saturating_sub(room);
         let mut row = div().id("crew-pill").h(px(FACE + 11.0)).px(px(7.)).flex().items_center().gap(px(8.)).rounded_full().bg(ca(pal.fg, 0.05)).border_1().border_color(ca(pal.fg, 0.05));
         for (i, k) in bunnies.iter().take(room).enumerate() {
-            row = row.child(self.crew_dot_face("pill", i, k, FACE, here == Some(k.key.as_str()), now, pal, cx));
+            let asks = k.chats.iter().any(|t| Now::of(t, now) == Some(Now::Asks));
+            row = row.child(self.hop(("pill", i), asks, div().flex_none().child(self.crew_dot_face("pill", i, k, FACE, here == Some(k.key.as_str()), now, pal, cx)), cx));
         }
         if more > 0 {
             row = row.child(div().min_w(px(FACE)).flex_none().whitespace_nowrap().text_center().font_family(PIXEL).text_size(px(12.)).text_color(c(pal.fg3)).child(format!("+{more}")));
@@ -220,7 +221,7 @@ impl Cauldron {
                 Now::Finished => "Finished".into(),
                 Now::Working => self.crew.doing.get(&t.id).cloned().unwrap_or_else(|| "Working".into()),
             };
-            let (id, menu) = (t.id.clone(), t.id.clone());
+            let (id, menu, over) = (t.id.clone(), t.id.clone(), t.id.clone());
             let tone = match s { Now::Asks => said(AMBER, pal), Now::Failed => said(RED, pal), Now::Working => said(BLUE, pal), Now::Finished => s.tone() };
             let sign = if s == Now::Working {
                 glyph("loader-circle", 13., tone).with_animation(("now-spin", n), Animation::new(Duration::from_millis(1100)).repeat(), |g, p| g.with_transformation(gpui::Transformation::rotate(gpui::percentage(p)))).into_any_element()
@@ -246,7 +247,13 @@ impl Cauldron {
                     .child(div().w(px(13.)).flex_none().flex().justify_center().child(sign))
                     .child(div().flex_1().min_w_0().truncate().text_color(c(pal.fg)).child(t.title.clone()))
                     .child(div().flex_none().max_w(px(132.)).truncate().text_size(px(12.)).text_color(if matches!(s, Now::Asks | Now::Failed) { tone } else { c(pal.fg3) }).child(says))
-                    .child(img(art(k.coat, self.crew_mood(i, k, false, 8., now).0, true)).size(px(20.)).flex_none().rounded(px(6.)))
+                    .child(self.hop(("now", n), s == Now::Asks, div().flex_none().child(img(art(k.coat, self.crew_mood(i, k, false, 8., now).0, true)).size(px(20.)).rounded(px(6.))), cx))
+                    .on_hover(cx.listener(move |this, h: &bool, window, cx| {
+                        if s != Now::Working {
+                            this.ask_hover(over.clone(), *h, window, cx);
+                        }
+                    }))
+                    .on_drag(super::sidechat::ChatDrag::new(t), super::sidechat::drag_chip(k.coat, pal, cx))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_stream_menu(menu.clone(), ev.position, cx)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.settings = None;

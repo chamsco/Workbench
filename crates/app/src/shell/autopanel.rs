@@ -104,8 +104,12 @@ impl Cauldron {
         if self.settings.is_some() || self.section_page || self.usage_page {
             return;
         }
-        let card_up = self.drawer.is_some();
+        // In the Crew look the side panel does this, unless it is in use.
+        let card_up = self.drawer.is_some() || (self.crew.on && self.crew.dock.open);
         let Some(w) = self.auto.step(&t, card_up) else { return };
+        if self.crew.on && self.crew.dock.open {
+            return;
+        }
         match w {
             Want::Changes => {
                 if self.drawer.is_none() {

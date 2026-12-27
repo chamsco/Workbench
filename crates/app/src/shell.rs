@@ -38,6 +38,7 @@ mod crews;
 mod slash;
 mod plan;
 mod queue;
+mod quiz;
 mod donecard;
 mod askcard;
 mod effort;
@@ -100,11 +101,11 @@ pub(crate) fn set_notch(on: bool) {
 }
 
 pub(crate) fn platform() -> Platform {
-    // Debug builds only: `CAULDRON_PLATFORM=windows` draws the Windows chrome on a Mac, for screenshots.
+    // Debug builds only: `CAULDRON_PLATFORM=windows` or `mac` draws that system's chrome on another, for screenshots.
     if cfg!(debug_assertions) && std::env::var("CAULDRON_PLATFORM").is_ok_and(|v| v == "windows") {
         return if NOTCH.load(std::sync::atomic::Ordering::Relaxed) { Platform::WindowsNotch } else { Platform::Windows };
     }
-    if cfg!(target_os = "macos") {
+    if cfg!(target_os = "macos") || (cfg!(debug_assertions) && std::env::var("CAULDRON_PLATFORM").is_ok_and(|v| v == "mac")) {
         Platform::Mac
     } else if NOTCH.load(std::sync::atomic::Ordering::Relaxed) {
         Platform::WindowsNotch
@@ -145,6 +146,9 @@ fn abs(r: Rect) -> Div {
 fn pane(id: &'static str, r: Rect) -> Stateful<Div> {
     abs(r).id(id)
 }
+
+/// Bumped when the main look changes: see `Prefs::look_v`.
+const LOOK_V: u8 = 2;
 
 fn glyph(name: &str, size: f32, color: Hsla) -> Svg {
     svg().path(format!("icons/{name}.svg")).size(px(size)).flex_none().text_color(color)
@@ -587,7 +591,16 @@ impl Cauldron {
             Self::warm_picture(path, cx);
         }
         c.theme_mode = prefs.theme.clone();
-        // On this branch the Crew look is the default (Charles, 27 Dec); the others stay in Settings.
+        // The bunnies are the main look (Charles, 27 Dec); the others stay in Settings. A look saved
+        // before them moves once, and one picked since stays.
+        let mut prefs = prefs;
+        if prefs.look.is_some() && prefs.look_v < LOOK_V {
+            (prefs.look, prefs.look_v) = (None, LOOK_V);
+            if !cfg!(test) {
+                prefs.save();
+            }
+        }
+        c.crew.bg_off = prefs.stream_bg_hidden;
         c.crew.on = prefs.look.as_deref().is_none_or(|l| l == "crew");
         crew::set_on(c.crew.on);
         // The Crew stands on plain black. The painting is what an unset backdrop means, so it is not
@@ -823,8 +836,11 @@ impl Cauldron {
     fn glass_under(&mut self, id: &'static str, r: Rect, win: (f32, f32), dark: bool, pal: &'static Palette, moving: bool, window: &mut Window) -> Option<Vec<AnyElement>> {
         let round = px(radius::PANEL);
         // The user's picture shows on the plain frame too, so Settings can preview it.
-        if id == "main" && self.settings.is_none() {
-            if let Some(layers) = self.picture_layers(r.w, round, pal) {
+        // The bunnies' pages have none, nor their chats when it is hidden there.
+        let chat = self.open.is_some();
+        let bare = self.crew.on && (self.plain() || (chat && self.crew.bg_off));
+        if id == "main" && self.settings.is_none() && !bare {
+            if let Some(layers) = self.picture_layers(r.w, round, !(self.crew.on && chat), pal) {
                 return Some(layers);
             }
         }
@@ -1585,6 +1601,16 @@ impl Cauldron {
     /// A rail button or menu item: shows `p` in the support card, adding its tab; the open tab's
     /// own button folds the card (its tabs stay).
     fn toggle_panel(&mut self, p: Panel) {
+        // The Crew look has one place for them: the side panel.
+        if self.crew.on && self.open.is_some() {
+            let tool = sidechat::Tool::Panel(p);
+            if self.crew.dock.open && self.crew.dock.tool == Some(tool) {
+                self.dock_shut();
+            } else {
+                self.dock_tool(tool);
+            }
+            return;
+        }
         let was = self.drawer;
         // The floating look keeps one card per open panel: the rail button adds the card or takes it away.
         if self.look_float && was.is_some() && self.support_tabs.contains(&p) {
@@ -2520,6 +2546,7 @@ impl Render for Cauldron {
         self.ensure_term_input(window, cx);
         self.ensure_start(window, cx);
         self.crew_says(window, cx);
+        self.dock_ready(window, cx);
         // Keys reach the shell's actions from any focused element inside it; with nothing focused
         // the shell itself takes the focus, so the shortcuts still work.
         let root_focus = self.root_focus.get_or_insert_with(|| cx.focus_handle()).clone();
@@ -3135,7 +3162,7 @@ impl Render for Cauldron {
         };
         let inside = if split { self.pane_stage(pal, area, shape, body, window, cx).into_any_element() } else { body };
         let inside = match dock {
-            Some(d) => self.dock_stage(whole, area, d, inside, pal, cx),
+            Some(d) => self.dock_stage(whole, area, d, inside, pal, window, cx),
             None => inside,
         };
         // The floating look: the support cards sit on the stream's own card, so it runs under them
@@ -3173,7 +3200,7 @@ impl Render for Cauldron {
                 // from new stream to a working stream, I want the background to be less visible"):
                 // the New stream screen keeps the clear picture, every state after it the fog.
                 let fog = (glass && !split && !new_screen && self.open.is_some() && self.settings.is_none() && self.familiar.is_none() && !self.paged())
-                    .then(|| div().id("stream-fog").absolute().left_0().top_0().size_full().rounded(px(radius::PANEL)).bg(backdrop::stream_fog(pal)).test_support());
+                    .then(|| div().id("stream-fog").absolute().left_0().top_0().size_full().rounded(px(radius::PANEL)).bg(if crew { ca(pal.panel, backdrop::CREW_FOG) } else { backdrop::stream_fog(pal) }).test_support());
                 div()
                     .id("card")
                     .size_full()
@@ -3191,7 +3218,7 @@ impl Render for Cauldron {
                     .when_live(!glass && !split && !flat, |d| d.bg(backdrop::card_bg(self.painting, pal)))
                     .when_live(!split && !flat && !crew, |d| d.shadow(lift(Lift::Frame, pal)))
                     .when_live(crew, |d| d.rounded(px(crew::CARD_R)))
-                    .when_live(crew && !split && !self.plain() && self.settings.is_none(), |d| d.child(self.crew_ghost(card_r.w, pal)))
+                    .when_live(crew && !split && !glass && !self.plain() && self.settings.is_none(), |d| d.child(self.crew_ghost(card_r.w, pal)))
                     .children(under.unwrap_or_default())
                     .children(fog)
                     .children(plane)
@@ -3235,15 +3262,16 @@ impl Render for Cauldron {
                     .justify_end()
                     .gap(px(4.))
                     // A familiar has no folder to open.
-                    .when_live(self.familiar.is_none(), |d| d.child(self.open_in_button(pal, cx)))
+                    .when_live(self.familiar.is_none() && !(crew && self.open.is_none()), |d| d.child(self.open_in_button(pal, cx)))
+                    .when_live(crew, |d| d.child(self.crew_tool(pal, cx)))
                     // With the panels folded, their + lives here (no rail since 9 Dec).
-                    .when_live(self.drawer.is_none() || self.look_float, |d| d.child(self.tipped("panel-add", self.panel_add("panel-add", Side::Below, pal, cx), "Open a panel", Side::Below, pal, cx).test_support()))
-                    .child(self.layout_button(pal, now, reduce, cx).occlude().test_support())
-                    .child(self.tipped("top-term", icon_button("top-term", "panel-bottom", "Terminal", pal, self.terminal), "Terminal", Side::Below, pal, cx).occlude().on_click(cx.listener(|this, _, _, cx| {
+                    .when_live(!crew && (self.drawer.is_none() || self.look_float), |d| d.child(self.tipped("panel-add", self.panel_add("panel-add", Side::Below, pal, cx), "Open a panel", Side::Below, pal, cx).test_support()))
+                    .when_live(!crew, |d| d.child(self.layout_button(pal, now, reduce, cx).occlude().test_support()))
+                    .when_live(!crew, |d| d.child(self.tipped("top-term", icon_button("top-term", "panel-bottom", "Terminal", pal, self.terminal), "Terminal", Side::Below, pal, cx).occlude().on_click(cx.listener(|this, _, _, cx| {
                         this.terminal = !this.terminal;
                         this.term_scroll.scroll_to_bottom();
                         cx.notify();
-                    })).test_support())
+                    })).test_support()))
                     .test_support(),
             );
         }
@@ -3698,8 +3726,10 @@ impl Render for Cauldron {
 
         // ---- window ring, drawn last so it sits on top of every pane edge
         // The in-app browser sits over the Browser panel's page box (last frame's), hidden under menus.
-        let page = match (&self.link, self.drawer, self.browser_slot.get()) {
-            (Some(links::Link::Url(u)), Some(Panel::Browser), Some(b)) if self.link_menu.is_none() && self.stream_menu.is_none() && !self.support_menu => Some((u.clone(), b)),
+        let shows = if self.dock_browses() { Some(Panel::Browser) } else { self.drawer };
+        let over = self.crew.ask.id.is_some() || self.crew.drag.is_some();
+        let page = match (&self.link, shows, self.browser_slot.get()) {
+            (Some(links::Link::Url(u)), Some(Panel::Browser), Some(b)) if self.link_menu.is_none() && self.stream_menu.is_none() && !self.support_menu && !over => Some((u.clone(), b)),
             _ => None,
         };
         self.browser.request(page.as_ref().map(|(u, b)| (u.as_str(), *b)));
@@ -3724,7 +3754,7 @@ impl Render for Cauldron {
         root.children({
             // One call for the overlays: each chained call on the root costs render a Div-sized slot.
             let board = self.board_modal_el(pal, window, cx);
-            board.into_iter().chain(self.image_view_el(pal, cx)).chain(self.stream_menu_el(pal, window, cx)).chain(self.spotlight_el(pal, window, cx)).chain(self.restart_el(pal)).chain(self.quit_el(pal, cx))
+            board.into_iter().chain(self.image_view_el(pal, cx)).chain(self.stream_menu_el(pal, window, cx)).chain(self.spotlight_el(pal, window, cx)).chain(self.restart_el(pal)).chain(self.quit_el(pal, cx)).chain(self.peek_card(pal, cx)).chain(self.drag_zones(pal, cx))
         }).children(self.link_menu_el(pal, window, cx)).children(self.sel_bar_el(pal, window, cx)).child(
             div()
                 .absolute()

@@ -111,9 +111,9 @@ impl Cauldron {
     }
 
     /// Asks for a picture or GIF for the stream card; anything that is not one is ignored.
-    pub(super) fn pick_stream_bg(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pick_stream_bg(&mut self, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Use as stream background".into()) });
-        cx.spawn_in(window, async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if let Ok(Ok(Some(ps))) = paths.await {
                 let Some(path) = ps.into_iter().next() else { return };
                 let ok = path.extension().and_then(|e| e.to_str()).is_some_and(|e| super::backdrop::MEDIA_EXT.contains(&e.to_ascii_lowercase().as_str()));
@@ -263,7 +263,7 @@ impl Cauldron {
         }
         col = col.child(row(("appearance", 4), "Mode".into(), "Follow the system, or always light or dark.".into(), seg.test_support().into_any_element()));
         let mut look_seg = div().id("set-look").flex().gap(px(2.)).p(px(2.)).rounded(px(radius::CONTROL)).border_1().border_color(c(pal.line_strong));
-        for (i, name) in ["Crew", "Classic", "Floating", "Floating + sidebar"].into_iter().enumerate() {
+        for (i, name) in ["Bunnies", "Classic 2", "Floating", "Floating + sidebar"].into_iter().enumerate() {
             let on = i == if self.crew.on { 0 } else if self.look_side { 3 } else if self.look_float { 2 } else { 1 };
             look_seg = look_seg.child(
                 div()
@@ -285,8 +285,13 @@ impl Cauldron {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let mut p = Prefs::load();
                         p.look = Some(["crew", "classic", "floating", "floating-side"][i].to_string());
+                        p.look_v = LOOK_V;
                         p.save();
                         this.crew.on = i == 0;
+                        if i == 0 {
+                            // Its panels are the side panel's.
+                            this.drawer = None;
+                        }
                         super::crew::set_on(i == 0);
                         this.painting = i != 0 && super::backdrop::wants_painting(&p);
                         this.look_float = i >= 2;
@@ -296,7 +301,7 @@ impl Cauldron {
                     .test_support(),
             );
         }
-        col = col.child(row(("appearance", 9), "Look".into(), "Crew gives each folder a bunny, with its chats nested under it. Classic keeps the right-hand panel as one card. Floating splits it into separate cards over the stream: its context, its side streams, and each panel you open. Floating + sidebar also lifts the sidebar into a card on the stream.".into(), look_seg.test_support().into_any_element()));
+        col = col.child(row(("appearance", 9), "Look".into(), "Bunnies gives each folder a bunny, with its chats under it. Classic 2 is the look before them. Floating splits its panels into cards over the stream; + sidebar lifts the sidebar too.".into(), look_seg.test_support().into_any_element()));
         // The app's main area: the rounded surface (the default) or flat on the frame (Charles, 10 Dec:
         // "what we had before ... should be the second approach ... as a theme").
         let mut seg = div().id("set-shell-look").flex().gap(px(2.)).p(px(2.)).rounded(px(radius::CONTROL)).border_1().border_color(c(pal.line_strong));
@@ -518,11 +523,11 @@ impl Cauldron {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if on { fg } else { fg2 })
                     .child(label)
-                    .on_click(cx.listener(move |this, _, window, cx| {
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         if i == 0 {
                             this.set_stream_bg(None, cx);
                         } else {
-                            this.pick_stream_bg(window, cx);
+                            this.pick_stream_bg(cx);
                         }
                     }))
                     .test_support(),
@@ -565,6 +570,10 @@ impl Cauldron {
                 );
             }
             col = col.child(row(("appearance", 3), "Picture dimming".into(), "How dark the scrim over your picture is, so the text stays readable.".into(), seg.test_support().into_any_element()));
+            if self.crew.on {
+                let pick = Self::seg("set-bg-chat", &["Faint", "Hidden"], self.crew.bg_off as usize, |this, i, _| this.set_bg_off(i == 1), pal, cx);
+                col = col.child(row(("appearance", 12), "Picture in a chat".into(), "Behind an open chat: faint and still so the text stays readable, or only on the new chat's page.".into(), pick));
+            }
         }
         // The New stream box's model picker: the tray unfolds (A), or a card stacked behind the box.
         let stacked = super::subs::tray_stacked();

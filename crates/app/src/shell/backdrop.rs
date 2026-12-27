@@ -97,6 +97,10 @@ pub(crate) fn card_bg(painting: bool, pal: &Palette) -> gpui_kit::Hsla {
 /// frost: the picture stays, further back than on the New stream screen.
 pub(crate) const STREAM_FOG: f32 = 0.55;
 
+/// The same in the bunnies' look, whose replies sit on it with no box of their own (Charles, 27 Dec:
+/// "it gets like really darker, so it doesn't like clash with the text").
+pub(crate) const CREW_FOG: f32 = 0.84;
+
 /// The fog over a started stream's picture.
 pub(crate) fn stream_fog(pal: &Palette) -> gpui_kit::Hsla {
     super::ca(pal.panel, STREAM_FOG)

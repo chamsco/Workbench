@@ -6,6 +6,7 @@
 //! It is a look (Settings > Appearance > Look), not a second app: streams, panels, the terminal
 //! and the pages are the same ones. The bunnies are ours (`tools/crew/build.py`).
 
+use super::crewside::Now;
 use super::*;
 use gpui_kit::prelude::FluentBuilder;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -34,6 +35,8 @@ pub(super) const BUNNY: f32 = 136.0;
 const LEDGE: f32 = 112.0;
 /// A toolbar cell with no label.
 const CELL: f32 = 28.0;
+/// What the notch keeps free at its end for its buttons.
+const TOOLS_ROOM: f32 = 92.0;
 /// Chats listed under a bunny before "Show all".
 const NESTED: usize = 3;
 
@@ -219,6 +222,14 @@ pub(crate) struct Crew {
     pub(super) confirm: Option<String>,
     /// A second chat docked beside the open one (sidechat.rs).
     pub(super) dock: super::sidechat::Dock,
+    /// The card that answers a waiting chat from the sidebar (quiz.rs).
+    pub(super) ask: super::quiz::Peek,
+    /// Wakes the window so a bunny that waits hops again.
+    pub(super) hops: Option<Task<()>>,
+    /// The chat being dragged off the sidebar.
+    pub(super) drag: Option<String>,
+    /// Your picture stays on the new chat's page and never goes under a chat.
+    pub(super) bg_off: bool,
     /// The first launch's page was answered (welcome.rs).
     pub(super) greeted: bool,
     /// Routines shows its board; read from prefs once.
@@ -705,6 +716,7 @@ impl Cauldron {
             let newest = k.chats.first().copied();
             let says = newest.map_or_else(|| "Nothing yet. Say hello.".to_string(), |t| if t.preview.trim().is_empty() { t.title.clone() } else { t.preview.lines().find(|l| !l.trim().is_empty()).unwrap_or("").to_string() });
             let folded = self.crew.folded.contains(&k.key);
+            let asks = k.chats.iter().find(|t| Now::of(t, now) == Some(Now::Asks)).map(|t| t.id.clone());
             let (key, first, folder) = (k.key.clone(), newest.map(|t| t.id.clone()), k.folder.clone());
             // A closed bunny with more chats than the one it shows is the top of a stack: their cards'
             // edges peek out under it, each fainter than the last (Charles, 27 Dec).
@@ -761,6 +773,8 @@ impl Cauldron {
                             )
                             .child(div().truncate().text_size(px(13.)).line_height(px(18.)).text_color(if on || unread > 0 { fg } else { fg3 }).child(says)),
                     )
+                    .when_some(asks, |d, id| d.on_hover(cx.listener(move |this, h: &bool, window, cx| this.ask_hover(id.clone(), *h, window, cx))))
+                    .when_some(newest, |d, t| d.on_drag(super::sidechat::ChatDrag::new(t), super::sidechat::drag_chip(k.coat, pal, cx)))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.settings = None;
                         let paged = this.paged();
@@ -790,7 +804,8 @@ impl Cauldron {
             let mut nest = div().relative().flex().flex_col().flex_none().gap(px(5.)).pl(px(50.)).pb(px(2.)).child(div().absolute().left(px(26.)).top(px(-1.)).w(px(14.)).h(px(15.)).border_l_2().border_b_2().border_color(ca(pal.fg, 0.16)).rounded_bl(px(6.)));
             for t in Self::main_first(&k.chats).into_iter().take(if all { usize::MAX } else { NESTED }) {
                 let open = self.open.as_deref() == Some(t.id.as_str());
-                let (id, menu) = (t.id.clone(), t.id.clone());
+                let (id, menu, over) = (t.id.clone(), t.id.clone(), t.id.clone());
+                let waits = matches!(Now::of(t, now), Some(Now::Asks | Now::Failed | Now::Finished));
                 nest = nest.child(
                     div()
                         .id(("bunny-chat", row))
@@ -814,6 +829,8 @@ impl Cauldron {
                         .child(div().flex_1().min_w_0().truncate().child(t.title.clone()))
                         .when(t.unread, |d| d.child(div().size(px(6.)).flex_none().rounded_full().bg(c(Rgb::hex(0xff6b6b)))))
                         .child(div().flex_none().text_size(px(12.)).text_color(fg3).child(if t.busy { "working".into() } else { ago(t.updated, now) }))
+                        .when(waits, |d| d.on_hover(cx.listener(move |this, h: &bool, window, cx| this.ask_hover(over.clone(), *h, window, cx))))
+                        .on_drag(super::sidechat::ChatDrag::new(t), super::sidechat::drag_chip(k.coat, pal, cx))
                         .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_stream_menu(menu.clone(), ev.position, cx)))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.settings = None;
@@ -988,6 +1005,7 @@ impl Cauldron {
                     .child(div().flex_1().min_w_0().truncate().child(t.title.clone()))
                     .when(t.busy, |d| d.child(div().size(px(7.)).flex_none().rounded_full().bg(c(Rgb::hex(0x7aa5ff)))))
                     .when(t.unread && !t.busy, |d| d.child(div().size(px(7.)).flex_none().rounded_full().bg(c(Rgb::hex(0xff6b6b)))))
+                    .on_drag(super::sidechat::ChatDrag::new(t), super::sidechat::drag_chip(bunny.as_ref().map_or(0, |k| k.coat), pal, cx))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_stream_menu(menu.clone(), ev.position, cx)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         // From a page, the crew's list comes back with the chat.
@@ -1018,25 +1036,57 @@ impl Cauldron {
                     this.crew_new_chat(window, cx);
                 }
             }));
-        if self.open.is_some() && !self.paged() {
-            let on = self.crew.dock.open;
-            let split = round("tab-split", "messages-square", if on { "Close the side chat" } else { "A second chat beside this one" }, pal).when(on, |d| d.bg(ca(pal.fg, 0.16))).on_click(cx.listener(move |this, _, window, cx| {
-                if on {
-                    this.crew.dock.open = false;
-                    cx.notify();
-                } else {
-                    let last = this.crew.dock.id.clone();
-                    this.dock_open(last, None, window, cx);
-                }
-            }));
-            row = row.child(self.tipped("tab-split", split, if on { "Close the side chat" } else { "A second chat beside this one" }, Side::Below, pal, cx).test_support());
-        }
         if self.side_win {
             add = add.child(deferred(div().absolute().top(px(32.)).left(px(-8.)).child(self.side_window(pal, cx))).with_priority(3));
             row.child(add.test_support())
         } else {
             row.child(self.tipped("tab-add", add, "New chat. Right click: a side question", Side::Below, pal, cx).test_support())
         }
+    }
+
+    /// The one button at the notch's end: the side panel over a chat, your picture on a new one.
+    #[inline(never)]
+    pub(super) fn crew_tool(&self, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+        if self.open.is_some() {
+            let on = self.crew.dock.open;
+            let label = if on { "Close the side panel" } else { "Side panel: a chat, terminal, changes, browser" };
+            let b = round("side-panel", self.dock_icon(), label, pal).when(on, |d| d.bg(ca(pal.fg, 0.16))).on_click(cx.listener(move |this, _, window, cx| {
+                if on {
+                    this.dock_shut();
+                } else {
+                    this.dock_open(None, None, window, cx);
+                }
+                cx.notify();
+            }));
+            return self.tipped("side-panel", b, label, Side::Below, pal, cx).test_support().into_any_element();
+        }
+        if self.stream_bg.is_none() {
+            let b = round("own-bg", "image", "Your own background", pal).on_click(cx.listener(|this, _, _, cx| this.pick_stream_bg(cx)));
+            return self.tipped("own-bg", b, "Your own picture or GIF behind this page", Side::Below, pal, cx).test_support().into_any_element();
+        }
+        let dim = super::backdrop::dim_alpha(&Prefs::load());
+        let mut m: Vec<super::pagekit::Choice> = vec![("Change the picture".into(), String::new(), false), ("Remove it".into(), String::new(), false), (String::new(), "On a new chat".into(), false)];
+        m.extend([("Bright", 0), ("Softer", 1), ("Dark", 2)].map(|(n, i)| (n.into(), String::new(), super::backdrop::DIMS[i].1 == dim)));
+        m.push((String::new(), "In a chat".into(), false));
+        m.extend([("Faint", false), ("Hidden", true)].map(|(n, off)| (n.into(), String::new(), off == self.crew.bg_off)));
+        self.drop_pill("own-bg", "image", String::new(), String::new(), m, |this, i, cx| match i {
+            0 => this.pick_stream_bg(cx),
+            1 => this.set_stream_bg(None, cx),
+            3..=5 => {
+                let mut p = Prefs::load();
+                p.stream_dim = Some(super::backdrop::DIMS[i - 3].0.into());
+                p.save();
+            }
+            _ => this.set_bg_off(i == 8),
+        }, pal, cx)
+    }
+
+    /// Whether your picture goes under a chat too, much darker, or not at all.
+    pub(super) fn set_bg_off(&mut self, off: bool) {
+        self.crew.bg_off = off;
+        let mut p = Prefs::load();
+        p.stream_bg_hidden = off;
+        p.save();
     }
 
     /// The notch the card's top hangs over the reading column: where it runs, the bunny's folder,
@@ -1048,7 +1098,7 @@ impl Cauldron {
         let machine = if self.thread.is_none() && self.start.machine > 0 { self.start.machines.get(self.start.machine - 1).map_or_else(String::new, |m| m.name.clone()) } else { "This machine".into() };
         let fresh = self.open.is_none();
         let col = self.notch_w(w);
-        let mut left = div().id("crew-usage").flex().items_center().gap(px(10.)).mr(px(metric::TOOLS_W + 10.0));
+        let mut left = div().id("crew-usage").flex().items_center().gap(px(10.)).mr(px(TOOLS_ROOM));
         if fresh || col > 560.0 {
             let now = backspace_core::chat::now_ms() / 1000;
             for (name, pct, resets) in self.usage_left().into_iter().take(2) {

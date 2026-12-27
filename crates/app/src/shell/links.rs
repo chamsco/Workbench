@@ -90,7 +90,9 @@ impl Cauldron {
         };
         let p = if matches!(link, Link::Url(_)) { Panel::Browser } else { Panel::Files };
         self.link = Some(link);
-        if self.drawer != Some(p) {
+        if self.crew.on && self.open.is_some() {
+            self.dock_tool(super::sidechat::Tool::Panel(p));
+        } else if self.drawer != Some(p) {
             self.toggle_panel(p);
         }
         cx.notify();

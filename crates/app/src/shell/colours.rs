@@ -56,7 +56,7 @@ impl Saved {
 impl Cauldron {
     /// The picture layers for the card, `w` wide: the new picture, wiping in from the left over the
     /// old one while a wipe runs. The scrim goes on top.
-    pub(super) fn picture_layers(&self, w: f32, round: Pixels, pal: &'static Palette) -> Option<Vec<AnyElement>> {
+    pub(super) fn picture_layers(&self, w: f32, round: Pixels, play: bool, pal: &'static Palette) -> Option<Vec<AnyElement>> {
         let path = self.stream_bg.clone()?;
         let scrim = || div().absolute().left_0().top_0().size_full().rounded(round).bg(backdrop::surface(true, pal.frame, backdrop::dim_alpha(&Prefs::load()))).into_any_element();
         let full = |p: std::path::PathBuf| img(p).absolute().left_0().top_0().size_full().rounded(round).object_fit(ObjectFit::Cover);
@@ -84,6 +84,8 @@ impl Cauldron {
                         .into_any_element(),
                 );
             }
+            // Without an id a GIF holds its first frame, so an open chat is not redrawn with it.
+            _ if !play => out.push(full(path).into_any_element()),
             _ => out.push(full(path).id("stream-bg").test_support().into_any_element()),
         }
         out.push(scrim());
@@ -163,7 +165,7 @@ impl Cauldron {
                 this.hex_input = None;
                 cx.notify();
             }));
-        if let Some(layers) = self.picture_layers(420., round, pal) {
+        if let Some(layers) = self.picture_layers(420., round, true, pal) {
             for l in layers {
                 card = card.child(l);
             }
