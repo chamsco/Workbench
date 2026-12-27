@@ -842,14 +842,15 @@ impl Cauldron {
         // being refused; it goes when the turn ends, or at once with Send now.
         if self.busy() {
             let files = std::mem::take(&mut self.reply_files);
-            self.queued.entry(id).or_default().push(super::queue::Queued { text, files });
+            self.queued.entry(id).or_default().push(super::queue::Queued { text, files, reply_to: self.crew.quote.take().map(|q| q.id) });
             self.send_error = None;
             st.update(cx, |s, cx| s.set_value("", window, cx));
             cx.notify();
             return;
         }
         // The files added with + go along (read first, so a bad one sends nothing).
-        let sent = self.send_with_files(&id, &text, &self.reply_files);
+        let answers = self.crew.quote.as_ref().map(|q| q.id.clone());
+        let sent = self.send_with_files(&id, &text, &self.reply_files, answers);
         // Sending again after a Stop lets the stream's queue go on after this turn.
         if sent.is_ok() {
             self.queue_paused.remove(&id);
@@ -857,6 +858,7 @@ impl Cauldron {
         match sent {
             Ok(()) => {
                 self.send_error = None;
+                self.crew.quote = None;
                 self.reply_files.clear();
                 st.update(cx, |s, cx| s.set_value("", window, cx));
             }
@@ -897,6 +899,9 @@ impl Cauldron {
     /// frame keeps `thread_view`'s stack small (debug tests overflowed).
     #[inline(never)]
     fn reply_shell(&self, t: &Thread, composer: Stateful<Div>, ctx_bar: Option<impl IntoElement>, short: bool, pal: &'static Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        if self.crew.on {
+            return self.crew_shell(t, composer, pal, cx);
+        }
         let (fg, fg2, fg3) = (c(pal.fg), c(pal.fg2), c(pal.fg3));
         let input = self.composer.as_ref().expect("made in render").0.clone();
         let typed = input.read(cx).value().to_string();
@@ -1220,6 +1225,9 @@ impl Cauldron {
         // overlaps: less padding under 360px, no cost line under 260px, no composer chips under 160px (Send stays).
         let (bw, bh) = self.thread_box.get();
         let narrow = bw > 0.0 && bw < 360.0;
+        // The Crew's big cat, where the newest reply can leave it room.
+        let cat = self.crew.on && bw >= 480.0;
+        let beside = (bw - 36.0).min(REPLY_W) - super::crew::CAT - 22.0;
         let short = bh > 0.0 && bh < 260.0;
         let tiny = bh > 0.0 && bh < 160.0;
         // The newest of the user's bubbles rises into place (a rise and fade, not a carry from
@@ -1322,6 +1330,32 @@ impl Cauldron {
             if let (Some(p), true) = (&paced, l.parts.is_empty()) {
                 shown = p.clone();
             }
+            if l.mine && self.crew.on {
+                let k = if fresh_mine == Some(i) { bubble_k } else { 1.0 };
+                let quoted = t.messages.iter().find(|m| m.id == l.id).and_then(|m| m.reply_to.as_ref()).and_then(|r| t.messages.iter().find(|m| &m.id == r)).map(|m| gist(&m.text));
+                let words = div()
+                    .text_size(px(14.))
+                    .line_height(px(20.))
+                    .text_color(fg)
+                    .child(super::seltext::SelText::new(SharedString::from(format!("sel-you-{}", l.id)), shown, Vec::new(), ca(pal.accent, 0.28)));
+                msgs = msgs.child(
+                    div()
+                        .id(("msg", i))
+                        .self_end()
+                        // A short chat stands on the box, beside the cat.
+                        .when(i == 0, |d| d.mt_auto())
+                        .relative()
+                        .top(px(8. * (1. - k)))
+                        .opacity(k)
+                        .max_w(relative(if narrow { 0.92 } else { 0.7 }))
+                        .mr(px(13.))
+                        .aria_label(l.text.clone())
+                        .child(super::crew::bubble(div(), true, pal).when_some(quoted, |d, q| d.child(div().flex().items_center().gap(px(6.)).pb(px(3.)).text_size(px(12.)).text_color(fg3).child(glyph("corner-up-left", 11., fg3)).child(div().min_w_0().truncate().child(q)))).child(words))
+                        .child(div().absolute().right(px(-13.)).bottom(px(4.)).rounded_full().border_2().border_color(c(pal.panel)).child(self.crew_you(24.)))
+                        .test_support(),
+                );
+                continue;
+            }
             if l.mine {
                 let k = if fresh_mine == Some(i) { bubble_k } else { 1.0 };
                 msgs = msgs.child(
@@ -1350,8 +1384,11 @@ impl Cauldron {
             // ponytail: replies draw as plain text; markdown rendering is a later pass.
             // The full column, the composer's width (Charles, 21 Nov: "using the entire space").
             // The model above the reply (Tuff UI), with its maker's mark.
-            let who = self.reply_who(t.agent.as_deref(), pal);
-            let model_el = l.model.clone().map(|md| {
+            let crew = self.crew.on;
+            let who = self.reply_who(t.agent.as_deref(), pal).filter(|_| !crew);
+            // In the Crew look the words are the cat's own, in a bubble.
+            let talk = |el: AnyElement| if crew { super::crew::bubble(div(), false, pal).self_start().max_w(relative(if narrow { 0.96 } else if cat && i == last { 1. } else { 0.8 })).child(el).into_any_element() } else { el };
+            let model_el = l.model.clone().filter(|_| !crew).map(|md| {
                 let mark = super::logos::maker_mark(&md).or_else(|| super::logos::house_maker(&t.route.provider)).and_then(|n| super::logos::image(n, &pal.fg3.to_hex()));
                 div()
                     .id(("reply-model", i))
@@ -1368,6 +1405,10 @@ impl Cauldron {
             });
             let mut say = div()
                 .id(("msg", i))
+                .group(SharedString::from(format!("say{i}")))
+                // Room for the big cat beside the newest reply.
+                .when(crew && i == 0, |d| d.mt_auto())
+                .when(cat && i == last, |d| d.min_h(px(super::crew::ledge())).max_w(px(beside)))
                 .flex()
                 .flex_col()
                 .gap(px(6.))
@@ -1384,7 +1425,7 @@ impl Cauldron {
                     if l.text.is_empty() {
                         d.child(div().text_size(px(14.)).line_height(px(22.)).text_color(fg3).child(shown.clone()))
                     } else {
-                        d.child(self.md_el(&shown, &l.id, fade_tail, l.at, pal, cx))
+                        d.child(talk(self.md_el(&shown, &l.id, fade_tail, l.at, pal, cx)))
                     }
                 })
                 .when_some(live(l.status).filter(|_| l.parts.is_empty()), |d, label| {
@@ -1410,7 +1451,7 @@ impl Cauldron {
                             _ => continue,
                         };
                         let live_tail = paced.as_ref().filter(|_| Some(j) == last_text);
-                        say.child(div().id(("part", i * 1000 + j)).child(self.md_el(live_tail.unwrap_or(t), &format!("{}:{j}", l.id), live_tail.and(fade_tail), l.at, pal, cx)))
+                        say.child(div().id(("part", i * 1000 + j)).when(crew, |d| d.flex().flex_col()).child(talk(self.md_el(live_tail.unwrap_or(t), &format!("{}:{j}", l.id), live_tail.and(fade_tail), l.at, pal, cx))))
                     }
                     super::activity::Shown::Group(ix) => {
                         let ps: Vec<&super::ledger::Part> = ix.iter().map(|&j| &l.parts[j]).collect();
@@ -1452,6 +1493,8 @@ impl Cauldron {
                         .text_size(px(12.))
                         .text_color(fg3)
                         .font_features(tnum())
+                        // Quiet until the pointer is on the reply.
+                        .when(crew && !foot_menu, |d| d.h(px(18.)).mt(px(-4.)).when(i != last, |d| d.mb(px(-8.))).opacity(0.).group_hover(SharedString::from(format!("say{i}")), |s| s.opacity(1.)))
                         .when(done, |d| {
                             d.child(
                                 div()
@@ -1686,6 +1729,8 @@ impl Cauldron {
             .gap(px(if short { 6. } else { 10. }))
             .px(px(pad_x))
             .py(px(pad_y))
+            // The Crew's box stands on the card's bottom edge.
+            .when(self.crew.on, |d| d.pt(px(4.)).pb(px(0.)))
             .child(msgs.test_support())
             .children(ticks)
             .child(
@@ -1706,10 +1751,13 @@ impl Cauldron {
                     .children(self.ask_el(t, pal, cx))
                     .children(self.done_el(t, pal, cx))
                     .children(self.plan_el(t, pal, cx))
-                    .child(composer.test_support()),
+                    .child(composer.test_support())
+                    .when(cat && !short, |d| {
+                        d.child(div().absolute().right(px(side + 14.)).bottom(relative(1.)).child(self.crew_cat(t, at_bottom, cx)))
+                    }),
             )
             // Under the box and as wide as it (Charles, 10 Dec: it sat at the card's far left).
-            .when_live(!short, |d| d.child(div().id("usage-row").w_full().max_w(px(REPLY_W)).mx_auto().px(px(8.)).mt(px(-2.)).flex().items_center().justify_between().gap(px(8.)).child(usage).children(self.usage_badges(pal).map(|b| b.pt(px(0.)))).test_support()))
+            .when_live(!short && !self.crew.on, |d| d.child(div().id("usage-row").w_full().max_w(px(REPLY_W)).mx_auto().px(px(8.)).mt(px(-2.)).flex().items_center().justify_between().gap(px(8.)).child(usage).children(self.usage_badges(pal).map(|b| b.pt(px(0.)))).test_support()))
             .into_any_element()
     }
 }
@@ -1800,6 +1848,7 @@ impl Cauldron {
             .justify_center()
             .rounded(px(radius::CONTROL))
             .primary_face(pal)
+            .when(self.crew.on, super::crew::send_face)
             .pressed()
             .cursor_pointer()
             .test_support();
@@ -1823,7 +1872,12 @@ impl Cauldron {
                 .aria_label(label.clone())
                 .child(label)
         };
-        let effort_chip = self.effort_chip(chip_btn("effort", effort_label), pal, cx);
+        let effort_chip = if self.crew.on {
+            let word = effort_label.trim_start_matches("Effort: ").to_uppercase();
+            self.effort_chip(div().id("effort").pr(px(8.)).font_family(super::crew::PIXEL).text_size(px(12.)).text_color(c(pal.fg3)).aria_label(effort_label).child(word), pal, cx)
+        } else {
+            self.effort_chip(chip_btn("effort", effort_label), pal, cx)
+        };
         let editor = div()
             .id("composer-input")
             // The multi-line editor pads itself by Size::Medium's 10/8px and ignores style
@@ -1832,6 +1886,7 @@ impl Cauldron {
             .when_live(!tiny, |d| d.mt(px(-8.)).flex_1())
             .when_live(tiny, |d| d.my(px(-8.)).flex_1().min_w_0())
             .text_size(px(14.))
+            .when(self.crew.on, |d| d.text_color(c(pal.fg)))
             .child(Textarea::new(&input).appearance(false))
             .test_support();
         // The panel set into the shell (Tuff UI's Panel), as on the new stream's card. In a very
@@ -1848,6 +1903,55 @@ impl Cauldron {
             // 27 Nov, board direction B). The transcript fades out above it ("composer-fade").
             .shadow(super::lift(super::Lift::Well, pal))
             .aria_label("Message the coordinator");
+        if self.crew.on && !tiny {
+            let row = div()
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .child(
+                    div()
+                        .id("reply-add")
+                        .size(px(26.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(linear_gradient(180., linear_color_stop(c(Rgb::hex(0xb9b9bc)), 0.), linear_color_stop(c(Rgb::hex(0x8a8a8e)), 1.)))
+                        .border_2()
+                        .border_color(ca(Rgb::hex(0x000000), 0.35))
+                        .cursor_pointer()
+                        .pressed()
+                        .aria_label("Add files")
+                        .child(glyph("plus", 14., c(Rgb::hex(0x141414))))
+                        .on_click(cx.listener(|this, _, window, cx| this.pick_reply_files(window, cx)))
+                        .test_support(),
+                )
+                .child(
+                    div()
+                        .h(px(28.))
+                        .min_w_0()
+                        .flex_shrink(1.)
+                        .flex()
+                        .items_center()
+                        .rounded_full()
+                        .bg(ca(pal.fg, 0.05))
+                        .border_1()
+                        .border_color(ca(pal.fg, 0.07))
+                        .child(self.route_chip("route", super::subs::PickFor::Thread(t.id.clone()), Some(&t.route), pal, cx))
+                        .child(effort_chip.flex_none().test_support()),
+                )
+                .when_live(!narrow, |d| d.child(self.mode_pill("mode", pal, cx)))
+                .child(div().flex_1())
+                .when_live(!narrow, |d| d.child(self.trust_chip("trust", pal, cx)))
+                .child(action);
+            let words = div().flex().flex_col().flex_1().when_some(self.reply_files_el(pal, cx), |d, f| d.child(f)).child(editor);
+            let mut b = self.slash_keys(self.crew_box(div().id("crew-words").flex().flex_col().flex_1().child(words), row, self.plan, pal), cx);
+            if let Some(e) = &self.send_error {
+                b = b.child(div().id("send-error").text_size(px(12.)).text_color(c(pal.bad)).aria_label(e.clone()).child(e.clone()).test_support());
+            }
+            return b;
+        }
         composer = if tiny {
             // A very short pane: one row, the editor and Send, no chips.
             composer.items_center().gap(px(6.)).pl(px(12.)).pr(px(6.)).py(px(6.)).child(editor).child(action)

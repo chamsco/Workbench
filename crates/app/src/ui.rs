@@ -59,6 +59,7 @@ pub(crate) fn bundled_fonts() -> Vec<std::borrow::Cow<'static, [u8]>> {
         font!("JetBrainsMono-Medium"),
         font!("JetBrainsMono-Bold"),
         font!("JetBrainsMono-Italic"),
+        font!("Silkscreen-Regular"),
     ];
     if !cfg!(any(target_os = "macos", target_os = "windows")) {
         v.extend([

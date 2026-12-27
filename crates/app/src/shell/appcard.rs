@@ -149,9 +149,9 @@ impl Cauldron {
         let Some(id) = self.open.clone() else { return };
         let text = format!("The app at {url} has stopped. Start it again and tell me when it is running.");
         if self.busy() {
-            self.queued.entry(id).or_default().push(super::queue::Queued { text, files: Vec::new() });
+            self.queued.entry(id).or_default().push(super::queue::Queued { text, files: Vec::new(), reply_to: None });
         } else {
-            match self.send_with_files(&id, &text, &[]) {
+            match self.send_with_files(&id, &text, &[], None) {
                 Ok(()) => {
                     self.queue_paused.remove(&id);
                     self.send_error = None;

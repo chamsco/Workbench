@@ -457,7 +457,8 @@ impl Cauldron {
         let mut wrap = div()
             .id(SharedString::from(format!("blk-{bk}")))
             .relative()
-            .pr(px(BAR_W))
+            // A Crew bubble is as wide as its words: there the bar floats over it instead.
+            .when(!self.crew.on, |d| d.pr(px(BAR_W)))
             .on_hover(cx.listener(move |this, h: &bool, _, cx| {
                 if *h {
                     this.block_hover = Some(k1.clone());
@@ -475,10 +476,11 @@ impl Cauldron {
             div().id(SharedString::from(format!("{id}-{bk}"))).size(px(24.)).flex().items_center().justify_center().rounded(px(radius::TAG)).cursor_pointer().hover(|d| d.bg(c(pal.hover))).aria_label(label).child(glyph(icon, 13., fg2))
         };
         let (q, cp, k2, k3) = (raw.clone(), raw.clone(), bk.to_string(), bk.to_string());
+        let reply_id = msg_id.clone();
         let bar = div()
             .id(SharedString::from(format!("blk-bar-{bk}")))
             .absolute()
-            .top(px(-3.))
+            .top(px(if self.crew.on { -26. } else { -3. }))
             .right_0()
             .h(px(28.))
             .px(px(4.))
@@ -490,6 +492,8 @@ impl Cauldron {
             .border_1()
             .border_color(c(pal.line))
             .shadow(super::lift(super::Lift::Button, pal))
+            // It can float over the line above, which a click here is not for.
+            .occlude()
             .on_hover(cx.listener(move |this, h: &bool, _, cx| {
                 this.bar_hover = *h;
                 this.block_hover = if *h { Some(k2.clone()) } else { None };
@@ -497,7 +501,10 @@ impl Cauldron {
             }))
             .child(div().id(SharedString::from(format!("blk-time-{bk}"))).px(px(6.)).text_size(px(11.5)).font_features(tnum()).text_color(fg3).aria_label(format!("Written at {time}")).child(time))
             .child(btn("blk-reply", "reply", "Reply to this").on_click(cx.listener(move |this, _, window, cx| {
-                this.quote_in_composer(&q, window, cx);
+                match this.open.clone().filter(|_| this.crew.on) {
+                    Some(t) => this.crew_reply_to(&t, &reply_id, &q, window, cx),
+                    None => this.quote_in_composer(&q, window, cx),
+                }
             })))
             .child(btn("blk-copy", "copy", "Copy").on_click(cx.listener(move |_, _, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(cp.clone())))))
             .child(btn("blk-more", "ellipsis", "More").on_click(cx.listener(move |this, _, _, cx| {

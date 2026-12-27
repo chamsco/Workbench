@@ -449,6 +449,7 @@ impl Cauldron {
             .rounded(px(radius::CONTROL))
             .when(ready, |d| d.primary_face(pal))
             .when(!ready, |d| d.button_face(pal))
+            .when(ready && self.crew.on, super::crew::send_face)
             .pressed()
             .aria_label("Start")
             .when_some(blocked.clone(), |d, why| d.aria_description(why).opacity(0.45))
@@ -469,6 +470,7 @@ impl Cauldron {
             .rounded(px(radius::CONTROL))
             .cursor_pointer()
             .bg(if has_text { ca(pal.fg, 0.08) } else { c(pal.accent) })
+            .when(self.crew.on, |d| if has_text { d.rounded_full() } else { super::crew::send_face(d) })
             .hover(|d| d.opacity(0.85))
             .aria_label("Voice")
             .aria_description("Dictate the task")
@@ -637,7 +639,7 @@ impl Cauldron {
             .justify_center()
             .aria_label(heading_text)
             // Quiet, not white (Charles, 10 Dec: "lighter, it's glaring").
-            .child(self.plain_mark(64., pal.fg).opacity(0.22))
+            .map(|d| if self.crew.on { d.pb(px(0.)).child(self.crew_greeter(has_text, cx)) } else { d.child(self.plain_mark(64., pal.fg).opacity(0.22)) })
             .test_support();
         let tray_open = self.start.route_menu == Some(super::subs::PickFor::New);
         let stacked = super::subs::tray_stacked();

@@ -163,7 +163,11 @@ impl Cauldron {
     /// The route chip: what answers, opening the menu. `id` keeps each place's chip findable.
     pub(super) fn route_chip(&self, id: &'static str, to: PickFor, route: Option<&Route>, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let (fg, fg3) = (c(pal.fg), c(pal.fg3));
-        let label = route_label(&self.start.providers, route);
+        // The Crew's pill names just the model: its logo already says whose it is.
+        let label = match route.and_then(|r| r.model.clone()).filter(|m| self.crew.on && !m.is_empty()) {
+            Some(m) => super::picker::pretty(&m),
+            None => route_label(&self.start.providers, route),
+        };
         let open = self.start.route_menu.as_ref() == Some(&to);
         let ready = route.is_none_or(|r| r.kind != RouteKind::Cli || self.start.providers.iter().find(|s| s.provider == r.provider).is_none_or(CliStatus::ready));
         let to2 = to.clone();

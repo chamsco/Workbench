@@ -30,6 +30,7 @@ mod agentview;
 mod automations;
 mod captain;
 mod crashcard;
+pub(crate) mod crew;
 mod slash;
 mod plan;
 mod queue;
@@ -334,6 +335,8 @@ pub(crate) struct Cauldron {
     /// The floating look (Settings > Appearance > Look): the support area is separate floating cards.
     look_float: bool,
     look_side: bool,
+    /// The Crew look (crew.rs) and what it keeps.
+    crew: crew::Crew,
     sidebar_drag: Option<(f32, f32)>,
     /// The support card's dragged width (prefs `support_w`; 0 is the default) and the drag in progress: where it started, at what width.
     support_w: f32,
@@ -346,7 +349,7 @@ pub(crate) struct Cauldron {
     browser: browser::Browser,
     browser_slot: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     /// The subscriptions' usage left, read from accounts.json at most every `USAGE_EVERY`.
-    usage: std::cell::RefCell<Option<(std::time::Instant, Vec<(String, u64)>)>>,
+    usage: std::cell::RefCell<Option<(std::time::Instant, Vec<(String, u64, u64)>)>>,
     /// The Usage page is in the card, and the pointer is on the foot's ring or on its hover card.
     usage_page: bool,
     /// Folders, Agents or Library shows its page in the card (pages.rs), and what it loaded.
@@ -564,7 +567,13 @@ impl Cauldron {
             Self::warm_picture(path, cx);
         }
         c.theme_mode = prefs.theme.clone();
-        c.sidebar_w = prefs.sidebar_w.map_or(metric::SIDEBAR_W, |w| layout::sidebar_width(w, platform()));
+        // On this branch the Crew look is the default (Charles, 27 Dec); the others stay in Settings.
+        c.crew.on = prefs.look.as_deref().is_none_or(|l| l == "crew");
+        crew::set_on(c.crew.on);
+        // The Crew stands on plain black. The painting is what an unset backdrop means, so it is not
+        // told apart from one that was picked; it can still be turned on until the app closes.
+        c.painting &= !c.crew.on;
+        c.sidebar_w = prefs.sidebar_w.map_or(if c.crew.on { crew::SIDE_W } else { metric::SIDEBAR_W }, |w| layout::sidebar_width(w, platform()));
         c.support_w = prefs.support_w.unwrap_or(0.0);
         c.look_float = matches!(prefs.look.as_deref(), Some("floating" | "floating-side"));
         c.look_side = prefs.look.as_deref() == Some("floating-side");
@@ -814,7 +823,7 @@ impl Cauldron {
     }
 
     pub(crate) fn new() -> Self {
-        Cauldron { motion: ShellMotion::default(), section: 0, section_from: 0.0, section_since: None, swap: None, action_since: None, busy_shown: false, open_since: None, bubble_since: None, mine_for: None, mine_n_shown: 0, drawer_last: Some(Panel::Highlights), sidebar_open: true, drawer: None, support_tabs: vec![Panel::Highlights], support_pinned: vec![Panel::Highlights], support_menu: false, support_data: Default::default(), diff_since: None, restore_ask: false, files_open: Default::default(), painting: false, glass: Default::default(), plane: Default::default(), mark_ticker: None, ask_hover: false, ask_open: None, ask_answered: Default::default(), fam_questions: Default::default(), frost: backdrop::FrostLevel::Heavy, sidebar_shade: false, shell_flat: false, stream_bg: None, bg_wipe: None, stream_menu: None, closed_sides: Default::default(), sides_folded: Default::default(), groups_folded: Default::default(), done_open: true, snooze_open: false, done_card: Default::default(), ask_card: Default::default(), board: Default::default(), archive_open: false, color_target: theme::Target::Sidebar, hex_input: None, theme_mode: String::new(), root_focus: None, plan: false, open_in_menu: false, open_in: thread::OpenIn::Folder, search_open: false, spot: None, sfilter: Default::default(), sfilter_open: false, restart: None, crash: if cfg!(test) { None } else { backspace_core::crash::pending() }, lib_open: Default::default(), indent: false, indent_run: (0.0, None), indent_to: 0.0, indent_hide: None, queued: Default::default(), queue_paused: Default::default(), sidebar_w: metric::SIDEBAR_W, look_float: false, look_side: false, sidebar_drag: None, support_w: 0.0, support_drag: None, link: None, link_menu: None, link_hover: Default::default(), browser: Default::default(), browser_slot: Default::default(), usage: Default::default(), usage_page: false, section_page: false, pages: Default::default(), usage_hover: false, usage_card_hover: false, settings: None, accounts_file: None, terminal: false, term_blocks: Vec::new(), term_runs: Default::default(), term_cache: Default::default(), act_open: Default::default(), fold_at: Default::default(), auto: Default::default(), act_tick: None, term_input: None, term_note: None, term_scroll: ScrollHandle::new(), panes: Split::default(), layout_since: None, pane_drag: None, pane_content: [panes::Content::Thread, panes::Content::Empty, panes::Content::Empty], pane_focus: Vec::new(), thread_box: std::cell::Cell::new((0.0, 0.0)), transcript_scroll: ScrollHandle::new(), transcript_seen: Default::default(), transcript_fit: Default::default(), paced: Default::default(), pace_behind: Default::default(), unfurls: Default::default(), coordinator: None, familiar: None, fam_views: Vec::new(), fam_live: Vec::new(), fam_watch: Vec::new(), fam_driving: Default::default(), fam_error: None, fam_composer: None, fam_fixture: false, update: Default::default(), update_open: false, cli_rows: Vec::new(), fam_from: (0.0, 0.0), fam_to: None, fam_since: None, fam_hl: 0, agents: Vec::new(), idle: Vec::new(), active: 0, reveal: false, tab_window: 0, wheel: 0.0, tab_menu: false, tab_slide: Default::default(), tab_focus: None, tip: None, tip_shown: false, tip_warm_until: None, tip_wait: None, tab_first: 0, threads: Threads::Ready(Vec::new()), selected: None, query: String::new(), search: None, list_focus: None, core: None, watch: None, open: None, thread: None, steps: Default::default(), composer: None, send_error: None, start: Default::default(), err_open: Default::default(), side_root: None, sides: Vec::new(), side_win: false, side_input: None, side_ctx: Default::default(), block_hover: None, bar_hover: false, block_menu: None, sel: None, copied: None, ask: false, reply_files: Vec::new(), slash_sel: 0, slash_closed: false, slash_cmds: Default::default(), plan_open: false, plan_flips: 0, chip_menu: None, plan_hover: None, plan_edit: None, autos: Default::default(), agent_open: None, autos_page: false, session_pick: None, image_view: None, quit_ask: None, served: Default::default(), app_alive: Default::default(), map_pick: None, map_hover: false, flow_edit: None }
+        Cauldron { motion: ShellMotion::default(), section: 0, section_from: 0.0, section_since: None, swap: None, action_since: None, busy_shown: false, open_since: None, bubble_since: None, mine_for: None, mine_n_shown: 0, drawer_last: Some(Panel::Highlights), sidebar_open: true, drawer: None, support_tabs: vec![Panel::Highlights], support_pinned: vec![Panel::Highlights], support_menu: false, support_data: Default::default(), diff_since: None, restore_ask: false, files_open: Default::default(), painting: false, glass: Default::default(), plane: Default::default(), mark_ticker: None, ask_hover: false, ask_open: None, ask_answered: Default::default(), fam_questions: Default::default(), frost: backdrop::FrostLevel::Heavy, sidebar_shade: false, shell_flat: false, stream_bg: None, bg_wipe: None, stream_menu: None, closed_sides: Default::default(), sides_folded: Default::default(), groups_folded: Default::default(), done_open: true, snooze_open: false, done_card: Default::default(), ask_card: Default::default(), board: Default::default(), archive_open: false, color_target: theme::Target::Sidebar, hex_input: None, theme_mode: String::new(), root_focus: None, plan: false, open_in_menu: false, open_in: thread::OpenIn::Folder, search_open: false, spot: None, sfilter: Default::default(), sfilter_open: false, restart: None, crash: if cfg!(test) { None } else { backspace_core::crash::pending() }, lib_open: Default::default(), indent: false, indent_run: (0.0, None), indent_to: 0.0, indent_hide: None, queued: Default::default(), queue_paused: Default::default(), sidebar_w: metric::SIDEBAR_W, look_float: false, look_side: false, crew: Default::default(), sidebar_drag: None, support_w: 0.0, support_drag: None, link: None, link_menu: None, link_hover: Default::default(), browser: Default::default(), browser_slot: Default::default(), usage: Default::default(), usage_page: false, section_page: false, pages: Default::default(), usage_hover: false, usage_card_hover: false, settings: None, accounts_file: None, terminal: false, term_blocks: Vec::new(), term_runs: Default::default(), term_cache: Default::default(), act_open: Default::default(), fold_at: Default::default(), auto: Default::default(), act_tick: None, term_input: None, term_note: None, term_scroll: ScrollHandle::new(), panes: Split::default(), layout_since: None, pane_drag: None, pane_content: [panes::Content::Thread, panes::Content::Empty, panes::Content::Empty], pane_focus: Vec::new(), thread_box: std::cell::Cell::new((0.0, 0.0)), transcript_scroll: ScrollHandle::new(), transcript_seen: Default::default(), transcript_fit: Default::default(), paced: Default::default(), pace_behind: Default::default(), unfurls: Default::default(), coordinator: None, familiar: None, fam_views: Vec::new(), fam_live: Vec::new(), fam_watch: Vec::new(), fam_driving: Default::default(), fam_error: None, fam_composer: None, fam_fixture: false, update: Default::default(), update_open: false, cli_rows: Vec::new(), fam_from: (0.0, 0.0), fam_to: None, fam_since: None, fam_hl: 0, agents: Vec::new(), idle: Vec::new(), active: 0, reveal: false, tab_window: 0, wheel: 0.0, tab_menu: false, tab_slide: Default::default(), tab_focus: None, tip: None, tip_shown: false, tip_warm_until: None, tip_wait: None, tab_first: 0, threads: Threads::Ready(Vec::new()), selected: None, query: String::new(), search: None, list_focus: None, core: None, watch: None, open: None, thread: None, steps: Default::default(), composer: None, send_error: None, start: Default::default(), err_open: Default::default(), side_root: None, sides: Vec::new(), side_win: false, side_input: None, side_ctx: Default::default(), block_hover: None, bar_hover: false, block_menu: None, sel: None, copied: None, ask: false, reply_files: Vec::new(), slash_sel: 0, slash_closed: false, slash_cmds: Default::default(), plan_open: false, plan_flips: 0, chip_menu: None, plan_hover: None, plan_edit: None, autos: Default::default(), agent_open: None, autos_page: false, session_pick: None, image_view: None, quit_ask: None, served: Default::default(), app_alive: Default::default(), map_pick: None, map_hover: false, flow_edit: None }
     }
 
     /// Opens core off the main thread (the sidebar shows Loading meanwhile), then keeps the thread
@@ -1462,7 +1471,7 @@ impl Cauldron {
                             this.settings = if this.settings == Some(0) { None } else { Some(0) };
                             cx.notify();
                         }))
-                        .child(
+                        .child(if self.crew.on { self.crew_you(24.) } else {
                             div()
                                 .size(px(24.))
                                 .flex_none()
@@ -1473,8 +1482,8 @@ impl Cauldron {
                                 .bg(accent)
                                 .text_size(px(11.))
                                 .text_color(c(pal.on_accent))
-                                .child(initial),
-                        )
+                                .child(initial)
+                        })
                         .child(
                             div()
                                 .flex_1()
@@ -1482,7 +1491,7 @@ impl Cauldron {
                                 .flex()
                                 .flex_col()
                                 .line_height(px(15.))
-                                .child(div().truncate().text_size(px(12.5)).child(user.clone())),
+                                .child(if self.crew.on { div().truncate().font_family(crew::PIXEL).text_size(px(12.5)).text_color(fg2).child(user.to_uppercase()) } else { div().truncate().text_size(px(12.5)).child(user.clone()) }),
                         )
                         .test_support(),
                 )
@@ -1605,21 +1614,21 @@ impl Cauldron {
 
     /// Each enabled subscription with a known limit and the share of it left, from accounts.json
     /// (the board's usage badges); empty while core has no usage.
-    fn usage_left(&self) -> Vec<(String, u64)> {
+    fn usage_left(&self) -> Vec<(String, u64, u64)> {
         let mut cache = self.usage.borrow_mut();
         if let Some((at, v)) = cache.as_ref().filter(|(at, _)| at.elapsed() < USAGE_EVERY) {
             let _ = at;
             return v.clone();
         }
         let a = backspace_core::accounts::Accounts::load(&self.accounts_path());
-        let v: Vec<(String, u64)> = a
+        let v: Vec<(String, u64, u64)> = a
             .list
             .iter()
             .filter(|a| a.enabled)
             .filter_map(|a| {
                 let u = a.usage.as_ref()?;
                 let (used, limit) = (u.used?, u.limit?);
-                (limit > 0).then(|| (a.name.clone(), 100u64.saturating_sub(used * 100 / limit)))
+                (limit > 0).then(|| (a.name.clone(), 100u64.saturating_sub(used * 100 / limit), u.resets_at))
             })
             .collect();
         *cache = Some((std::time::Instant::now(), v.clone()));
@@ -1634,7 +1643,7 @@ impl Cauldron {
             return None;
         }
         let mut bar = div().id("usage-badges").flex().gap(px(6.)).pt(px(8.));
-        for (i, (name, pct)) in left.into_iter().enumerate() {
+        for (i, (name, pct, _)) in left.into_iter().enumerate() {
             let low = pct < 20;
             let col = if low { c(pal.accent) } else { c(pal.fg2) };
             let label = format!("{name} {pct}%");
@@ -1801,7 +1810,7 @@ impl Cauldron {
                     .justify_center()
                     .when_live(has || can_pick, |d| d.cursor_pointer().hover(|d| d.bg(c(pal.hover))))
                     .aria_label(if has { how.label() } else { "Choose a folder" })
-                    .child(glyph(if has { "folder" } else { "folder-plus" }, 14., c(pal.accent)))
+                    .child(glyph(if has { "folder" } else { "folder-plus" }, 14., c(if self.crew.on { pal.fg2 } else { pal.accent })))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if has {
                             this.open_folder(how, cx);
@@ -2362,9 +2371,15 @@ impl Render for Cauldron {
             }
             p
         };
-        let side = layout::Sidebar { w: self.sidebar_w, push, support: self.support_w };
-        let (s, mut moving) = self.motion.frame(want, Frame::at_rest(&layout::solve_at(w, h, want, plat, side)), now, reduce);
+        // The Crew toolbar needs a little more than the least the other looks take.
+        let side_w = if self.crew.on && self.sidebar_w >= metric::SIDEBAR_MIN_W { self.sidebar_w.max(crew::SIDE_MIN) } else { self.sidebar_w };
+        let side = layout::Sidebar { w: side_w, push, support: self.support_w };
+        let (mut s, mut moving) = self.motion.frame(want, Frame::at_rest(&layout::solve_at(w, h, want, plat, side)), now, reduce);
         moving |= self.indent_run.1.is_some();
+        if self.crew.on {
+            self.crew_tick(cx);
+            self.crew_frame(&mut s, w, h);
+        }
         // The drawer body's crossfade, the + menu's open and close, and the Send/Stop glyphs.
         let busy_now = self.busy();
         if busy_now != self.busy_shown {
@@ -2556,7 +2571,7 @@ impl Render for Cauldron {
 
         // ---- the sidebar's separation from the rest, with no card (Charles, 10 Dec): a hairline
         // that fades out at the top and bottom, and, as a setting, the sidebar a shade darker.
-        if self.shell_flat && self.settings.is_none() {
+        if self.shell_flat && self.settings.is_none() && !self.crew.on {
             if let Some(sp) = s.sidebar.filter(|sp| sp.rect.w > 0.0) {
                 let x = ((sp.rect.right() + s.main.x) / 2.0).floor();
                 let hair = ca(pal.fg, if dark { 0.10 } else { 0.12 });
@@ -2675,18 +2690,23 @@ impl Render for Cauldron {
                 .pr(px(SIDE_PR))
                 .pt(px(8.))
                 .pb(px(6.))
+                .when_live(self.crew.on, |d| d.pl(px(6.)).pr(px(6.)))
                 .child(div().id("side-top").h(px(if s.bar.is_some() { 0. } else { 30. })).flex_none().window_control_area(WindowControlArea::Drag).test_support())
                 .overflow_hidden()
-                .when_live(self.settings.is_none(), |d| d.child(fnrow.test_support()))
-                .when_live(self.settings.is_none() && has_new, |d| d.child(new_thread))
+                .when_live(self.settings.is_none() && !self.crew.on, |d| d.child(fnrow.test_support()))
+                .when_live(self.settings.is_none() && has_new && !(self.crew.on && self.section == 0), |d| d.child(new_thread))
                 .when_live(self.settings.is_some(), |d| d.child(self.settings_nav(self.settings.unwrap_or(0), pal, cx).test_support()))
-                .when_live(self.settings.is_none() && self.section == 0, |d| d.child(familiars).child(self.streams_head(pal, cx)).child(list))
+                .when_live(self.settings.is_none() && self.section == 0 && !self.crew.on, |d| d.child(familiars).child(self.streams_head(pal, cx)).child(list))
+                .when_live(self.settings.is_none() && self.section == 0 && self.crew.on, |d| d.child(self.crew_list(pal, cx)))
                 .when_live(self.settings.is_none() && self.section != 0, |d| d.child(self.app_list(self.section, pal, cx)))
                 .child(self.sidebar_foot(pal, accent, &user, &initial, cx));
             if side_float {
                 after_main.push(card_el.test_support().into_any_element());
             } else {
                 root = root.child(card_el.test_support());
+            }
+            if self.crew.on {
+                root = root.children(self.crew_bar(sp.rect, s.lights.is_some(), now, reduce, pal, window, cx));
             }
         }
 
@@ -2702,12 +2722,14 @@ impl Render for Cauldron {
         // The rounded surface (the default theme, Charles 10 Dec): the window's top row keeps the
         // utilities (Chat | Canvas, the tools, the caption buttons) on the frame, and the stream
         // is one card under it, its first row holding the stream's name and side streams.
-        let surf = !self.shell_flat && self.familiar.is_none();
+        let crew = self.crew.on;
+        let surf = !crew && !self.shell_flat && self.familiar.is_none();
         // An open stream's tabs get a row of their own under the window's row (Charles, 10 Dec:
         // "you put the name of the main thread with the badge on top in the same line as chat,
         // board ... It should be like a row under"): the top row keeps Chat | Canvas and the tools.
         let under = surf || group;
-        let drop = if under { SURFACE_DROP } else { 0.0 };
+        let under = under || crew;
+        let drop = if crew { crew::TOP } else if under { SURFACE_DROP } else { 0.0 };
         let tabs_r = if under {
             // Their own row at the card's top: the whole width, nothing else on it.
             let x = s.main.x + metric::HEAD_IN;
@@ -2719,7 +2741,11 @@ impl Render for Cauldron {
         let mut bump: Option<(f32, f32)> = None;
         // A familiar's tabs are its own folder tabs on its stream card (familiar.rs).
         let fam = self.familiar.is_some().then(|| self.familiar_strips(s.main, pal, now, reduce, window, cx));
-        if let Some(anchor_label) = self.coordinator.clone().filter(|_| self.familiar.is_none()) {
+        if crew && self.familiar.is_none() && self.settings.is_none() {
+            // The cat's chats, up to the Chat | Canvas switch or the window's buttons.
+            let end = s.caps.filter(|_| s.support.is_none()).map_or(s.main.right(), |cp| cp.rect.x) - if group { 178.0 } else { 0.0 };
+            tab_row = Some(self.crew_tabs(Rect::new(s.tabs.x, 6.0, (end - s.tabs.x - 8.0).max(90.0), 28.0), pal, cx));
+        } else if let Some(anchor_label) = self.coordinator.clone().filter(|_| self.familiar.is_none()) {
             let focus = self.tab_focus.get_or_insert_with(|| cx.focus_handle()).clone();
             let label_w = {
                 let run = TextRun { len: anchor_label.len(), font: Font { weight: FontWeight::MEDIUM, features: sans_features(), ..font(SANS) }, color: fg, background_color: None, underline: None, strikethrough: None };
@@ -3000,12 +3026,21 @@ impl Render for Cauldron {
             // Under a familiar's folder tabs the header is the frame they sit on.
             .when_live(self.familiar.is_some(), |d| d.bg(familiar::fam_layers(self.painting, pal).1))
             .window_control_area(WindowControlArea::Drag);
+        if crew && tab_row.is_some() && !self.paged() {
+            head = head.p_0().child(self.crew_notch(s.main.w - 2.0, pal));
+        }
         // The title is the card's one tab when there are no stream tabs: a pill in the card's tab,
         // drawn on the window over the tab's corner pieces, as the tab row is.
         let mut title_el = None;
         if group {
             // Centred in the card's top row (Charles, 23 Nov: "the board should be centered in the top bar").
-            title_el = Some(abs(Rect::new(s.main.x, s.tools.y, s.main.w, metric::TAB_H)).flex().justify_center().child(self.view_switch(pal, cx)));
+            let at = if crew {
+                let end = s.caps.filter(|_| s.support.is_none()).map_or(s.main.right(), |cp| cp.rect.x);
+                Rect::new(end - 178.0, 6.0, 170.0, metric::TAB_H)
+            } else {
+                Rect::new(s.main.x, s.tools.y, s.main.w, metric::TAB_H)
+            };
+            title_el = Some(abs(at).flex().justify_center().child(self.view_switch(pal, cx)));
         } else if tab_row.is_none() && self.familiar.is_none() {
             let measure = |t: &str, weight: FontWeight, window: &Window| {
                 let run = TextRun { len: t.len(), font: Font { weight, features: sans_features(), ..font(SANS) }, color: fg, background_color: None, underline: None, strikethrough: None };
@@ -3038,12 +3073,12 @@ impl Render for Cauldron {
         let body_w = s.main.w - 2.0;
         // On the Windows strip the header's tools sit inside the content, under the tab (20 Nov):
         // the body starts below them, so a message never runs under the buttons (Charles, 21 Nov).
-        let tools_band = if s.tools.y > s.main.y + metric::HEAD_H && s.tools.right() <= s.main.right() && self.settings.is_none() && self.familiar.is_none() && !self.paged() {
+        let tools_band = if !crew && s.tools.y > s.main.y + metric::HEAD_H && s.tools.right() <= s.main.right() && self.settings.is_none() && self.familiar.is_none() && !self.paged() {
             (s.tools.bottom() + metric::HEAD_IN - (s.main.y + 1.0 + metric::HEAD_H)).max(0.0).ceil()
         } else {
             0.0
         };
-        let body_h = s.main.h - drop - 2.0 - metric::HEAD_H - tools_band - if new_screen { STAGE_H } else { 0.0 };
+        let body_h = s.main.h - drop - 2.0 - metric::HEAD_H - tools_band - if new_screen && !crew { STAGE_H } else { 0.0 };
         // Split (direction B): under the head the card holds up to four panes;
         // a shape that no longer fits steps back.
         let area = Rect::new(s.main.x + 1.0, s.main.y + drop + 1.0 + metric::HEAD_H + tools_band, body_w, body_h);
@@ -3093,7 +3128,7 @@ impl Render for Cauldron {
                 // on the frame itself, no fill, border or shadow of its own.
                 let flat = self.shell_flat && !split && !surf;
                 let under = if split || flat { None } else { self.glass_under("main", card_r, (w, h), dark, pal, moving, window) };
-                let plane = if split { None } else { self.plane_under(card_r, under.is_none() && self.settings.is_none() && self.familiar.is_none() && !self.paged(), new_screen, dark, moving, window, cx) };
+                let plane = if split { None } else { self.plane_under(card_r, !crew && under.is_none() && self.settings.is_none() && self.familiar.is_none() && !self.paged(), new_screen, dark, moving, window, cx) };
 
                 let glass = under.is_some();
                 // A stream that has started fogs its picture further (Charles, 9 Dec: "once we go
@@ -3116,12 +3151,14 @@ impl Render for Cauldron {
                     // card reads as tucked under the band.
                     .when_live(push > 0.5 && !cut, |d| d.rounded_tl(px(radius::INSET)).rounded_bl(px(radius::INSET)))
                     .when_live(!glass && !split && !flat, |d| d.bg(backdrop::card_bg(self.painting, pal)))
-                    .when_live(!split && !flat, |d| d.shadow(lift(Lift::Frame, pal)))
+                    .when_live(!split && !flat && !crew, |d| d.shadow(lift(Lift::Frame, pal)))
+                    .when_live(crew, |d| d.rounded(px(0.)).rounded_tl(px(radius::SHELL)))
+                    .when_live(crew && !split && !self.paged() && self.settings.is_none(), |d| d.child(self.crew_ghost(card_r.w, pal)))
                     .children(under.unwrap_or_default())
                     .children(fog)
                     .children(plane)
                     .border_1()
-                    .border_color(if split || flat { gpui_kit::transparent_black() } else { c(pal.line_strong) })
+                    .border_color(if split || flat { gpui_kit::transparent_black() } else if crew { ca(pal.fg, 0.025) } else { c(pal.line_strong) })
                     .text_color(fg3)
                     .child(div().id("top-row").w(px(body_w)).h(px(lift_row)).flex_none().window_control_area(WindowControlArea::Drag).test_support())
                     .child(head.test_support())
@@ -3129,7 +3166,7 @@ impl Render for Cauldron {
                     .child(div().w(px(body_w)).h(px(body_h)).flex_none().child(inside))
                     .test_support()
             });
-        if new_screen {
+        if new_screen && !crew {
             // The bar sits at the card's content origin, which the floating sidebar moves right.
             card_el = card_el.child(div().absolute().left(px(card_dx)).top_0().size_full().child(self.stage_bar(1.0 + lift_row + metric::HEAD_H + tools_band + body_h, body_w, fg3)));
         }
@@ -3424,7 +3461,7 @@ impl Render for Cauldron {
         }
         // ---- search, in the sidebar's top row beside the sidebar button (the board's `.brand`)
         // On Windows the search button lives in the top bar and stay with it when the sidebar folds.
-        if let Some(alpha) = s.sidebar.map(|sb| sb.alpha).or((plat == Platform::Windows).then_some(1.0)) {
+        if let Some(alpha) = s.sidebar.map(|sb| sb.alpha).or((plat == Platform::Windows).then_some(1.0)).filter(|_| !crew || s.sidebar.is_none_or(|p| p.rect.w < metric::SIDEBAR_MIN_W)) {
             root = root.child(
                 pane("search-slot", s.search_button)
                     .opacity(alpha)

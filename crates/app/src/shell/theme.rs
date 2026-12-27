@@ -73,10 +73,19 @@ pub(crate) fn presets(target: Target, dark: bool) -> [u32; 7] {
     }
 }
 
+/// The theme before the user's colours: the Crew look has a blacker dark one.
+fn own(dark: bool) -> &'static Palette {
+    match (dark, super::crew::on()) {
+        (true, true) => &super::crew::DARK,
+        (true, false) => &tokens::DARK,
+        _ => &tokens::LIGHT,
+    }
+}
+
 /// What the Settings preview and the shell paint a target with: the saved colour held inside the
 /// theme's range, or the theme's own.
 pub(crate) fn colour(p: &Prefs, target: Target, dark: bool) -> Rgb {
-    let base = if dark { &tokens::DARK } else { &tokens::LIGHT };
+    let base = own(dark);
     let (saved, own) = match target {
         Target::Sidebar => (p.sidebar_color.as_deref(), base.frame),
         Target::Main => (p.main_color.as_deref(), base.panel),
@@ -89,7 +98,7 @@ static CACHE: Mutex<Vec<((bool, Rgb, Rgb), &'static Palette)>> = Mutex::new(Vec:
 /// The theme's palette with the user's two colours in it. Palettes are kept (a handful at most,
 /// one per colour pair tried), so the shell can keep handing out `&'static`.
 pub(crate) fn themed(dark: bool) -> &'static Palette {
-    let base: &'static Palette = if dark { &tokens::DARK } else { &tokens::LIGHT };
+    let base = own(dark);
     let p = Prefs::load();
     if p.sidebar_color.is_none() && p.main_color.is_none() {
         return base;

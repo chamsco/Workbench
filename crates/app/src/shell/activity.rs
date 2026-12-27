@@ -193,6 +193,9 @@ impl Cauldron {
             (true, None, None) => "Thinking".to_string(),
             _ => summary(&steps),
         };
+        // The Crew's line counts first: "3 updates - Ran 2 commands, ran a subagent and worked for 10s".
+        let count = steps.iter().filter(|s| s.sort != "think").map(|s| s.calls).sum::<usize>();
+        let counted = self.crew.on && !running && count > 0;
         // While it runs: the clock since the step began (or since the group did); after: how long it all took.
         let time = if running {
             let t0 = busy.map(|s| s.start).or_else(|| steps.iter().filter_map(|s| s.end).max()).unwrap_or(now);
@@ -216,6 +219,7 @@ impl Cauldron {
                 None => label.clone(),
             })
             .aria_expanded(open)
+            .when(self.crew.on && !running, |d| d.child(super::crew::step_marks(&steps.iter().map(|s| s.sort).collect::<Vec<_>>(), pal)))
             // The orb says what kind of work it is; once done the line needs no mark (Claude).
             .when(running, |d| d.child(div().size(px(16.)).flex_none().child(super::orbs::orb(if busy.is_none() && wait.is_some() { Orb::Listening } else { orb_for(busy) }, 16., now, still, dark(pal)))))
             // While it runs, each new step's words swap in from below on the stream's spring (Tuff UI's
@@ -226,10 +230,19 @@ impl Cauldron {
                     .child(super::ledger::shimmer(&label, now, fg3, fg, still))
                     .with_animation(SharedString::from(format!("{key}-says-{label}")), super::motion::spring(super::motion::BOUNCE), |d, t| d.top(px(8. * (1. - t))).opacity((t * 1.8).clamp(0., 1.)))
                     .into_any_element()
+            } else if counted {
+                let tail = time.as_ref().map(|t| div().flex().gap(px(4.)).child("and").child(div().text_color(fg2).child(format!("worked for {t}"))));
+                div()
+                    .flex()
+                    .gap(px(4.))
+                    .child(format!("{count} update{} -", if count == 1 { "" } else { "s" }))
+                    .child(div().min_w_0().truncate().text_color(fg2).child(label.clone()))
+                    .children(tail)
+                    .into_any_element()
             } else {
                 label.clone().into_any_element()
             }))
-            .when_some(time, |d, t| d.child(div().flex_none().font_family(MONO).font_features(tnum()).text_size(px(11.5)).opacity(0.8).child(t)))
+            .when_some(time.filter(|_| !counted), |d, t| d.child(div().flex_none().font_family(MONO).font_features(tnum()).text_size(px(11.5)).opacity(0.8).child(t)))
             .child(div().flex_none().child(glyph(if open { "chevron-down" } else { "chevron-right" }, 11., fg3)))
             .on_click(cx.listener(move |this, _, _, cx| {
                 let was = this.act_open.get(&k).copied().unwrap_or(false);

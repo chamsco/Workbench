@@ -10,12 +10,14 @@ use super::*;
 pub(crate) struct Queued {
     pub(crate) text: String,
     pub(crate) files: Vec<std::path::PathBuf>,
+    /// The message it answers (the Crew look's reply strip).
+    pub(crate) reply_to: Option<String>,
 }
 
 impl Cauldron {
     /// Sends `text` and `files` to stream `id` now: the files are read first, so a bad one sends
     /// nothing.
-    pub(super) fn send_with_files(&self, id: &str, text: &str, files: &[std::path::PathBuf]) -> anyhow::Result<()> {
+    pub(super) fn send_with_files(&self, id: &str, text: &str, files: &[std::path::PathBuf], reply_to: Option<String>) -> anyhow::Result<()> {
         use base64::Engine;
         let Some((_, chats)) = self.core.as_ref() else { anyhow::bail!("Cauldron's core is not running") };
         let mut atts = Vec::new();
@@ -24,7 +26,7 @@ impl Cauldron {
             let b = std::fs::read(p).map_err(|e| anyhow::anyhow!("Couldn't read {name}: {e}"))?;
             atts.push(chats.attach(id, &name, super::newthread::mime(&name), &base64::engine::general_purpose::STANDARD.encode(b))?);
         }
-        chats.send(id, text, atts, None, self.mode_ctx())
+        chats.send(id, text, atts, reply_to, self.mode_ctx())
     }
 
     /// The Stop button: ends the open stream's turn and holds its queue, so Stop halts the stream
@@ -46,7 +48,7 @@ impl Cauldron {
         for id in ready {
             let next = self.queued.get_mut(&id).map(|q| q.remove(0));
             let Some(q) = next else { continue };
-            if let Err(e) = self.send_with_files(&id, &q.text, &q.files) {
+            if let Err(e) = self.send_with_files(&id, &q.text, &q.files, q.reply_to.clone()) {
                 // Not lost: it waits at the front for the next try, and the error shows.
                 self.queued.entry(id.clone()).or_default().insert(0, q);
                 if self.open.as_deref() == Some(id.as_str()) {
@@ -65,7 +67,7 @@ impl Cauldron {
         if let Some((_, chats)) = self.core.as_ref() {
             chats.stop(id);
         }
-        match self.send_with_files(id, &q.text, &q.files) {
+        match self.send_with_files(id, &q.text, &q.files, q.reply_to.clone()) {
             Ok(()) => self.send_error = None,
             Err(e) => {
                 self.send_error = Some(e.to_string());
@@ -188,7 +190,7 @@ mod tests {
     #[gpui_kit::test]
     fn stop_holds_the_queue_until_the_user_sends_again(cx: &mut gpui_kit::TestAppContext) {
         let (handle, chats) = open(cx);
-        let q = || vec![Queued { text: "Then the docs".into(), files: Vec::new() }];
+        let q = || vec![Queued { text: "Then the docs".into(), files: Vec::new(), reply_to: None }];
         handle
             .update(cx, |c, _, _| {
                 c.open = Some("t2".into());

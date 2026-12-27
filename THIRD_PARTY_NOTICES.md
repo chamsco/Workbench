@@ -119,3 +119,8 @@ The Cauldron palette's surface ramp, radii and Shell/Panel/Inset layering in
 `crates/app/assets/fonts/Geist-*.ttf` and `GeistMono-*.ttf` are the static fonts from the
 `geist` npm package 1.3.1, under the SIL Open Font License 1.1; the licence text is
 `crates/app/assets/fonts/Geist-LICENSE.txt`.
+
+## Silkscreen
+
+`crates/app/assets/fonts/Silkscreen-Regular.ttf` is from Google Fonts, under the SIL Open Font
+License 1.1; the licence text is `crates/app/assets/fonts/Silkscreen-OFL.txt`.

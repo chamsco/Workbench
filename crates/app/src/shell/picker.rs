@@ -695,7 +695,7 @@ struct Family<'a> {
 }
 
 /// "claude-sonnet" -> "Claude Sonnet".
-fn pretty(f: &str) -> String {
+pub(super) fn pretty(f: &str) -> String {
     f.split(['-', '_', ' '])
         .filter(|w| !w.is_empty())
         .map(|w| {
