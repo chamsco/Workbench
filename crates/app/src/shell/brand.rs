@@ -1,16 +1,23 @@
-//! The bunny (Charles, 17 Dec 2026, the winking one; it replaced the pufferfish on 16 Dec):
-//! Cauldron's mark, in place of the name. The SVGs are built by `tools/brand/build.py` from
-//! Charles's outline bunny into `assets/brand/`, and drawn with `svg()` so they stay sharp at any
-//! size: the ink (one even-odd path whose holes are the face and ears) over the face layer.
+//! The bunny (Charles, 27 Dec: the winking one in heavy line, in a black and a white version; it
+//! replaced the 17 Dec one): Cauldron's mark, in place of the name. The SVGs are traced from his two
+//! drawings by `tools/brand/build.py` into `assets/brand/`, and drawn with `svg()` so they stay sharp
+//! at any size.
 //!
-//! - [`Cauldron::app_mark`]: the bunny itself, no background, in the sidebar's top-left, with a fake-3D side
-//!   under it. The tile with the gradient is the app icon only (exe, tray, installer).
-//! - [`Cauldron::plain_mark`]: the ink alone, in one quiet colour, above the new stream's box.
+//! - [`line`]: the bare line in one colour. White ink takes the white version, whose line is
+//!   thinner; dark ink the black one.
+//! - [`Cauldron::app_mark`]: the logo. Outside the Crew look it stands up on a fake-3D side.
+//! - [`Cauldron::plain_mark`]: the line, quiet, above the new stream's box.
 
 use super::*;
 
 const INK: &str = "brand/bunny-plain.svg";
+const NIGHT: &str = "brand/bunny-night.svg";
 const BELLY: &str = "brand/bunny-belly.svg";
+
+/// The bunny's line, `size` square.
+pub(super) fn line(size: f32, ink: Hsla) -> Svg {
+    svg().path(if ink.l > 0.5 { NIGHT } else { INK }).size(px(size)).flex_none().text_color(ink)
+}
 
 fn layer(path: &'static str, size: f32, color: Hsla) -> Svg {
     svg().path(path).absolute().left_0().top_0().size(px(size)).text_color(color)
@@ -28,6 +35,9 @@ impl Cauldron {
     /// so it reads as a chunky 3D badge (after Capy's and Hoplite's marks). The app icon's tile is
     /// for the app icon only (Charles, 10 Dec).
     pub(super) fn app_mark(&self, size: f32, pal: &'static Palette) -> Div {
+        if self.crew.on {
+            return div().flex_none().size(px(size)).child(line(size, c(pal.fg)));
+        }
         let dark = pal.panel.0 < 0x80;
         let depth = (size / 14.0).round().max(2.0);
         // Thin (Charles, 17 Dec: "too thick"), and leaning right as it goes down ("skewed to the right").
@@ -48,6 +58,6 @@ impl Cauldron {
 
     /// The bunny in one flat colour, `size` wide.
     pub(super) fn plain_mark(&self, size: f32, ink: Rgb) -> Div {
-        div().relative().flex_none().size(px(size)).child(layer(INK, size, c(ink)))
+        div().relative().flex_none().size(px(size)).child(line(size, c(ink)))
     }
 }

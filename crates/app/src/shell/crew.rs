@@ -25,6 +25,8 @@ pub(super) const SIDE_MIN: f32 = 300.0;
 const PEEK: f32 = 7.0;
 /// The frame showing right of the card and under it, and the card's corners.
 const INSET: f32 = 8.0;
+/// The folded sidebar.
+pub(super) const RAIL: f32 = 56.0;
 pub(super) const CARD_R: f32 = 12.0;
 /// The chat / canvas switch.
 pub(super) const VIEW_W: f32 = 66.0;
@@ -87,7 +89,7 @@ static ART: [[(&[u8], &[u8]); 8]; 8] = coats!("snow", "ink", "clay", "latte", "r
 /// Each coat's scarf, for its name in the reply strip.
 const SCARF: [u32; 8] = [0xff7a66, 0xe8a838, 0x5fb7ff, 0x8ee08a, 0x5fd0d4, 0xd98af0, 0xff9f5a, 0xe6cd45];
 
-fn art(coat: usize, face: Face, close: bool) -> Arc<Image> {
+pub(super) fn art(coat: usize, face: Face, close: bool) -> Arc<Image> {
     static CACHE: OnceLock<Mutex<HashMap<(usize, usize, bool), Arc<Image>>>> = OnceLock::new();
     let mut m = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
     m.entry((coat, face as usize, close))
@@ -112,7 +114,7 @@ pub(crate) const CHIEF: &str = "chief";
 
 /// Which coat each key wears: the chief is snow; the rest take the coat their name hashes to, or
 /// the next free one. `keys` come oldest first, so a new bunny never changes another's coat.
-fn dress(keys: &[&str]) -> HashMap<String, usize> {
+pub(super) fn dress(keys: &[&str]) -> HashMap<String, usize> {
     let mut out = HashMap::new();
     let mut taken = HashSet::new();
     for k in keys {
@@ -129,11 +131,11 @@ fn dress(keys: &[&str]) -> HashMap<String, usize> {
     out
 }
 
-fn leaf(p: &str) -> String {
+pub(super) fn leaf(p: &str) -> String {
     p.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(p).to_string()
 }
 
-fn ago(ms: u64, now: u64) -> String {
+pub(super) fn ago(ms: u64, now: u64) -> String {
     let m = now.saturating_sub(ms) / 60_000;
     match m {
         0..=2 => "now".into(),
@@ -171,31 +173,53 @@ pub(crate) struct Crew {
     pub on: bool,
     nav: Nav,
     /// The bunny whose chats the tabs show; it stays while a new chat is being written.
-    cur: Option<String>,
+    pub(super) cur: Option<String>,
     /// Bunnies folded by hand, and those showing every chat.
     folded: HashSet<String>,
     all: HashSet<String>,
     back: Vec<String>,
     fwd: Vec<String>,
     last: Option<String>,
-    blink: bool,
+    pub(super) blink: bool,
     blinker: Option<Task<()>>,
     /// When the big bunny was last petted (it is pleased for a moment).
     pet: Option<Instant>,
     /// When the chat / canvas switch was last thrown (its knob slides then).
     flip: Option<Instant>,
     pub quote: Option<Quote>,
+    /// The new chat is a new project's first: its bunny is not in the crew yet.
+    pub hire: bool,
+    /// The Cauldron workspace: the chief's folder.
+    pub home: Option<String>,
+    /// What the new chat's box last said while empty.
+    pub(super) says: String,
+    /// The bunny whose card shows beside the rail, and the wait before it shows or goes.
+    pub(super) peek: Option<String>,
+    pub(super) peek_wait: Option<Task<()>>,
 }
 
-const NAV: [(&str, &str); 5] = [("bs/bunny.svg", "Crew"), ("bs/bars.svg", "Usage"), ("bs/tasks.svg", "Routines"), ("bs/books.svg", "Library"), ("bs/robot.svg", "Agents")];
+pub(super) const NAV: [(&str, &str); 5] = [("", "Crew"), ("bs/bars.svg", "Usage"), ("bs/tasks.svg", "Routines"), ("bs/books.svg", "Library"), ("bs/robot.svg", "Agents")];
 
-fn mark(path: &'static str, size: f32, color: Hsla) -> Svg {
+/// A toolbar item's mark; the first is the logo, black on the white pill and white off it
+/// (Charles, 27 Dec), a little larger as it is all line.
+pub(super) fn nav_mark(path: &'static str, color: Hsla) -> Svg {
+    if path.is_empty() { super::brand::line(19., color).mx(px(-2.)) } else { mark(path, 15., color) }
+}
+
+pub(super) fn mark(path: &'static str, size: f32, color: Hsla) -> Svg {
     svg().path(path).size(px(size)).flex_none().text_color(color)
 }
 
 /// A small round button, as the look draws them.
-fn round(id: impl Into<ElementId>, icon: &str, label: &'static str, pal: &'static Palette) -> Stateful<Div> {
+pub(super) fn round(id: impl Into<ElementId>, icon: &str, label: &'static str, pal: &'static Palette) -> Stateful<Div> {
     div().id(id).size(px(26.)).flex_none().flex().items_center().justify_center().rounded_full().cursor_pointer().occlude().hover(|d| d.bg(ca(pal.fg, 0.09))).pressed().aria_label(label).child(glyph(icon, 14., c(pal.fg3)))
+}
+
+impl Crew {
+    /// Where the rail's pill slides from, and since when (the toolbar's own motion, crew_tick).
+    pub(super) fn rail_from(&self, sel: usize) -> (usize, Option<Instant>) {
+        if self.nav.on == sel { (self.nav.was, self.nav.since) } else { (sel, None) }
+    }
 }
 
 fn mix_rect(a: (f32, f32), b: (f32, f32), t: f32) -> (f32, f32) {
@@ -204,18 +228,18 @@ fn mix_rect(a: (f32, f32), b: (f32, f32), t: f32) -> (f32, f32) {
 
 impl Cauldron {
     /// Which bunny a stream belongs to; a side stream goes with its main.
-    fn bunny_key(&self, t: &ThreadInfo, all: &[ThreadInfo]) -> String {
+    pub(super) fn bunny_key(&self, t: &ThreadInfo, all: &[ThreadInfo]) -> String {
         let t = t.side_of.as_deref().and_then(|m| all.iter().find(|x| x.id == m)).unwrap_or(t);
         if let Some(a) = t.agent.as_deref().filter(|a| self.agent_cached(a).is_some()) {
             return format!("agent:{a}");
         }
-        t.project.as_deref().map_or_else(|| CHIEF.to_string(), |p| format!("dir:{p}"))
+        t.project.as_deref().filter(|p| self.crew.home.as_deref() != Some(*p)).map_or_else(|| CHIEF.to_string(), |p| format!("dir:{p}"))
     }
 
     /// A bunny's chats with its main one first, then the newest (Charles, 27 Dec: "Main chat should
     /// always be the 1st thread / pill"). The main one is the chat titled Main chat, else the
     /// bunny's oldest that is not a side stream.
-    fn main_first<'a>(chats: &[&'a ThreadInfo]) -> Vec<&'a ThreadInfo> {
+    pub(super) fn main_first<'a>(chats: &[&'a ThreadInfo]) -> Vec<&'a ThreadInfo> {
         let named = |t: &ThreadInfo| t.title.trim().eq_ignore_ascii_case("main chat");
         let mut out = chats.to_vec();
         if let Some(i) = (0..out.len()).min_by_key(|&i| (!named(out[i]), out[i].side_of.is_some(), out[i].created)) {
@@ -247,7 +271,7 @@ impl Cauldron {
                     Some((_, p)) => leaf(p),
                     None => "Chief".into(),
                 };
-                let folder = chats.iter().find_map(|t| t.project.clone());
+                let folder = chats.iter().find_map(|t| t.project.clone()).filter(|_| key != CHIEF);
                 Bunny { coat: coats[&key], key, name, folder, chats }
             })
             .collect();
@@ -256,7 +280,7 @@ impl Cauldron {
     }
 
     /// The bunny on duty: the open stream's, else the one a new chat is being written to.
-    fn bunny_now(&self) -> Option<Bunny<'_>> {
+    pub(super) fn bunny_now(&self) -> Option<Bunny<'_>> {
         let mut bunnies = self.bunnies();
         let i = match (&self.open, &self.crew.cur) {
             (Some(o), _) => bunnies.iter().position(|k| k.chats.iter().any(|t| &t.id == o)),
@@ -269,6 +293,14 @@ impl Cauldron {
 
     /// Once a frame: the bunny on duty, the back and forward lists, and the blink.
     pub(super) fn crew_tick(&mut self, cx: &mut Context<Self>) {
+        self.crew.home.get_or_insert_with(|| Prefs::default_workspace().display().to_string());
+        self.crew_follow();
+        // The open sidebar's toolbar keeps this itself, as it is drawn.
+        let sel = self.nav_at();
+        let n = &mut self.crew.nav;
+        if n.on != sel && (!self.sidebar_open || self.sidebar_w < metric::SIDEBAR_MIN_W) {
+            (n.was, n.on, n.since) = (n.on, sel, Some(Instant::now()));
+        }
         if self.open.is_some() {
             self.crew.cur = self.bunny_now().map(|k| k.key);
         }
@@ -303,6 +335,7 @@ impl Cauldron {
     /// in from the window's right and bottom edges (Charles, 27 Dec), and the sidebar's own buttons in its toolbar.
     pub(super) fn crew_frame(&self, s: &mut Frame, w: f32, h: f32) {
         let wide = s.sidebar.filter(|p| p.rect.w >= metric::SIDEBAR_MIN_W);
+        let rail = s.sidebar.filter(|_| wide.is_none());
         // The side panel and the terminal keep the same gap: to the edges, and to the card.
         if let Some(p) = &mut s.support {
             p.rect.w -= INSET - metric::FRAME;
@@ -311,11 +344,12 @@ impl Cauldron {
         let right = s.support.map_or(w, |p| p.rect.x).min(w) - INSET;
         let bottom = s.dock.map_or(h, |p| p.rect.y).min(h) - INSET;
         // Beside the open sidebar the card touches it; with that folded away it has the same gap there.
-        let x = if wide.is_some() { (s.main.x - metric::GAP).max(0.0) } else { s.main.x.max(INSET) };
+        let x = if wide.is_some() { (s.main.x - metric::GAP).max(0.0) } else if let Some(p) = rail { p.rect.w.max(RAIL) } else { s.main.x.max(INSET) };
         s.main = Rect::new(x, 0.0, right - x, bottom);
         if let Some(p) = &mut s.sidebar {
             p.rect.y = 0.0;
             p.rect.h = h;
+            p.rect.w = p.rect.w.max(RAIL);
         }
         if let Some(p) = &mut s.dock {
             p.rect.x = x;
@@ -340,7 +374,12 @@ impl Cauldron {
             s.sidebar_button.x = p.rect.right() - 36.0;
             s.tabs.x = x + 8.0;
         }
-        let col = self.crew_col(s.main.w);
+        if rail.is_some() {
+            // The button heads the rail, under the Mac's lights.
+            s.sidebar_button = Rect::new((RAIL - metric::SBTN) / 2.0, if s.lights.is_some() { 42.0 } else { 6.0 }, metric::SBTN, metric::SBTN);
+            s.tabs.x = x + if s.lights.is_some() { 24.0 } else { 8.0 };
+        }
+        let col = self.notch_w(s.main.w);
         s.tools = Rect::new(x + (s.main.w + col) / 2.0 - 10.0 - metric::TOOLS_W, TOP + 2.0, metric::TOOLS_W, metric::TAB_H);
     }
 
@@ -349,9 +388,19 @@ impl Cauldron {
         thread::REPLY_W.min(w - 2.0 * 18.0)
     }
 
+    /// The notch's width: the column's over a chat. Over a new chat, whose box says where it will
+    /// run, only what the panes' buttons and the subscriptions need.
+    fn notch_w(&self, w: f32) -> f32 {
+        let col = self.crew_col(w);
+        if self.open.is_some() {
+            return col;
+        }
+        (metric::TOOLS_W + 24.0 + 122.0 * self.usage_left().len().min(2) as f32).min(col)
+    }
+
     // ---- the sidebar ------------------------------------------------------------------------
 
-    fn nav_at(&self) -> usize {
+    pub(super) fn nav_at(&self) -> usize {
         if self.usage_page {
             1
         } else if self.autos_page {
@@ -365,7 +414,7 @@ impl Cauldron {
         }
     }
 
-    fn nav_go(&mut self, i: usize, cx: &mut Context<Self>) {
+    pub(super) fn nav_go(&mut self, i: usize, cx: &mut Context<Self>) {
         self.settings = None;
         match i {
             1 => {
@@ -379,6 +428,18 @@ impl Cauldron {
                 self.select_section(section_of("Agents"), cx);
             }
             _ => self.select_section(0, cx),
+        }
+        cx.notify();
+    }
+
+    /// Shows the rail or the whole sidebar; one dragged down to the rail opens at its usual width.
+    pub(super) fn crew_fold(&mut self, cx: &mut Context<Self>) {
+        self.crew.peek = None;
+        if self.sidebar_w < metric::SIDEBAR_MIN_W {
+            self.sidebar_w = SIDE_W;
+            self.sidebar_open = true;
+        } else {
+            self.sidebar_open = !self.sidebar_open;
         }
         cx.notify();
     }
@@ -461,7 +522,7 @@ impl Cauldron {
                     .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(col)
-                    .child(mark(icon, 15., col))
+                    .child(nav_mark(icon, if icon.is_empty() && lit <= 0.5 { c(pal.fg) } else { col }))
                     .when(lit > 0.02, |d| d.child(div().flex_none().opacity(lit).child(label)))
                     .on_hover(cx.listener(move |this, on: &bool, _, cx| {
                         let now = Instant::now();
@@ -530,6 +591,50 @@ impl Cauldron {
         v
     }
 
+    /// How a bunny looks from its chats, and the disc that says so. `i` is its place in the crew.
+    pub(super) fn crew_mood(&self, i: usize, k: &Bunny, on: bool, size: f32, now: u64) -> (Face, Option<Stateful<Div>>) {
+        let unread = k.chats.iter().filter(|t| t.unread).count();
+        let newest = k.chats.first().copied();
+        let busy = k.chats.iter().any(|t| t.busy);
+        let failed = newest.is_some_and(|t| t.failed.is_some());
+        let asking = newest.is_some_and(|t| t.asking);
+        let fresh = newest.is_some_and(|t| now.saturating_sub(t.updated) < 4 * 3_600_000);
+        let face = if busy {
+            Face::Work
+        } else if failed {
+            Face::Oops
+        } else if asking {
+            Face::Curious
+        } else if unread > 0 {
+            Face::Talk
+        } else if newest.is_some_and(|t| now.saturating_sub(t.updated) > 24 * 3_600_000) {
+            Face::Sleepy
+        } else if on || newest.is_none() {
+            Face::Calm
+        } else {
+            Face::Happy
+        };
+        let disc = |col: u32, label: String| {
+            let col = c(Rgb::hex(col));
+            div().id(("bunny-state", i)).size(px(size)).flex_none().flex().items_center().justify_center().rounded_full().bg(col).shadow(vec![BoxShadow { color: col.opacity(0.45), offset: point(px(0.), px(0.)), blur_radius: px(8.), spread_radius: px(0.), inset: false }]).aria_label(label)
+        };
+        let dot = c(Rgb::hex(0x0b0b0b));
+        let state = if unread > 0 {
+            Some(disc(0xff6b6b, format!("{unread} unread")).font_family(PIXEL).text_size(px(size * 0.62)).text_color(dot).child(unread.min(9).to_string()))
+        } else if failed {
+            Some(disc(0xff6b6b, "Failed".into()).child(glyph("x", size * 0.62, dot)))
+        } else if busy {
+            Some(disc(0x7aa5ff, "Working".into()).child(glyph("refresh-cw", size * 0.62, dot)))
+        } else if asking {
+            Some(disc(0xffb347, "Asks you something".into()).font_family(PIXEL).text_size(px(size * 0.62)).text_color(dot).child("?"))
+        } else if fresh && !on {
+            Some(disc(0x7be495, "Done".into()).child(glyph("check", size * 0.62, dot)))
+        } else {
+            None
+        };
+        (face, state)
+    }
+
     /// The crew itself: a heading with its buttons, then each bunny and the open one's chats.
     #[inline(never)]
     pub(super) fn crew_list(&self, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -551,10 +656,7 @@ impl Cauldron {
             .child(self.tipped("crew-info", info, "Each bunny keeps one folder and its chats", Side::Below, pal, cx))
             .child(div().flex_1())
             .child(self.tipped("crew-search", btn("crew-search", "search", "Search chats"), "Search chats", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| this.open_spotlight(window, cx))).test_support())
-            .child(self.tipped("crew-hire", btn("crew-hire", "folder-plus", "New bunny: pick its folder"), "New bunny: pick its folder", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| {
-                this.new_thread(window, cx);
-                this.pick_folder(window, cx);
-            })).test_support())
+            .child(self.tipped("crew-hire", btn("crew-hire", "folder-plus", "New project, with its own bunny"), "New project, with its own bunny", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| this.crew_hire(window, cx))).test_support())
             .child(self.tipped("crew-chat", btn("crew-chat", "message-square-plus", "New chat"), "New chat", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| this.crew_new_chat(window, cx))).test_support());
         let mut list = div().id("crew-list").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(4.)).pb(px(8.));
         match &self.threads {
@@ -562,49 +664,13 @@ impl Cauldron {
             Threads::Error(e) => list = list.child(div().p(px(8.)).text_size(px(12.5)).text_color(c(pal.bad)).child(format!("Chats could not load: {e}"))),
             Threads::Ready(_) => {}
         }
-        let here = self.bunny_now().map(|k| k.key);
+        let here = self.bunny_now().map(|k| k.key).filter(|_| !self.crew_hiring());
         let mut row = 0usize;
         for (i, k) in self.bunnies().into_iter().enumerate() {
             let on = here.as_deref() == Some(k.key.as_str());
+            let (face, state) = self.crew_mood(i, &k, on, 16., now);
             let unread = k.chats.iter().filter(|t| t.unread).count();
             let newest = k.chats.first().copied();
-            let busy = k.chats.iter().any(|t| t.busy);
-            let failed = newest.is_some_and(|t| t.failed.is_some());
-            let asking = newest.is_some_and(|t| t.asking);
-            let fresh = newest.is_some_and(|t| now.saturating_sub(t.updated) < 4 * 3_600_000);
-            let face = if busy {
-                Face::Work
-            } else if failed {
-                Face::Oops
-            } else if asking {
-                Face::Curious
-            } else if unread > 0 {
-                Face::Talk
-            } else if newest.is_some_and(|t| now.saturating_sub(t.updated) > 24 * 3_600_000) {
-                Face::Sleepy
-            } else if on || newest.is_none() {
-                Face::Calm
-            } else {
-                Face::Happy
-            };
-            let disc = |col: u32, label: String| {
-                let col = c(Rgb::hex(col));
-                div().id(("bunny-state", i)).size(px(16.)).flex_none().flex().items_center().justify_center().rounded_full().bg(col).shadow(vec![BoxShadow { color: col.opacity(0.45), offset: point(px(0.), px(0.)), blur_radius: px(8.), spread_radius: px(0.), inset: false }]).aria_label(label)
-            };
-            let dot = c(Rgb::hex(0x0b0b0b));
-            let state = if unread > 0 {
-                Some(disc(0xff6b6b, format!("{unread} unread")).font_family(PIXEL).text_size(px(10.)).text_color(dot).child(unread.min(9).to_string()))
-            } else if failed {
-                Some(disc(0xff6b6b, "Failed".into()).child(glyph("x", 10., dot)))
-            } else if busy {
-                Some(disc(0x7aa5ff, "Working".into()).child(glyph("refresh-cw", 10., dot)))
-            } else if asking {
-                Some(disc(0xffb347, "Asks you something".into()).font_family(PIXEL).text_size(px(10.)).text_color(dot).child("?"))
-            } else if fresh && !on {
-                Some(disc(0x7be495, "Done".into()).child(glyph("check", 10., dot)))
-            } else {
-                None
-            };
             let says = newest.map_or_else(|| "Nothing yet. Say hello.".to_string(), |t| if t.preview.trim().is_empty() { t.title.clone() } else { t.preview.lines().find(|l| !l.trim().is_empty()).unwrap_or("").to_string() });
             let folded = self.crew.folded.contains(&k.key);
             let (key, first, folder) = (k.key.clone(), newest.map(|t| t.id.clone()), k.folder.clone());
@@ -755,7 +821,7 @@ impl Cauldron {
         div().flex_1().min_h_0().flex().flex_col().child(head).child(list.test_support()).into_any_element()
     }
 
-    fn crew_logo(&self, r: &backspace_core::chat::Route, pal: &'static Palette) -> AnyElement {
+    pub(super) fn crew_logo(&self, r: &backspace_core::chat::Route, pal: &'static Palette) -> AnyElement {
         match logos::route_mark(&r.provider, r.model.as_deref()).and_then(|n| logos::image(n, &pal.fg.to_hex())) {
             Some(m) => img(m).size(px(14.)).flex_none().into_any_element(),
             None => glyph("message-square", 13., c(pal.fg3)).into_any_element(),
@@ -827,7 +893,8 @@ impl Cauldron {
         let (fg, fg3) = (c(pal.fg), c(pal.fg3));
         let fits = (((r.w - 34.0) / (118.0 + GAP)).floor().max(2.0) as usize).min(6);
         let bunny = self.bunny_now();
-        let chats = bunny.as_ref().map(|k| Self::main_first(&k.chats)).unwrap_or_default();
+        // A project not started yet has no other chats to show.
+        let chats = bunny.as_ref().filter(|_| !self.crew_hiring()).map(|k| Self::main_first(&k.chats)).unwrap_or_default();
         let fresh = self.open.is_none();
         let room = if fresh { fits.saturating_sub(1) } else { fits };
         let mut shown: Vec<&ThreadInfo> = chats.iter().copied().take(room.min(4)).collect();
@@ -884,7 +951,7 @@ impl Cauldron {
             );
         }
         if fresh {
-            row = row.child(pill(("tab", 99), true).aria_label("New chat").child(glyph("sparkles", 13., fg3)).child("New chat").test_support());
+            row = row.child(pill(("tab", 99), true).aria_label("New chat").child(glyph(if self.crew_hiring() { "folder-plus" } else { "sparkles" }, 13., fg3)).child(if self.crew_hiring() { "New project" } else { "New chat" }).test_support());
         }
         let mut add = round("tab-add", "plus", "New chat with this bunny", pal)
             .relative()
@@ -916,11 +983,12 @@ impl Cauldron {
     pub(super) fn crew_notch(&self, w: f32, pal: &'static Palette) -> AnyElement {
         let (fg2, fg3) = (c(pal.fg2), c(pal.fg3));
         let item = |icon: &'static str, text: String| div().flex().flex_none().items_center().gap(px(6.)).child(mark(icon, 13., ca(pal.fg3, 0.7))).child(text);
-        let folder = self.thread.as_ref().map_or_else(|| self.start.folder.clone(), |t| t.project.clone()).map_or_else(|| "Workspace".to_string(), |p| leaf(&p));
+        let folder = self.thread.as_ref().map_or_else(|| self.start.folder.clone(), |t| t.project.clone()).filter(|p| self.crew.home.as_ref() != Some(p)).map_or_else(|| "Workspace".to_string(), |p| leaf(&p));
         let machine = if self.thread.is_none() && self.start.machine > 0 { self.start.machines.get(self.start.machine - 1).map_or_else(String::new, |m| m.name.clone()) } else { "This machine".into() };
-        let col = self.crew_col(w);
+        let fresh = self.open.is_none();
+        let col = self.notch_w(w);
         let mut left = div().id("crew-usage").flex().items_center().gap(px(10.)).mr(px(metric::TOOLS_W + 10.0));
-        if col > 560.0 {
+        if fresh || col > 560.0 {
             let now = backspace_core::chat::now_ms() / 1000;
             for (name, pct, resets) in self.usage_left().into_iter().take(2) {
                 // When the window starts over, as in the reference; the account's name when that is not known.
@@ -958,8 +1026,7 @@ impl Cauldron {
                     .text_size(px(12.5))
                     .text_color(fg3)
                     .font_features(tnum())
-                    .child(item("bs/screen.svg", machine))
-                    .child(item("bs/dir.svg", folder))
+                    .when(!fresh, |d| d.child(item("bs/screen.svg", machine)).child(item("bs/dir.svg", folder)))
                     .child(div().flex_1())
                     .child(left),
             )
@@ -968,7 +1035,7 @@ impl Cauldron {
 
     /// The bunny's name, tiled on a slant and all but gone, in the card's two top corners.
     pub(super) fn crew_ghost(&self, w: f32, pal: &'static Palette) -> AnyElement {
-        let name = self.bunny_now().map_or_else(String::new, |k| k.name.to_uppercase());
+        let name = if self.crew_hiring() { self.start.folder.as_deref().map_or_else(|| "NEW".into(), |p| leaf(p).to_uppercase()) } else { self.bunny_now().map_or_else(String::new, |k| k.name.to_uppercase()) };
         let [a, b] = ghost(&name, &pal.fg.to_hex());
         let pic = |i: Arc<Image>| img(i).size(px(260.));
         div()
@@ -1027,12 +1094,6 @@ impl Cauldron {
         let coat = self.bunny_now().map_or(0, |k| k.coat);
         let face = self.crew_face(t, cx);
         self.crew_sitter(coat, face, format!("bunny:{}:{up}", t.id), up, cx)
-    }
-
-    /// The new chat's bunny, over its box.
-    pub(super) fn crew_greeter(&self, typed: bool, cx: &mut Context<Self>) -> AnyElement {
-        let coat = self.bunny_now().map_or(0, |k| k.coat);
-        self.crew_sitter(coat, if typed { Face::Curious } else { Face::Calm }, format!("bunny:new:{coat}"), true, cx)
     }
 
     fn crew_sitter(&self, coat: usize, face: Face, key: String, up: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -1162,6 +1223,22 @@ impl Cauldron {
 pub(super) fn send_face(d: Stateful<Div>) -> Stateful<Div> {
     let glow = BoxShadow { color: c(Rgb::hex(0x5b86f5)).opacity(0.35), offset: point(px(0.), px(2.)), blur_radius: px(12.), spread_radius: px(0.), inset: false };
     d.size(px(30.)).rounded_full().bg(linear_gradient(180., linear_color_stop(c(Rgb::hex(0x9dbaff)), 0.), linear_color_stop(c(Rgb::hex(0x5b86f5)), 1.))).shadow(vec![glow])
+}
+
+/// The grey + at the start of a box's controls.
+pub(super) fn add_face(d: Stateful<Div>) -> Stateful<Div> {
+    d.size(px(26.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(linear_gradient(180., linear_color_stop(c(Rgb::hex(0xb9b9bc)), 0.), linear_color_stop(c(Rgb::hex(0x8a8a8e)), 1.)))
+        .border_2()
+        .border_color(ca(Rgb::hex(0x000000), 0.35))
+        .cursor_pointer()
+        .pressed()
+        .child(glyph("plus", 14., c(Rgb::hex(0x141414))))
 }
 
 /// A bubble's face: a bunny's words, or yours.

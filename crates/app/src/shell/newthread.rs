@@ -133,7 +133,7 @@ pub(super) fn body_line(pal: &Palette, focused: bool) -> Hsla {
     }
 }
 
-const PLACEHOLDER: &str = "Describe a task, a bug or an idea…";
+pub(super) const PLACEHOLDER: &str = "Describe a task, a bug or an idea…";
 /// Plan mode's placeholders: nothing is edited until the plan is approved.
 pub(super) const PLAN_PLACEHOLDER: &str = "Describe what to plan. Nothing is edited until you approve the plan.";
 pub(super) const REPLY_PLACEHOLDER: &str = "Reply, @ for files, / for commands";
@@ -179,6 +179,7 @@ impl Cauldron {
         self.familiar = None;
         self.start.familiar = false;
         self.start.captain = None;
+        self.crew.hire = false;
         self.coordinator = None;
         self.agents.clear();
         self.idle.clear();
@@ -210,7 +211,8 @@ impl Cauldron {
     /// names (`auto_folder`). None is a fresh folder in the Cauldron workspace.
     pub(super) fn start_folder(&self, text: &str) -> Option<String> {
         // A connected machine is sent only the text, so nothing is picked for it here.
-        if self.start.folder_forced || self.start.folder.is_some() || self.start.machine > 0 {
+        // Nor in the Crew look, where the bunny picked is the folder.
+        if self.crew.on || self.start.folder_forced || self.start.folder.is_some() || self.start.machine > 0 {
             return self.start.folder.clone();
         }
         auto_folder(text, &Prefs::load().projects)
@@ -314,9 +316,15 @@ impl Cauldron {
         }
         // The folder picked by hand, else the recent one the ask names; with neither, the stream
         // gets its own project folder in the Cauldron workspace.
-        let picked = self.start_folder(&text);
-        let project = picked.clone().or_else(|| Some(Prefs::new_stream_folder(&text).display().to_string()));
-        let t = chats.create_in(route, Scope { project: project.clone(), ..Scope::default() });
+        let (scope, made) = if self.crew.on {
+            self.crew_scope(&text)
+        } else {
+            let picked = self.start_folder(&text);
+            let made = picked.is_none();
+            (Scope { project: picked.or_else(|| Some(Prefs::new_stream_folder(&text).display().to_string())), ..Scope::default() }, made)
+        };
+        let project = scope.project.clone();
+        let t = chats.create_in(route, scope);
         let sent = (|| {
             use base64::Engine;
             let atts = files.iter().map(|(name, b)| chats.attach(&t.id, name, mime(name), &base64::engine::general_purpose::STANDARD.encode(b))).collect::<anyhow::Result<Vec<_>>>()?;
@@ -325,7 +333,7 @@ impl Cauldron {
         if let Err(e) = sent {
             let _ = chats.delete(&t.id);
             // The folder made for it, still empty, goes too.
-            if picked.is_none() {
+            if made {
                 if let Some(p) = &project {
                     let _ = std::fs::remove_dir(p);
                 }
@@ -484,7 +492,6 @@ impl Cauldron {
         // The card (Charles, 9 Dec, after a reference shot): a header with the mode's status and
         // where it runs, the editor in large type, then one bar with +, the mode, the model and
         // effort, and on the right Ask first, voice and Send.
-        let mode_btn = self.mode_pill("nt-mode", pal, cx);
         let effort_dd = dd("nt-effort")
             .relative()
             .h(px(28.))
@@ -493,8 +500,10 @@ impl Cauldron {
             .text_color(fg3)
             .aria_label(effort_label.clone())
             .aria_expanded(self.start.route_menu == Some(super::subs::PickFor::New) && self.start.effort_open)
-            .child(effort_label.trim_start_matches("Effort: ").to_string())
-            .child(glyph("chevron-down", 13., fg3))
+            .map(|d| {
+                let word = effort_label.trim_start_matches("Effort: ");
+                if self.crew.on { d.pr(px(9.)).font_family(super::crew::PIXEL).text_size(px(12.)).child(word.to_uppercase()) } else { d.child(word.to_string()).child(glyph("chevron-down", 13., fg3)) }
+            })
             // The chip drops the card out with the effort slider in it (Charles, 9 Dec); from the
             // model picker it switches the card over, and on the slider it folds it.
             .on_click(cx.listener(|this, _, _, cx| {
@@ -509,37 +518,37 @@ impl Cauldron {
                 cx.notify();
             }))
             .test_support();
-        let tools = div()
+        let narrow = self.crew.on && self.thread_box.get().0 < 520.0;
+        let add_menu = |d: gpui::Stateful<Div>, cx: &mut Context<Self>| {
+            d.aria_label("Add")
+                .aria_expanded(self.start.plus_menu)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.start.plus_menu = !this.start.plus_menu;
+                    this.start.menu = false;
+                    this.start.folder_menu = false;
+                    cx.notify();
+                }))
+                .when(self.start.plus_menu, |d| d.child(deferred(div().absolute().top(px(32.)).left_0().child(self.plus_menu(pal, cx))).with_priority(2)))
+        };
+        let tools = if self.crew.on {
+            let add = add_menu(super::crew::add_face(div().id("add-file").relative()), cx).test_support().into_any_element();
+            let action = if has_text { start_btn.into_any_element() } else { voice.into_any_element() };
+            div().id("nt-bar").child(self.crew_new_row(add, effort_dd.into_any_element(), action, narrow, pal, cx)).test_support()
+        } else {
+            div()
             .id("nt-bar")
             .flex()
             .items_center()
             .gap(px(6.))
-            .child(
-                dd("add-file")
-                    .relative()
-                    .w(px(28.))
-                    .h(px(28.))
-                    .justify_center()
-                    .px_0()
-                    .aria_label("Add")
-                    .aria_expanded(self.start.plus_menu)
-                    .child(glyph("plus", 17., fg2))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.start.plus_menu = !this.start.plus_menu;
-                        this.start.menu = false;
-                        this.start.folder_menu = false;
-                        cx.notify();
-                    }))
-                    .when(self.start.plus_menu, |d| d.child(deferred(div().absolute().top(px(32.)).left_0().child(self.plus_menu(pal, cx))).with_priority(2)))
-                    .test_support(),
-            )
-            .child(mode_btn)
+            .child(add_menu(dd("add-file").relative().w(px(28.)).h(px(28.)).justify_center().px_0().child(glyph("plus", 17., fg2)), cx).test_support())
+            .child(self.mode_pill("nt-mode", pal, cx))
             .child(div().flex().items_center().min_w_0().flex_shrink(1.).child(self.route_chip("nt-model", super::subs::PickFor::New, self.start.route.as_ref(), pal, cx)).child(effort_dd))
             .child(div().flex_1())
             .child(self.trust_chip("nt-trust", pal, cx))
             .child(voice)
             .when(has_text, |d| d.child(start_btn))
-            .test_support();
+            .test_support()
+        };
 
         // The shell's header (Tuff UI's ShellHeader): a grid mark and "Looking at" the workspace.
         // With nothing picked by hand it follows the ask (`auto_folder`); a click forces one.
@@ -565,8 +574,8 @@ impl Cauldron {
             .aria_label(folder_name.clone())
             .aria_description(if auto { "Picked from what you type; click to choose" } else { "Chosen by hand" })
             .aria_expanded(self.start.folder_menu)
-            .child(div().flex_none().text_color(fg3).child("Looking at"))
-            .child(div().min_w_0().truncate().text_color(fg).child(folder_name))
+            .map(|d| if self.crew.on { d.h(px(24.)).ml_0().px(px(8.)).text_size(px(12.)).child(glyph("folder", 13., fg3)) } else { d.child(div().flex_none().text_color(fg3).child("Looking at")) })
+            .child(div().min_w_0().truncate().text_color(if self.crew.on { fg2 } else { fg }).child(folder_name))
             .child(glyph("chevron-down", 12., fg3))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.start.folder_menu = !this.start.folder_menu;
@@ -576,6 +585,22 @@ impl Cauldron {
             }))
             .when(self.start.folder_menu, |d| d.child(deferred(div().absolute().top(px(30.)).left_0().child(self.folder_menu(None, pal, cx))).with_priority(2)))
             .test_support();
+        // In the Crew look where it runs is a line under the box, not a header; a new project's folder
+        // is asked in the box itself.
+        let mut folder = Some(folder);
+        let place = self.crew.on.then(|| {
+            div()
+                .id("crew-place")
+                .mt(px(9.))
+                .mx(px(4.))
+                .flex()
+                .items_center()
+                .child(self.machine_chip(pal, cx))
+                .children(folder.take().filter(|_| !self.crew_hiring()))
+                .child(div().flex_1())
+                .when(!narrow, |d| d.child(div().flex_none().pr(px(8.)).text_size(px(12.)).text_color(ca(pal.fg3, 0.75)).child("Enter sends \u{b7} Shift Enter for a new line")))
+                .test_support()
+        });
         let head = div()
             .id("nt-head")
             .h(px(38.))
@@ -586,7 +611,7 @@ impl Cauldron {
             .pl(px(12.))
             .pr(px(4.))
             .child(grid_mark(fg2))
-            .child(folder)
+            .children(folder)
             .when(auto && shown.is_some(), |d| d.child(div().flex_none().text_size(px(11.)).text_color(fg3).child("auto")))
             .child(div().flex_1())
             .child(self.machine_chip(pal, cx))
@@ -594,7 +619,31 @@ impl Cauldron {
 
         // The panel set into the shell (Tuff UI's Panel): the editor in large type, then the bar.
         let panel_edge = if focused { body_line(pal, true) } else if self.plan { c(pal.accent) } else { gpui::transparent_black() };
-        let nt_box = div()
+        let words = |d: gpui::Stateful<Div>| {
+            let input = input.clone();
+            // The editor is one line until it grows: a click on the empty panel under it still puts
+            // the caret in it.
+            d.id("nt-input").flex_1().text_color(c(pal.fg)).cursor_text().on_click(move |_, window, cx| {
+                let f = input.read(cx).focus_handle(cx);
+                window.focus(&f, cx);
+            })
+        };
+        let nt_box = if self.crew.on {
+            div()
+                .id("nt-box")
+                .flex()
+                .flex_col()
+                .min_h(px(112.))
+                .px(px(14.))
+                .pt(px(13.))
+                .pb(px(12.))
+                .children(self.crew_folders(pal, cx))
+                // The editor pads itself by 10px; pulled back, its words line up with the controls.
+                .child(words(div().id("nt-input")).mx(px(-10.)).mt(px(-6.)).child(Textarea::new(&input).appearance(false).text_size(px(15.)).line_height(px(23.))).test_support())
+                .child(tools)
+                .test_support()
+        } else {
+            div()
             .id("nt-box")
             .flex()
             .flex_col()
@@ -605,32 +654,24 @@ impl Cauldron {
             .bg(super::well_fill(self.painting, pal, super::backdrop::GLASS_COMPOSER))
             .shadow(super::lift(super::Lift::Well, pal))
             .child(
-                div()
-                    .id("nt-input")
-                    .flex_1()
+                words(div().id("nt-input"))
                     .pt(px(10.))
                     .px(px(4.))
-                    .text_color(c(pal.fg))
-                    .cursor_text()
-                    // The editor is one line until it grows: a click on the empty panel under it still
-                    // puts the caret in it.
-                    .on_click({
-                        let input = input.clone();
-                        move |_, window, cx| {
-                            let f = input.read(cx).focus_handle(cx);
-                            window.focus(&f, cx);
-                        }
-                    })
                     .child(Textarea::new(&input).appearance(false).text_size(px(17.)).line_height(px(26.)))
                     .test_support(),
             )
             .child(div().pl(px(8.)).pr(px(8.)).pb(px(8.)).pt(px(4.)).child(tools))
-            .test_support();
+            .test_support()
+        };
         // What the box says under it: why Start waits, a refusal, or a machine's answer.
         let line = |id: &'static str, text: String, col: Hsla| div().id(id).mt(px(10.)).px(px(6.)).text_size(px(12.)).line_height(px(17.)).text_color(col).aria_label(text.clone()).child(text).test_support();
         // The bunny, plain, above the box in place of a question (Charles, 10 Dec); the
         // question stays as what it says to a screen reader. Chat or Canvas is the stream
         // header's switch once the stream runs.
+        let crew = self.crew.on;
+        let vh = f32::from(window.viewport_size().height);
+        // The column's width: the card's, which the last frame measured (`fit` keeps only heights).
+        let col_w = BOX_W.min(self.thread_box.get().0 - 48.0).max(260.0);
         let heading_text = if self.start.familiar { "What should a mission take on?" } else { "What should Cauldron work on?" };
         let heading = div()
             .id("nt-heading")
@@ -639,7 +680,7 @@ impl Cauldron {
             .justify_center()
             .aria_label(heading_text)
             // Quiet, not white (Charles, 10 Dec: "lighter, it's glaring").
-            .map(|d| if self.crew.on { d.pb(px(0.)).child(self.crew_greeter(has_text, cx)) } else { d.child(self.plain_mark(64., pal.fg).opacity(0.22)) })
+            .map(|d| if self.crew.on { d.pb(px(0.)).child(self.crew_lineup(col_w, vh, has_text, pal, cx)) } else { d.child(self.plain_mark(64., pal.fg).opacity(0.22)) })
             .test_support();
         let tray_open = self.start.route_menu == Some(super::subs::PickFor::New);
         let stacked = super::subs::tray_stacked();
@@ -721,9 +762,13 @@ impl Cauldron {
                 .into_any_element()
         });
         let fit = self.start.fit.clone();
-        let front = glass(div().id("nt-front").relative().flex().flex_col())
-            .child(dots())
-            .child(head)
+        // The Crew's box is the one its chats have, standing free: one flat card with a line round it.
+        let front = if crew {
+            div().id("nt-front").relative().flex().flex_col().rounded(px(15.)).bg(c(if pal.panel.0 < 0x80 { pal.card } else { pal.panel })).border_1().border_color(if self.plan { c(pal.accent) } else { ca(pal.fg, if focused { 0.15 } else { 0.09 }) })
+        } else {
+            glass(div().id("nt-front").relative().flex().flex_col()).child(dots()).child(head)
+        };
+        let front = front
             .when_some(self.files_tray(pal, cx), |d, t| d.child(t))
             .child(nt_box)
             .children(drawer)
@@ -739,7 +784,7 @@ impl Cauldron {
         let give = (h - 2.0 * over).max(0.0);
         let nt_stack = nt_stack.flex_col().child(front).mb(px(-give)).test_support().into_any_element();
         let mut wrap = div().w_full().max_w(px(BOX_W)).flex().flex_col().child(heading).child(nt_stack);
-        let mut under = div().flex().flex_col().when(tray_open, |d| d.invisible());
+        let mut under = div().flex().flex_col().when(tray_open, |d| d.invisible()).children(place);
         if let Some(e) = &self.start.error {
             under = under.child(line("start-error", e.clone(), c(pal.bad)));
         } else if let Some(n) = &self.start.note {
@@ -761,7 +806,7 @@ impl Cauldron {
             under = under.child(line("start-why", why, if bad { c(pal.bad) } else { fg3 }));
         }
         // The board's usage badges under the box; nothing while core has no usage.
-        if let Some(b) = self.usage_badges(pal) {
+        if let Some(b) = self.usage_badges(pal).filter(|_| !crew) {
             under = under.child(b.px(px(2.)));
         }
         wrap = wrap.child(under);

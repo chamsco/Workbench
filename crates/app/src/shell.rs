@@ -31,6 +31,8 @@ mod automations;
 mod captain;
 mod crashcard;
 pub(crate) mod crew;
+mod crewnew;
+mod crewrail;
 mod slash;
 mod plan;
 mod queue;
@@ -2358,7 +2360,7 @@ impl Render for Cauldron {
         let reduce = cx.reduce_motion();
         self.mark_clock(reduce, cx);
         // The folded sidebar's band pushes the card over instead of covering it; the push eases.
-        let push_to = if self.indent && !self.sidebar_open && self.settings.is_none() { indent_w(plat) + metric::GAP } else { 0.0 };
+        let push_to = if self.indent && !self.sidebar_open && !self.crew.on && self.settings.is_none() { indent_w(plat) + metric::GAP } else { 0.0 };
         let push = {
             let (from, t0) = self.indent_run;
             let shown = crate::motion::ease_between(from, self.indent_to, t0, now, if reduce { 0 } else { INDENT_MS });
@@ -2374,9 +2376,11 @@ impl Render for Cauldron {
             p
         };
         // The Crew toolbar needs a little more than the least the other looks take.
-        let side_w = if self.crew.on && self.sidebar_w >= metric::SIDEBAR_MIN_W { self.sidebar_w.max(crew::SIDE_MIN) } else { self.sidebar_w };
+        // Folded, its sidebar is the rail (crewrail.rs), so it is always laid out.
+        let side_w = if self.crew.on && !self.sidebar_open { 0.0 } else if self.crew.on && self.sidebar_w >= metric::SIDEBAR_MIN_W { self.sidebar_w.max(crew::SIDE_MIN) } else { self.sidebar_w };
+        let laid = ShellState { sidebar_open: want.sidebar_open || self.crew.on, ..want };
         let side = layout::Sidebar { w: side_w, push, support: self.support_w };
-        let (mut s, mut moving) = self.motion.frame(want, Frame::at_rest(&layout::solve_at(w, h, want, plat, side)), now, reduce);
+        let (mut s, mut moving) = self.motion.frame(want, Frame::at_rest(&layout::solve_at(w, h, laid, plat, side)), now, reduce);
         moving |= self.indent_run.1.is_some();
         if self.crew.on {
             self.crew_tick(cx);
@@ -2495,6 +2499,7 @@ impl Render for Cauldron {
         }
         self.ensure_term_input(window, cx);
         self.ensure_start(window, cx);
+        self.crew_says(window, cx);
         // Keys reach the shell's actions from any focused element inside it; with nothing focused
         // the shell itself takes the focus, so the shortcuts still work.
         let root_focus = self.root_focus.get_or_insert_with(|| cx.focus_handle()).clone();
@@ -2598,7 +2603,7 @@ impl Render for Cauldron {
         // The floating sidebar is drawn after the stream card, which runs under it.
         let side_float = self.look_side && s.sidebar.is_some_and(|sp| sp.rect.w >= metric::SIDEBAR_MIN_W);
         let mut after_main: Vec<AnyElement> = Vec::new();
-        if let Some(sp) = s.sidebar.filter(|sp| sp.alpha >= 1.0) {
+        if let Some(sp) = s.sidebar.filter(|sp| sp.alpha >= 1.0 && !(self.crew.on && !self.sidebar_open)) {
             // The sidebar's right edge drags its width (Charles, 22 Nov), in the gap before the card.
             let edge = (
                 div()
@@ -2627,7 +2632,12 @@ impl Render for Cauldron {
         // The skinny rail: the sidebar at its narrowest, icons only (rail.rs).
         if let Some(sp) = s.sidebar.filter(|sp| sp.rect.w < metric::SIDEBAR_MIN_W) {
             let host = pane("sidebar", sp.rect).opacity(sp.alpha).overflow_hidden();
-            root = root.child(self.rail_children(host, sp.rect.w, sp.rect.h, -sp.rect.y, false, plat, pal, accent, cx).test_support());
+            root = if self.crew.on {
+                let rail = self.crew_rail(s.lights.is_some(), now, reduce, pal, window, cx);
+                root.child(host.child(rail).test_support())
+            } else {
+                root.child(self.rail_children(host, sp.rect.w, sp.rect.h, -sp.rect.y, false, plat, pal, accent, cx).test_support())
+            };
         }
         if let Some(sp) = s.sidebar.filter(|sp| sp.rect.w >= metric::SIDEBAR_MIN_W) {
             // The apps row (20 Nov): above New stream, each app its own button with its own fill and
@@ -3459,7 +3469,7 @@ impl Render for Cauldron {
         }
         // ---- search, in the sidebar's top row beside the sidebar button (the board's `.brand`)
         // On Windows the search button lives in the top bar and stay with it when the sidebar folds.
-        if let Some(alpha) = s.sidebar.map(|sb| sb.alpha).or((plat == Platform::Windows).then_some(1.0)).filter(|_| !crew || s.sidebar.is_none_or(|p| p.rect.w < metric::SIDEBAR_MIN_W)) {
+        if let Some(alpha) = s.sidebar.map(|sb| sb.alpha).or((plat == Platform::Windows).then_some(1.0)).filter(|_| !crew) {
             root = root.child(
                 pane("search-slot", s.search_button)
                     .opacity(alpha)
@@ -3475,7 +3485,9 @@ impl Render for Cauldron {
 
         // The usage ring's hover card, over the user row, touching it so the pointer can cross.
         if let (true, Some(sp)) = (self.usage_hover || self.usage_card_hover, s.sidebar) {
-            root = root.child(div().absolute().left(px(sp.rect.x + 6.0)).bottom(px(h - (sp.rect.y + sp.rect.h) + 36.0)).child(self.usage_card(pal, (sp.rect.w - 12.0).min(280.0), cx).test_support()));
+            // Beside the Crew's rail, which is too narrow to hold it.
+            let (ux, uw, up) = if crew && sp.rect.w < metric::SIDEBAR_MIN_W { (sp.rect.right() - 6.0, 280.0, 34.0) } else { (sp.rect.x + 6.0, (sp.rect.w - 12.0).min(280.0), 36.0) };
+            root = root.child(div().absolute().left(px(ux)).bottom(px(h - (sp.rect.y + sp.rect.h) + up)).child(self.usage_card(pal, uw, cx).test_support()));
         }
         // The version button's update card, above the user row, over every pane.
         if let (true, Some(sp)) = (self.update_open, s.sidebar) {
@@ -3493,11 +3505,14 @@ impl Render for Cauldron {
             pane("sbtn-slot", s.sidebar_button).child(
                 // occlude: buttons over a drag area stop the hit test, or Windows drags instead of clicking.
                 {
-                    let label = if self.sidebar_open { "Hide sidebar" } else { "Show sidebar" };
+                    let label = if self.sidebar_open && !(crew && self.sidebar_w < metric::SIDEBAR_MIN_W) { "Hide sidebar" } else { "Show sidebar" };
                     self.tipped("sbtn", icon_button("sbtn", "panel-left", label, pal, false), label, Side::Right, pal, cx)
                 }
                     .occlude()
                     .on_click(cx.listener(|this, _, _, cx| {
+                        if this.crew.on {
+                            return this.crew_fold(cx);
+                        }
                         this.sidebar_open = !this.sidebar_open;
                         cx.notify();
                     }))
