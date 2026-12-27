@@ -217,7 +217,7 @@ impl Cauldron {
                     let q = t.preview.lines().rev().map(str::trim).find(|l| l.ends_with('?')).unwrap_or("Asks you something").to_string();
                     q.rsplit_once(". ").map_or(q.clone(), |(_, l)| l.to_string())
                 }
-                Now::Failed => t.failed.clone().filter(|f| !f.trim().is_empty()).unwrap_or_else(|| "Failed".into()),
+                Now::Failed => t.failed.as_deref().filter(|f| !f.trim().is_empty()).map_or_else(|| "Failed".into(), |f| super::thread::failure(f).reason),
                 Now::Finished => "Finished".into(),
                 Now::Working => self.crew.doing.get(&t.id).cloned().unwrap_or_else(|| "Working".into()),
             };

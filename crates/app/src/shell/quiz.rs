@@ -38,7 +38,9 @@ pub(crate) struct Peek {
     /// You started answering: only a click outside closes it.
     held: bool,
     pub(super) quiz: std::collections::HashMap<String, Quiz>,
-    error: Option<String>,
+    pub(super) error: Option<String>,
+    /// The reply whose questions you put aside to write a message instead.
+    pub(super) free: Option<String>,
 }
 
 /// What it last said, without its question block and marks.
@@ -81,7 +83,7 @@ impl Cauldron {
         self.crew.ask.quiz.insert(chat.to_string(), Quiz { msg: m.id.clone(), picks: vec![Default::default(); qs.len()], qs, plain, step: 0, notes });
     }
 
-    fn quiz_focus(&self, chat: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn quiz_focus(&self, chat: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((st, _)) = self.crew.ask.quiz.get(chat).and_then(|q| q.notes.get(q.step)) {
             st.read(cx).focus_handle(cx).focus(window, cx);
         }
@@ -271,7 +273,7 @@ impl Cauldron {
             _ => (c(Rgb::hex(GREEN)), "Finished"),
         };
         let says = match &info.failed {
-            Some(f) if !f.trim().is_empty() => f.clone(),
+            Some(f) if !f.trim().is_empty() => super::thread::failure(f).reason,
             _ => words(&t),
         };
         let (go, dock) = (id.clone(), id.clone());

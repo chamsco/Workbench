@@ -1296,7 +1296,7 @@ impl Cauldron {
             .max_w(px(thread::REPLY_W))
             .mx_auto()
             .aria_label(format!("Message {}", self.bunny_now().map_or_else(String::new, |k| k.name)))
-            .children(self.queue_el(t, pal, cx))
+            .children(self.queue_slip(t, pal, cx))
             .children(self.crew_quote(pal, cx))
             .child(inner.test_support())
     }

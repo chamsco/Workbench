@@ -66,14 +66,14 @@ pub(crate) fn message(picked: &[&Next]) -> String {
 }
 
 impl Cauldron {
-    fn done_state(&mut self, msg: &str) -> &mut DoneState {
+    pub(super) fn done_state(&mut self, msg: &str) -> &mut DoneState {
         if self.done_card.msg != msg {
             self.done_card = DoneState { msg: msg.to_string(), ..Default::default() };
         }
         &mut self.done_card
     }
 
-    fn done_continue(&mut self, msg: String, items: Vec<Next>, cx: &mut Context<Self>) {
+    pub(super) fn done_continue(&mut self, msg: String, items: Vec<Next>, cx: &mut Context<Self>) {
         let (Some(id), Some((_, chats))) = (self.open.clone(), self.core.as_ref()) else { return };
         let chats = chats.clone();
         let st = self.done_state(&msg);
@@ -92,7 +92,7 @@ impl Cauldron {
         cx.notify();
     }
 
-    fn done_archive(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn done_archive(&mut self, cx: &mut Context<Self>) {
         let (Some(id), Some((_, chats))) = (self.open.clone(), self.core.as_ref()) else { return };
         let _ = chats.archive(&id, true);
         self.close_open_stream();

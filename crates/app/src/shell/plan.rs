@@ -144,7 +144,9 @@ impl Cauldron {
         // The chat box's own surface and width (Charles, 10 Dec: the plan ran the whole card wide
         // on the old look): the shell's face and lift, with the steps set into a panel like the
         // editor's when it opens.
-        let mut panel = div()
+        // The bunnies' look has it stand on the box with the rest (slips.rs).
+        let plain = self.crew.on;
+        let mut panel = if plain { super::slips::slip("plan", pal).p(px(0.)).child(head) } else { div()
             .id("plan")
             .flex_none()
             .flex()
@@ -156,7 +158,7 @@ impl Cauldron {
             .shadow(super::lift(super::Lift::Button, pal))
             .rounded(px(super::newthread::CARD_R))
             .px(px(6.))
-            .child(head);
+            .child(head) };
         if !open {
             return Some(panel.test_support().into_any_element());
         }
@@ -248,8 +250,7 @@ impl Cauldron {
             .flex_col()
             .pt(px(6.))
             .rounded(px(super::newthread::PANEL_R))
-            .bg(super::well_fill(self.painting, pal, super::backdrop::GLASS_COMPOSER))
-            .shadow(super::lift(super::Lift::Well, pal))
+            .when(!plain, |d| d.bg(super::well_fill(self.painting, pal, super::backdrop::GLASS_COMPOSER)).shadow(super::lift(super::Lift::Well, pal)))
             .child(list)
             .child(div().px(px(12.)).pb(px(8.)).text_size(px(11.)).text_color(fg3).child(note));
         panel = panel.pb(px(6.)).child(well.test_support());

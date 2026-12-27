@@ -36,6 +36,7 @@ mod crewrail;
 mod crewside;
 mod crews;
 mod slash;
+mod slips;
 mod plan;
 mod queue;
 mod quiz;

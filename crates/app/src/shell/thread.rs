@@ -1480,7 +1480,7 @@ impl Cauldron {
                 say = say.child(status_line(i, label, false, None, now_ms, cx.reduce_motion(), pal));
             }
             if let Some(e) = &l.error {
-                say = say.child(self.failure_card(i, &l.id, e, i == last, &t.id, pal, cx));
+                say = say.child(if self.crew.on { self.stop_line(i, &l.id, e, i == last, pal, cx) } else { self.failure_card(i, &l.id, e, i == last, &t.id, pal, cx) });
             }
             // The reply's foot: Copy (its whole Markdown, Charles 22 Nov), then who wrote it and the cost.
             let whole = l.text.clone();
@@ -1758,10 +1758,10 @@ impl Cauldron {
                         d.child(div().id("composer-fade").absolute().left_0().right_0().top(px(-40.)).h(px(40.)).bg(linear_gradient(180., linear_color_stop(bg.opacity(0.), 0.), linear_color_stop(bg, 1.))).test_support())
                     })
                     // The plan sits on the box, over where it runs (Charles, 22 Nov).
-                    .children(self.ask_el(t, pal, cx))
-                    .children(self.done_el(t, pal, cx))
-                    .children(self.plan_el(t, pal, cx))
-                    .child(composer.test_support())
+                    .when(!self.crew.on, |d| d.children(self.ask_el(t, pal, cx)).children(self.done_el(t, pal, cx)).children(self.plan_el(t, pal, cx)))
+                    // The bunnies' look says it all in one slip on the box (slips.rs).
+                    .when(self.crew.on, |d| d.children(self.box_top(t, pal, cx)))
+                    .when(!self.asks_in_box(t), |d| d.child(composer.test_support()))
                     .when(bunny && !short, |d| {
                         d.child(div().absolute().right(px(side + 14.)).bottom(relative(1.)).child(self.crew_bunny(t, at_bottom, cx)))
                     }),

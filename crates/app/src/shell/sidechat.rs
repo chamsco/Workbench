@@ -227,6 +227,14 @@ impl Cauldron {
                 }
             }));
         }
+        // The open chat's questions stand in its box (slips.rs), ready to type an answer.
+        if let Some(t) = self.thread.as_ref().filter(|t| self.crew.on && super::askcard::card_for(t).is_some()) {
+            let (id, new) = (t.id.clone(), !self.crew.ask.quiz.contains_key(&t.id));
+            self.quiz_ready(&id, window, cx);
+            if new && !self.paged() && self.settings.is_none() {
+                self.quiz_focus(&id, window, cx);
+            }
+        }
         if !self.dock_on() {
             return;
         }
@@ -489,7 +497,17 @@ impl Cauldron {
                         body = body.child(self.md_sized(&text, &format!("dock-{}", m.id), None, (13., 20.), pal, cx));
                     }
                     if m.status == Status::Error {
-                        body = body.child(div().text_size(px(12.5)).line_height(px(18.)).text_color(c(pal.bad)).child(m.error.clone().unwrap_or_else(|| "It stopped with an error.".into())));
+                        body = body.child(div().text_size(px(12.5)).line_height(px(18.)).text_color(c(pal.bad)).child(super::thread::failure(m.error.as_deref().unwrap_or("It stopped with an error.")).reason));
+                        if t.messages.last().is_some_and(|l| l.id == m.id) {
+                            let id = t.id.clone();
+                            body = body.child(div().flex().child(super::pagekit::action("dock-retry", "refresh-cw", "Try again", false, pal).on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(Err(e)) = this.core.as_ref().map(|(_, ch)| ch.clone().retry(&id, this.mode_ctx())) {
+                                    this.crew.dock.error = Some(e.to_string());
+                                }
+                                this.refresh();
+                                cx.notify();
+                            })).test_support()));
+                        }
                     }
                 }
                 let state = Now::of(info, now);

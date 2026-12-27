@@ -61,7 +61,7 @@ impl Cauldron {
     }
 
     /// Steer: stop the turn in progress and send queued message `i` in its place.
-    fn steer_now(&mut self, id: &str, i: usize) {
+    pub(super) fn steer_now(&mut self, id: &str, i: usize) {
         let Some(q) = self.queued.get_mut(id).filter(|q| i < q.len()).map(|q| q.remove(i)) else { return };
         self.queue_paused.remove(id);
         if let Some((_, chats)) = self.core.as_ref() {
@@ -79,7 +79,7 @@ impl Cauldron {
     }
 
     /// Takes queued message `i` back into the box to change it; whatever was typed stays after it.
-    fn edit_queued(&mut self, id: &str, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn edit_queued(&mut self, id: &str, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(q) = self.queued.get_mut(id).filter(|q| i < q.len()).map(|q| q.remove(i)) else { return };
         self.queued.retain(|_, q| !q.is_empty());
         self.reply_files.extend(q.files);
@@ -91,6 +91,13 @@ impl Cauldron {
                 s.focus(window, cx);
             });
         }
+    }
+
+    pub(super) fn unqueue(&mut self, id: &str, i: usize) {
+        if let Some(q) = self.queued.get_mut(id).filter(|q| i < q.len()) {
+            q.remove(i);
+        }
+        self.queued.retain(|_, q| !q.is_empty());
     }
 
     /// The notch on top of the chat box: one row per queued message, with Send now (steer), edit
@@ -154,10 +161,7 @@ impl Cauldron {
                         cx.notify();
                     })).test_support())
                     .child(btn(("queued-remove", i), "x", "Remove from the queue").on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(q) = this.queued.get_mut(&rid).filter(|q| i < q.len()) {
-                            q.remove(i);
-                        }
-                        this.queued.retain(|_, q| !q.is_empty());
+                        this.unqueue(&rid, i);
                         cx.notify();
                     })).test_support())
                     .test_support(),
