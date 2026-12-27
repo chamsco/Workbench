@@ -324,7 +324,7 @@ impl Cauldron {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(px(radius::PANEL))
+            .rounded(px(if self.crew.on { super::crew::CARD_R } else { radius::PANEL }))
             .bg(super::backdrop::surface(self.painting, pal.panel, super::backdrop::GLASS_TERM))
             .border_1()
             .border_color(c(pal.line))

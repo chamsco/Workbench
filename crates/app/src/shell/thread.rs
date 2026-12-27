@@ -1226,7 +1226,7 @@ impl Cauldron {
         let (bw, bh) = self.thread_box.get();
         let narrow = bw > 0.0 && bw < 360.0;
         // The Crew's big bunny, where the newest reply can leave it room.
-        let bunny = self.crew.on && bw >= 480.0;
+        let bunny = self.crew.on && bw >= 480.0 && !(bh > 0.0 && bh < 440.0);
         let beside = (bw - 36.0).min(REPLY_W) - super::crew::BUNNY - 22.0;
         let short = bh > 0.0 && bh < 260.0;
         let tiny = bh > 0.0 && bh < 160.0;

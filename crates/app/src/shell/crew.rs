@@ -23,6 +23,9 @@ pub(super) const SIDE_MIN: f32 = 300.0;
 /// The big bunny's square, and the room under it the transcript's last reply keeps.
 /// How far each card under a closed bunny shows.
 const PEEK: f32 = 7.0;
+/// The frame showing right of the card and under it, and the card's corners.
+const INSET: f32 = 8.0;
+pub(super) const CARD_R: f32 = 12.0;
 /// The chat / canvas switch.
 pub(super) const VIEW_W: f32 = 66.0;
 pub(super) const BUNNY: f32 = 136.0;
@@ -48,7 +51,7 @@ pub(crate) const DARK: Palette = Palette {
     bg: Rgb::hex(0x050505),
     frame: Rgb::hex(0x050505),
     card: Rgb::hex(0x171717),
-    panel: Rgb::hex(0x0c0c0c),
+    panel: Rgb::hex(0x0f0f10),
     raised: Rgb::hex(0x222222),
     ..tokens::DARK
 };
@@ -296,17 +299,28 @@ impl Cauldron {
         }
     }
 
-    /// The solved panes, moved to where this look wants them: the card flush with the window's
-    /// edges under the tabs' row, and the sidebar's own buttons in its toolbar.
+    /// The solved panes, moved to where this look wants them: the card under the tabs' row, a little
+    /// in from the window's right and bottom edges (Charles, 27 Dec), and the sidebar's own buttons in its toolbar.
     pub(super) fn crew_frame(&self, s: &mut Frame, w: f32, h: f32) {
         let wide = s.sidebar.filter(|p| p.rect.w >= metric::SIDEBAR_MIN_W);
-        let right = if s.support.is_some() { s.main.right() } else { w };
-        let bottom = if s.dock.is_some() { s.main.bottom() } else { h };
-        let x = (s.main.x - if s.sidebar.is_some() { metric::GAP } else { metric::FRAME }).max(0.0);
+        // The side panel and the terminal keep the same gap: to the edges, and to the card.
+        if let Some(p) = &mut s.support {
+            p.rect.w -= INSET - metric::FRAME;
+            p.rect.h = p.rect.h.min(h - INSET - p.rect.y);
+        }
+        let right = s.support.map_or(w, |p| p.rect.x).min(w) - INSET;
+        let bottom = s.dock.map_or(h, |p| p.rect.y).min(h) - INSET;
+        // Beside the open sidebar the card touches it; with that folded away it has the same gap there.
+        let x = if wide.is_some() { (s.main.x - metric::GAP).max(0.0) } else { s.main.x.max(INSET) };
         s.main = Rect::new(x, 0.0, right - x, bottom);
         if let Some(p) = &mut s.sidebar {
             p.rect.y = 0.0;
             p.rect.h = h;
+        }
+        if let Some(p) = &mut s.dock {
+            p.rect.x = x;
+            p.rect.w = right - x;
+            p.rect.h -= INSET - metric::FRAME;
         }
         s.title = None;
         s.tabs.y = 6.0;
