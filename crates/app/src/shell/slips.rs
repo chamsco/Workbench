@@ -8,7 +8,7 @@
 use super::crewside::{said, AMBER, BLUE, GREEN, RED};
 use super::pagekit::action;
 use super::*;
-use backspace_core::chat::{Role, Status, Thread};
+use backspace_core::chat::{Asked, Role, Say, Status, Thread};
 use gpui_kit::prelude::FluentBuilder;
 
 /// How far the box's edges stand out past a slip's.
@@ -33,9 +33,66 @@ pub(super) fn slip(id: &'static str, pal: &'static Palette) -> Stateful<Div> {
 }
 
 /// The state's dot and its word.
-fn state(word: &'static str, tone: u32, pal: &'static Palette) -> Div {
+pub(super) fn state(word: &'static str, tone: u32, pal: &'static Palette) -> Div {
     let col = if tone == GREEN && pal.panel.0 < 0x80 { c(Rgb::hex(GREEN)) } else if tone == GREEN { c(pal.ok) } else { said(tone, pal) };
     div().flex_none().flex().items_center().gap(px(8.)).font_weight(FontWeight::MEDIUM).text_color(col).child(div().size(px(7.)).rounded_full().bg(col)).child(word)
+}
+
+/// The command an approval is about, or the tool's input when it is not a command.
+fn command(a: &Asked) -> String {
+    let v: serde_json::Value = serde_json::from_str(&a.input).unwrap_or_default();
+    v["command"].as_str().map(str::to_string).unwrap_or_else(|| a.input.clone())
+}
+
+/// "Wants to run pnpm deploy", for a line.
+pub(super) fn wants(a: &Asked) -> String {
+    if a.tool == "Bash" { format!("Wants to run {}", command(a).lines().next().unwrap_or_default()) } else { format!("Wants to use {}", a.tool) }
+}
+
+/// What a command does that is hard to take back, in plain words. A help to notice, not a check:
+/// a command without a line here is not thereby safe.
+fn risk(cmd: &str) -> Option<&'static str> {
+    let words: Vec<&str> = cmd.split(|ch: char| ch.is_whitespace() || matches!(ch, ';' | '|' | '&' | '(' | ')')).filter(|w| !w.is_empty()).collect();
+    let has = |w: &str| words.contains(&w);
+    let pair = |a: &str, b: &str| words.windows(2).any(|w| w[0] == a && w[1] == b);
+    if has("sudo") {
+        Some("Runs with administrator rights")
+    } else if ["rm", "rmdir", "del", "Remove-Item"].iter().any(|w| has(w)) || pair("git", "clean") {
+        Some("Deletes files")
+    } else if pair("git", "reset") && has("--hard") || pair("git", "checkout") && has("--") || pair("git", "restore") {
+        Some("Throws away changes that are not committed")
+    } else if pair("git", "push") {
+        Some(if has("--force") || has("-f") { "Rewrites what is on the remote" } else { "Sends commits to the remote" })
+    } else if has("publish") || has("deploy") {
+        Some("Makes something public")
+    } else if (has("curl") || has("wget") || has("iwr")) && (has("sh") || has("bash") || has("iex")) {
+        Some("Runs a script from the internet")
+    } else {
+        None
+    }
+}
+
+/// What a yes for the whole chat would cover, short enough for a button.
+fn always(rules: &[String]) -> Option<String> {
+    let one = match rules {
+        [] => return None,
+        [r] => r.strip_prefix("Bash(").and_then(|r| r.strip_suffix(')')).map(|r| r.trim_end_matches(":*").trim_end_matches(" *").to_string()),
+        _ => None,
+    };
+    Some(one.filter(|r| r.chars().count() <= 26).map_or_else(|| "Always in this chat".into(), |r| format!("Always allow {r}")))
+}
+
+/// The question a reply ends on, when it asks in plain words.
+pub(super) fn question(text: &str) -> Option<String> {
+    let l = text.trim_end().lines().rev().map(str::trim).find(|l| !l.is_empty())?.trim_end_matches(['*', '_']);
+    let from = l[..l.len().checked_sub(1)?].rfind(['.', '!', '?', ':']).filter(|i| l[i + 1..].starts_with([' ', '*'])).map_or(0, |i| i + 1);
+    l.ends_with('?').then(|| l[from..].trim_matches(['*', ' ']).to_string())
+}
+
+/// It can be answered with a yes or a no: it opens like one, and offers no other choice.
+fn yes_no(q: &str) -> bool {
+    let first = q.split_whitespace().next().unwrap_or("").to_lowercase();
+    !format!(" {} ", q.to_lowercase()).contains(" or ") && !q.to_lowercase().contains(" ou ") && ["should", "shall", "do", "does", "is", "are", "can", "could", "would", "will", "want", "ready", "ok", "okay", "may"].contains(&first.as_str())
 }
 
 /// The failed reply a slip speaks for: the last one, unless you wrote since.
@@ -66,6 +123,10 @@ impl Cauldron {
     /// What stands on the box, or in its place.
     #[inline(never)]
     pub(super) fn slips(&self, t: &Thread, pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if let Some((a, more)) = self.core.as_ref().and_then(|(_, ch)| ch.asked(&t.id)) {
+            let body = self.run_ask(&t.id, &a, more, pal, cx);
+            return Some(slip("run-slip", pal).child(body).test_support().into_any_element());
+        }
         if self.asks_in_box(t) {
             return self.ask_box(t, pal, cx);
         }
@@ -75,7 +136,91 @@ impl Cauldron {
         if let Some((msg, e)) = failed(t) {
             return Some(self.stop_slip(t, msg, e, pal, cx));
         }
-        self.done_slip(t, pal, cx)
+        self.done_slip(t, pal, cx).or_else(|| self.words_slip(t, pal, cx))
+    }
+
+    /// A working reply waits for your yes: what it wants to run, what is hard to take back about it,
+    /// and the answers. Stands on the box, in the sidebar's card and in the side panel.
+    #[inline(never)]
+    pub(super) fn run_ask(&self, chat: &str, a: &Asked, more: usize, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+        let cmd = command(a);
+        let why = serde_json::from_str::<serde_json::Value>(&a.input).ok().and_then(|v| v["description"].as_str().map(str::to_string)).filter(|_| a.tool == "Bash");
+        let risk = risk(&cmd).filter(|_| a.tool == "Bash");
+        let btn = |id: &'static str, icon: &'static str, label: String, strong: bool, say: Say, cx: &mut Context<Self>| {
+            let (chat, ask) = (chat.to_string(), a.id.clone());
+            action(id, icon, label, strong, pal)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some((_, ch)) = &this.core {
+                        ch.say(&chat, &ask, say);
+                    }
+                    this.refresh();
+                    cx.notify();
+                }))
+                .test_support()
+        };
+        let word: &'static str = if a.tool == "Bash" { "Wants to run" } else { "Wants to use a tool" };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(9.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .text_size(px(13.))
+                    .child(state(word, AMBER, pal))
+                    .child(div().flex_1().min_w_0().truncate().text_color(c(pal.fg3)).child(why.unwrap_or_else(|| if a.tool == "Bash" { "a command".into() } else { a.tool.clone() })))
+                    .when(more > 0, |d| d.child(div().flex_none().text_size(px(12.)).text_color(c(pal.fg3)).child(format!("{more} more after this")))),
+            )
+            .child(div().id("run-command").max_h(px(112.)).overflow_y_scroll().px(px(11.)).py(px(8.)).rounded(px(10.)).bg(ca(pal.fg, 0.05)).font_family(crate::ui::SANS_MONO).text_size(px(12.)).line_height(px(18.)).text_color(c(pal.fg)).children(cmd.lines().map(|l| div().child(l.to_string()))))
+            .children(risk.map(|r| div().flex().items_center().gap(px(7.)).text_size(px(12.5)).text_color(said(RED, pal)).child(glyph("triangle-alert", 13., said(RED, pal))).child(r)))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(7.))
+                    .child(btn("run-yes", "check", "Allow".into(), risk.is_none(), Say::Once, cx))
+                    // A risky one is asked about every time.
+                    .children(always(&a.rules).filter(|_| risk.is_none()).map(|l| btn("run-always", "", l, false, Say::Always, cx)))
+                    .child(btn("run-no", "x", "No".into(), false, Say::No, cx)),
+            )
+            .into_any_element()
+    }
+
+    /// It asked in plain words: the question, and a yes or a no where those answer it.
+    fn words_slip(&self, t: &Thread, pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let m = t.messages.last().filter(|m| m.role != Role::User && m.status == Status::Done)?;
+        let q = question(&super::ledger::directives_out(&m.text))?;
+        let quick = yes_no(&q);
+        let btn = |id: &'static str, label: &'static str, strong: bool, cx: &mut Context<Self>| {
+            let chat = t.id.clone();
+            action(id, "", label, strong, pal)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.send_error = this.send_with_files(&chat, label, &[], None).err().map(|e| e.to_string());
+                    this.refresh();
+                    cx.notify();
+                }))
+                .test_support()
+        };
+        Some(
+            slip("words-slip", pal)
+                .child(
+                    div()
+                        .min_h(px(29.))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(state("Asks you", AMBER, pal))
+                        .child(div().flex_1().min_w_0().line_clamp(2).text_color(c(pal.fg)).child(q))
+                        .when(quick, |d| d.child(btn("words-yes", "Yes", true, cx)).child(btn("words-no", "No", false, cx)))
+                        // The bunny sits over the right end.
+                        .when(!quick, |d| d.child(div().flex_none().text_color(c(pal.fg3)).child("Answer below"))),
+                )
+                .test_support()
+                .into_any_element(),
+        )
     }
 
     fn ask_box(&self, t: &Thread, pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -153,6 +298,12 @@ impl Cauldron {
         // Out of quota, trying the same model again stops the same way: another one leads.
         let why = f.reason.to_lowercase();
         let limit = ["limit", "quota", "credit"].iter().any(|w| why.contains(w));
+        let out = ["sign in", "signed in", "logged in", "unauthorized", "401"].iter().any(|w| e.to_lowercase().contains(w));
+        let limit = limit || out;
+        let enter = out.then(|| self.start.providers.iter().find(|s| s.provider == t.route.provider)).flatten().map(|s| {
+            let (prov, login) = (s.provider.clone(), s.logins.get(s.active).and_then(|l| l.id.clone()));
+            action("slip-sign-in", "", format!("Sign in to {}", s.name), true, pal).on_click(cx.listener(move |this, _, _, cx| this.sign_in(&prov, login.as_deref(), cx))).test_support()
+        });
         let retry = action("slip-retry", "refresh-cw", "Try again", !limit, pal).on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(Err(e)) = this.core.as_ref().map(|(_, ch)| ch.clone().retry(&id, this.mode_ctx())) {
                             this.send_error = Some(e.to_string());
@@ -160,7 +311,7 @@ impl Cauldron {
                         this.refresh();
                         cx.notify();
                     })).test_support();
-        let model = action("slip-model", "", "Change model", limit, pal).on_click(cx.listener(move |this, _, _, cx| {
+        let model = action("slip-model", "", "Change model", limit && enter.is_none(), pal).on_click(cx.listener(move |this, _, _, cx| {
                         this.start.route_menu = Some(super::subs::PickFor::Thread(tid.clone()));
                         cx.notify();
                     })).test_support();
@@ -180,6 +331,7 @@ impl Cauldron {
                     .flex()
                     .items_center()
                     .gap(px(7.))
+                    .children(enter)
                     .children(if limit { [model, retry] } else { [retry, model] })
                     .when(!f.output.is_empty(), |d| {
                         d.child(action("slip-output", if shown { "chevron-down" } else { "chevron-right" }, if shown { "Hide output" } else { "Show output" }, false, pal).on_click(cx.listener(move |this, _, _, cx| {

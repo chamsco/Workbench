@@ -202,7 +202,10 @@ impl Cauldron {
             .filter(|(s, t, _)| *s != Now::Finished || self.open.as_deref() != Some(t.id.as_str()))
             .collect();
         if rows.is_empty() {
-            return None;
+            // Said once there is something it could have been about.
+            return bunnies.iter().any(|k| !k.chats.is_empty()).then(|| {
+                div().id("now-none").h(px(32.)).flex_none().px(px(14.)).flex().items_center().gap(px(8.)).text_size(px(12.5)).text_color(c(pal.fg3)).aria_label("All caught up").child(glyph("check", 13., c(pal.ok))).child("All caught up").test_support().into_any_element()
+            });
         }
         // Working ones by age, which does not change as they write, so no row jumps under the pointer.
         rows.sort_by_key(|(s, t, _)| (*s, if *s == Now::Working { t.created } else { u64::MAX - t.updated }));
@@ -213,10 +216,7 @@ impl Cauldron {
             let k = &bunnies[i];
             let open = self.open.as_deref() == Some(t.id.as_str());
             let says = match s {
-                Now::Asks => {
-                    let q = t.preview.lines().rev().map(str::trim).find(|l| l.ends_with('?')).unwrap_or("Asks you something").to_string();
-                    q.rsplit_once(". ").map_or(q.clone(), |(_, l)| l.to_string())
-                }
+                Now::Asks => self.news_line(t),
                 Now::Failed => t.failed.as_deref().filter(|f| !f.trim().is_empty()).map_or_else(|| "Failed".into(), |f| super::thread::failure(f).reason),
                 Now::Finished => "Finished".into(),
                 Now::Working => self.crew.doing.get(&t.id).cloned().unwrap_or_else(|| "Working".into()),

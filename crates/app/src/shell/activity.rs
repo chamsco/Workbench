@@ -188,6 +188,7 @@ impl Cauldron {
         let still = cx.reduce_motion();
         let busy = steps.iter().rev().find(|s| s.end.is_none()).copied().filter(|_| running);
         let label = match (running, busy, wait) {
+            (true, Some(_), _) if self.crew.on && self.open.as_ref().zip(self.core.as_ref()).is_some_and(|(id, (_, ch))| ch.asked(id).is_some()) => "Waiting for your yes".to_string(),
             (true, Some(s), _) => s.live.clone(),
             (true, None, Some(w)) => w.to_string(),
             (true, None, None) => "Thinking".to_string(),
@@ -272,6 +273,9 @@ impl Cauldron {
     /// beside the stream; the pictures it made, as thumbnails that open full size.
     #[inline(never)]
     pub(super) fn previews_el(&self, i: usize, parts: &[Part], text: &str, during: std::ops::Range<u64>, pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.crew.on {
+            return self.artifacts_el(i, parts, text, during, pal, cx);
+        }
         let dir = self.thread.as_ref().and_then(|t| t.project.clone()).map(std::path::PathBuf::from);
         let apps = super::appcard::web_apps(parts, text, dir.as_deref(), during);
         let mut pics: Vec<std::path::PathBuf> = pictures(parts)

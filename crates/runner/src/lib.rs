@@ -136,6 +136,11 @@ pub struct Request {
     /// A command line the CLI runs inside (Backspace's sandbox, M6): the
     /// CLI and its arguments follow it. Empty: the CLI runs as it is.
     pub wrap: Vec<String>,
+    /// With `edit` and the default permission: ask before running a command (`Event::Ask`) instead of
+    /// running it. Someone must answer (`approve::answer`), or the turn waits. Claude Code only.
+    pub ask: bool,
+    /// With `ask`: rules already allowed (`Event::Ask`'s), which the CLI does not ask about again.
+    pub allowed: Vec<String>,
 }
 
 impl Request {
@@ -160,6 +165,8 @@ impl Request {
             advisor: None,
             agents: None,
             wrap: vec![],
+            ask: false,
+            allowed: vec![],
         }
     }
 }
@@ -188,6 +195,11 @@ pub enum Event {
     Usage { input: u64, output: u64 },
     /// How much of the plan's windows is used, as the CLI just reported it.
     Limits { windows: Vec<LimitWindow> },
+    /// The CLI waits for a yes or no before it does this (`approve::answer`). `rules` names what a
+    /// yes for good would cover, in the CLI's own terms; empty when it offers none.
+    Ask { id: String, name: String, input: String, rules: Vec<String> },
+    /// That question was answered or taken back.
+    AskEnd { id: String },
     ToolStart { id: String, name: String, input: String },
     ToolEnd { id: String, output: String, error: bool },
 }
@@ -201,6 +213,7 @@ pub struct LimitWindow {
     pub resets_at: u64,
 }
 
+pub mod approve;
 pub use opencode::shutdown as shutdown_opencode;
 
 pub type Sink<'a> = &'a mut (dyn FnMut(Event) + Send);
@@ -482,8 +495,17 @@ fn build_cli(req: &Request, provider: &str, bin: &PathBuf) -> Result<(tokio::pro
                 cmd.args(["--agents", &a.to_string()]);
             }
             // A denied tool is gone even when the allow list names it (checked with Claude Code 2.x).
-            if !req.deny.is_empty() {
-                cmd.args(["--disallowedTools", &req.deny.join(",")]);
+            let mut deny = req.deny.clone();
+            if asks(req) {
+                cmd.args(["--input-format", "stream-json", "--permission-prompt-tool", "stdio"]);
+                // Its questions to the user come as ```ask blocks, not through this pipe.
+                deny.push("AskUserQuestion".into());
+                if !req.allowed.is_empty() {
+                    cmd.args(["--settings", &serde_json::json!({ "permissions": { "allow": req.allowed } }).to_string()]);
+                }
+            }
+            if !deny.is_empty() {
+                cmd.args(["--disallowedTools", &deny.join(",")]);
             }
             let allow: String = req.mcp_allow.iter().map(|p| format!(",{p}")).collect();
             if req.edit {
@@ -492,7 +514,7 @@ fn build_cli(req: &Request, provider: &str, bin: &PathBuf) -> Result<(tokio::pro
                     Some("full") => "bypassPermissions",
                     _ => "acceptEdits",
                 };
-                cmd.args(["--permission-mode", mode, "--allowedTools", &format!("Bash,Edit,Write,Read,Glob,Grep,WebFetch{allow}")]);
+                cmd.args(["--permission-mode", mode, "--allowedTools", &format!("{}Edit,Write,Read,Glob,Grep,WebFetch{allow}", if asks(req) { "" } else { "Bash," })]);
             } else {
                 if req.permission.as_deref() == Some("plan") {
                     cmd.args(["--permission-mode", "plan"]);
@@ -501,7 +523,11 @@ fn build_cli(req: &Request, provider: &str, bin: &PathBuf) -> Result<(tokio::pro
                     cmd.args(["--allowedTools", allow.trim_start_matches(',')]);
                 }
             }
-            stdin_text = Some(prompt(req));
+            stdin_text = Some(if asks(req) {
+                format!("{}\n", serde_json::json!({ "type": "user", "message": { "role": "user", "content": prompt(req) } }))
+            } else {
+                prompt(req)
+            });
         }
         "codex" => {
             // `--full-auto` is gone from recent Codex; the sandbox says it.
@@ -597,6 +623,11 @@ fn build_cli(req: &Request, provider: &str, bin: &PathBuf) -> Result<(tokio::pro
     Ok((cmd, stdin_text))
 }
 
+/// Whether this run asks before a command.
+fn asks(req: &Request) -> bool {
+    req.ask && req.edit && !matches!(req.permission.as_deref(), Some("auto" | "full" | "plan"))
+}
+
 async fn run_cli(req: &Request, provider: &str, bin: &PathBuf, on: Sink<'_>) -> Result<()> {
     // OpenCode runs through its own server: real sessions and live tokens.
     if provider == "opencode" {
@@ -607,9 +638,16 @@ async fn run_cli(req: &Request, provider: &str, bin: &PathBuf, on: Sink<'_>) -> 
     // Dropping the turn kills the CLI; on Windows its `.cmd` shim's node
     // child would survive that, so the whole tree goes.
     let mut tree = KillTree(child.id());
+    // Kept open while the CLI may ask something; closing it lets the CLI end.
+    let mut pipe = None;
     if let (Some(mut w), Some(text)) = (child.stdin.take(), stdin_text) {
         w.write_all(text.as_bytes()).await?;
-        w.shutdown().await?;
+        if provider == "claude" && asks(req) {
+            w.flush().await?;
+            pipe = Some(w);
+        } else {
+            w.shutdown().await?;
+        }
     }
     let mut err = child.stderr.take().unwrap();
     let err_task = tokio::spawn(async move {
@@ -648,7 +686,40 @@ async fn run_cli(req: &Request, provider: &str, bin: &PathBuf, on: Sink<'_>) -> 
         }
     }
     let mut lines = BufReader::new(stdout).lines();
-    while let Some(line) = lines.next_line().await? {
+    let (tx, mut answers) = tokio::sync::mpsc::unbounded_channel();
+    let mut open = approve::Open::new(tx);
+    loop {
+        let line = tokio::select! {
+            l = lines.next_line() => match l? { Some(l) => l, None => break },
+            Some((id, a)) = answers.recv() => {
+                if let (Some(w), Some(l)) = (pipe.as_mut(), open.reply(&id, a)) {
+                    w.write_all(l.as_bytes()).await?;
+                    w.flush().await?;
+                }
+                on(Event::AskEnd { id });
+                continue;
+            }
+        };
+        if pipe.is_some() {
+            let v: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+            match v["type"].as_str() {
+                Some("control_request") => {
+                    if let Some(e) = open.ask(&v) {
+                        on(e);
+                    }
+                    continue;
+                }
+                Some("control_cancel_request") => {
+                    let id = v["request_id"].as_str().unwrap_or_default();
+                    if open.cancel(id) {
+                        on(Event::AskEnd { id: id.into() });
+                    }
+                    continue;
+                }
+                Some("result") => pipe = None,
+                _ => {}
+            }
+        }
         match provider {
             "claude" => claude_line(&line, &mut got_partial, &mut fail, on),
             "codex" => {

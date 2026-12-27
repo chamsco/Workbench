@@ -643,6 +643,7 @@ impl Cauldron {
                 window.focus(&f, cx);
             })
         };
+        let signed_out = if self.crew.on { self.signed_out(pal, cx) } else { None };
         let nt_box = if self.crew.on {
             div()
                 .id("nt-box")
@@ -784,6 +785,7 @@ impl Cauldron {
             glass(div().id("nt-front").relative().flex().flex_col()).child(dots()).child(head)
         };
         let front = front
+            .children(signed_out)
             .when_some(self.files_tray(pal, cx), |d, t| d.child(t))
             .child(nt_box)
             .children(drawer)

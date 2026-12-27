@@ -110,7 +110,9 @@ impl Cauldron {
         let w = SPOT_W.min(f32::from(vp.width) - 32.0);
         let top = (f32::from(vp.height) * 0.18).max(48.0);
         let mut list = div().id("spot-list").flex().flex_col().gap(px(2.)).p(px(6.));
-        if rows.is_empty() {
+        if rows.is_empty() && self.crew.on {
+            list = list.child(super::pagekit::blank(super::pagekit::Blank { id: "spot-empty", coat: 3, face: super::crew::Face::Curious, title: "Nothing found", body: "No chat has these words in its title, its last message or its folder's name." }, None, pal));
+        } else if rows.is_empty() {
             list = list.child(div().id("spot-empty").px(px(10.)).py(px(14.)).text_size(px(13.)).text_color(fg3).child(format!("No streams match \u{201c}{}\u{201d}", s.q.trim())).test_support());
         }
         for (i, t) in rows.iter().enumerate() {

@@ -2554,7 +2554,7 @@ async fn run_cli_turn(
                         inner2.log(id, if *error { LogKind::Error } else { LogKind::ToolResult }, truncate(output, 800));
                     }
                 }
-                Event::Wait { .. } => {}
+                Event::Wait { .. } | Event::Ask { .. } | Event::AskEnd { .. } => {}
                 Event::Limits { windows } => crate::limits::note(cli, current_account(cli).as_deref(), windows),
                 Event::Usage { input, output } => {
                     // Tokens of earlier turns stay counted: this turn's own

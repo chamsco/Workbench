@@ -754,6 +754,7 @@ impl Cauldron {
                     .update(cx, |c, cx| {
                         c.refresh();
                         c.drain_queues();
+                        c.news_tick(cx);
                         c.auto_panel(cx);
                         cx.notify();
                     })
@@ -1221,7 +1222,14 @@ impl Cauldron {
         // While a reply grows, keep following it, unless the reader scrolled up.
         let at_bottom = -self.transcript_scroll.offset().y >= self.transcript_scroll.max_offset().y - px(40.);
         let growing = ls.last().is_some_and(|l| live(l.status).is_some());
-        if *self.transcript_seen.borrow() != seen || (growing && at_bottom) {
+        // A picture or a card adds more at once than the slack above: it counts as at the bottom when
+        // it was there before the growth, up to a moment after the reply ends, when its cards land.
+        let max = self.transcript_scroll.max_offset().y;
+        let (was, live_at) = self.crew.tail.get();
+        let live_at = if growing { Some(std::time::Instant::now()) } else { live_at.filter(|t| t.elapsed().as_millis() < 1500) };
+        self.crew.tail.set((max, live_at));
+        let pushed = self.crew.on && live_at.is_some() && max > was && -self.transcript_scroll.offset().y >= was - px(40.);
+        if *self.transcript_seen.borrow() != seen || (growing && at_bottom) || pushed {
             self.transcript_scroll.scroll_to_bottom();
             *self.transcript_seen.borrow_mut() = seen;
         }
@@ -1415,7 +1423,8 @@ impl Cauldron {
                 .group(SharedString::from(format!("say{i}")))
                 // Room for the big bunny beside the newest reply.
                 .when(crew && i == 0, |d| d.mt_auto())
-                .when(bunny && i == last, |d| d.min_h(px(super::crew::ledge())).max_w(px(beside)))
+                // A minimum lets the column squeeze it down to that, so it must not shrink.
+                .when(bunny && i == last, |d| d.flex_none().min_h(px(super::crew::ledge())).max_w(px(beside)))
                 .flex()
                 .flex_col()
                 .gap(px(6.))

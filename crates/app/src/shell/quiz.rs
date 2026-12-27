@@ -291,7 +291,7 @@ impl Cauldron {
                     .child(div().flex_1().min_w_0().truncate().text_size(px(14.)).font_weight(FontWeight::MEDIUM).text_color(fg).child(info.title.clone()))
                     .child(div().flex_none().h(px(24.)).px(px(9.)).flex().items_center().rounded_full().border_1().border_color(tone.opacity(0.35)).bg(tone.opacity(0.12)).text_size(px(12.)).text_color(tone).child(state)),
             )
-            .child(div().text_size(px(13.)).line_height(px(19.)).line_clamp(4).text_color(fg2).child(says))
+            .when(!says.is_empty(), |d| d.child(div().text_size(px(13.)).line_height(px(19.)).line_clamp(4).text_color(fg2).child(says)))
             .child(
                 div()
                     .flex()
@@ -327,7 +327,8 @@ impl Cauldron {
                 cx.notify();
             })).test_support())
         });
-        let ask = if info.busy { None } else { self.quiz_view(&id, pal, cx) };
+        let run = self.core.as_ref().and_then(|(_, ch)| ch.asked(&id)).map(|(a, more)| self.run_ask(&id, &a, more, pal, cx));
+        let ask = if run.is_some() { run } else if info.busy { None } else { self.quiz_view(&id, pal, cx) };
         let over = id.clone();
         let card = div()
             .id("ask-peek")

@@ -91,7 +91,9 @@ pub(crate) enum Status {
 
 impl Status {
     pub(crate) fn of(t: &ThreadInfo) -> Option<Status> {
-        if t.busy {
+        if t.busy && t.asking {
+            Some(Status::Input)
+        } else if t.busy {
             Some(Status::Working)
         } else if t.failed.is_some() {
             Some(Status::Failed)
@@ -206,7 +208,9 @@ mod tests {
         t.failed = Some("usage limit".into());
         assert_eq!(Status::of(&t), Some(Status::Failed));
         t.busy = true;
-        assert_eq!(Status::of(&t), Some(Status::Working), "working beats everything");
+        assert_eq!(Status::of(&t), Some(Status::Input), "stopped in the middle of its work for a yes");
+        t.asking = false;
+        assert_eq!(Status::of(&t), Some(Status::Working), "working beats how the last reply ended");
     }
 
     #[test]

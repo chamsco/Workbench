@@ -514,7 +514,8 @@ pub struct ThreadInfo {
     pub branch: Option<String>,
     /// Who wrote its replies, by maker: "Claude", "Claude + GPT", "Claude + more".
     pub models: String,
-    /// Its last reply ends on a question to you (a ```ask block, or a closing `?`).
+    /// Its last reply ends on a question to you (a ```ask block, or a closing `?`), or it is `busy`
+    /// and waits for your yes to go on (`Chats::asked`).
     pub asking: bool,
     /// `Thread::snoozed_until`.
     pub snoozed_until: u64,
@@ -687,6 +688,31 @@ pub struct Chats {
     hops: Mutex<HashMap<String, u8>>,
     /// Side streams each main stream started since the user last wrote there ([`MAX_SIDES`]).
     sides: Mutex<HashMap<String, u8>>,
+    /// Commands each working thread waits to run until you say so, oldest first, and what you said
+    /// yes to for the rest of that chat. Neither outlives the app.
+    waiting: Mutex<HashMap<String, Vec<Asked>>>,
+    allowed: Mutex<HashMap<String, std::collections::HashSet<String>>>,
+    /// Someone shows those questions; without it a reply never stops to ask.
+    asks: std::sync::atomic::AtomicBool,
+}
+
+/// Something a working reply wants to do and waits for your yes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asked {
+    pub id: String,
+    pub tool: String,
+    /// The tool's input, as JSON.
+    pub input: String,
+    /// What a yes for the whole chat covers; empty: it can only be allowed once.
+    pub rules: Vec<String>,
+}
+
+/// Your answer to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Say {
+    Once,
+    Always,
+    No,
 }
 
 /// A message from another tile, waiting or being answered.
@@ -961,6 +987,9 @@ impl Chats {
             dir,
             threads: Mutex::new(threads),
             running: Mutex::new(HashMap::new()),
+            waiting: Default::default(),
+            allowed: Default::default(),
+            asks: Default::default(),
             unread: Mutex::new(Default::default()),
             naming: Mutex::new(Default::default()),
             notify,
@@ -1090,6 +1119,7 @@ impl Chats {
     pub fn list(&self) -> Vec<ThreadInfo> {
         let running = self.running.lock().unwrap();
         let unread = self.unread.lock().unwrap();
+        let waiting = self.waiting.lock().unwrap();
         let mut v: Vec<ThreadInfo> = self
             .threads
             .lock()
@@ -1126,12 +1156,40 @@ impl Chats {
                 expires_at: if t.life == Life::Temporal { t.expires_at } else { None },
                 branch: t.project.as_deref().and_then(git_branch),
                 models: models_label(t),
-                asking: !running.contains_key(&t.id) && t.messages.last().is_some_and(|m| m.role != Role::User && m.error.is_none() && (m.text.contains("```ask") || m.text.trim_end().ends_with('?'))),
+                asking: waiting.get(&t.id).is_some_and(|w| !w.is_empty()) || !running.contains_key(&t.id) && t.messages.last().is_some_and(|m| m.role != Role::User && m.error.is_none() && (m.text.contains("```ask") || m.text.trim_end().ends_with('?'))),
                 snoozed_until: t.snoozed_until,
             })
             .collect();
         v.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.updated.cmp(&a.updated)));
         v
+    }
+
+    /// Whether anyone shows what a reply asks to do (`asked`).
+    pub fn set_asks(&self, on: bool) {
+        self.asks.store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// What a working thread waits to do until you say so, and how many more wait behind it.
+    pub fn asked(&self, id: &str) -> Option<(Asked, usize)> {
+        let w = self.waiting.lock().unwrap();
+        let v = w.get(id)?;
+        Some((v.first()?.clone(), v.len() - 1))
+    }
+
+    /// Your answer to `asked`. "Always" holds for this chat until the app closes.
+    pub fn say(&self, id: &str, ask: &str, say: Say) {
+        let one = {
+            let mut w = self.waiting.lock().unwrap();
+            let Some(v) = w.get_mut(id) else { return };
+            let Some(at) = v.iter().position(|a| a.id == ask) else { return };
+            v.remove(at)
+        };
+        if say == Say::Always {
+            self.allowed.lock().unwrap().entry(id.into()).or_default().extend(one.rules);
+        }
+        let no = "The user said no to this. Don't try it another way: say what you wanted it for, or go on without it.";
+        backspace_runner::approve::answer(ask, if say == Say::No { Err(no.into()) } else { Ok(say == Say::Always) });
+        self.poke();
     }
 
     /// Read a thread; reading it marks it read.
@@ -1541,6 +1599,7 @@ impl Chats {
 
     /// Stop the reply in progress. The CLI process is killed with the task.
     pub fn stop(&self, id: &str) {
+        self.waiting.lock().unwrap().remove(id);
         if let Some(h) = self.running.lock().unwrap().remove(id) {
             h.abort();
         }
@@ -2683,6 +2742,7 @@ impl Chats {
             self.on_event(id, mid, keep_session, e)
         }, &crate::gateway::Authorization::Unmetered(crate::gateway::Unmetered::AgentChat))
         .await;
+        self.waiting.lock().unwrap().remove(id);
         let t = rec.finish(res.as_ref().err().map(|e| e.to_string()));
         if crate::trace::save(&self.dir, &t).is_ok() {
             let tid = t.trace_id.clone();
@@ -2899,6 +2959,8 @@ Ask the reader for input with the real form parts: `f = FormControl(\"Name\", In
         if call.agent.is_none() && project.is_some() {
             req.permission = Some(ctx.prefs.cli_permission.clone()).filter(|p| !p.is_empty());
             req.effort = ctx.prefs.cli_effort.clone();
+            req.ask = self.asks.load(std::sync::atomic::Ordering::Relaxed);
+            req.allowed = self.allowed.lock().unwrap().get(id).into_iter().flatten().cloned().collect();
         }
         let plan = ctx.plan || self.plan_of(id);
         req.edit = project.is_some() && !plan;
@@ -3049,6 +3111,16 @@ Ask the reader for input with the real form parts: `f = FormControl(\"Name\", In
                     self.with_msg(id, mid, |m| end_thinking(m));
                 }
                 self.append(id, mid, &text)
+            }
+            RunEvent::Ask { id: ask, name, input, rules } => {
+                self.waiting.lock().unwrap().entry(id.into()).or_default().push(Asked { id: ask, tool: name, input, rules });
+                self.poke();
+            }
+            RunEvent::AskEnd { id: ask } => {
+                if let Some(v) = self.waiting.lock().unwrap().get_mut(id) {
+                    v.retain(|a| a.id != ask);
+                }
+                self.poke();
             }
             RunEvent::Wait { text } => self.with_msg(id, mid, |m| m.wait = Some(text).filter(|t| !t.is_empty())),
             RunEvent::Thinking { text } => self.with_msg(id, mid, |m| {

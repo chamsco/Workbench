@@ -452,6 +452,9 @@ impl Cauldron {
                     row.test_support()
                 };
                 if ch.files.is_empty() && since_now.is_none() && ch.points.is_empty() {
+                    if self.crew.on {
+                        return super::pagekit::blank(super::pagekit::Blank { id: "support-empty", coat: 2, face: super::crew::Face::Calm, title: "No changes", body: "The folder matches its last commit. What a bunny edits shows up here, file by file." }, None, pal);
+                    }
                     return state("support-empty", "No changes".into(), format!("{name} matches its last commit."), None);
                 }
                 if ch.files.is_empty() {

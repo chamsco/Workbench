@@ -142,6 +142,9 @@ fn cut(area: Rect, at: Place, part: f32) -> (Rect, Rect) {
     }
 }
 
+/// A window this low keeps the plan folded until it is asked for.
+const LOW: f32 = 760.0;
+
 impl Cauldron {
     fn dock_on(&self) -> bool {
         self.crew.on && self.crew.dock.open && self.open.is_some() && self.settings.is_none() && !self.paged() && self.familiar.is_none()
@@ -210,6 +213,12 @@ impl Cauldron {
 
     /// Before each render: what the side panel shows is loaded, and the bunnies that wait hop.
     pub(super) fn dock_ready(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.news_front(window.is_window_active());
+        self.crew.low = f32::from(window.viewport_size().height) < LOW;
+        if let Some((_, ch)) = &self.core {
+            // Only this look has a place to answer from.
+            ch.set_asks(self.crew.on);
+        }
         if !cx.has_active_drag() {
             self.crew.drag = None;
         }
@@ -511,7 +520,9 @@ impl Cauldron {
                     }
                 }
                 let state = Now::of(info, now);
-                if busy {
+                if let Some((a, more)) = self.core.as_ref().and_then(|(_, ch)| ch.asked(&info.id)) {
+                    body = body.child(super::pagekit::sheet(pal).p(px(12.)).child(self.run_ask(&info.id, &a, more, pal, cx)));
+                } else if busy {
                     body = body.child(div().id("dock-doing").flex().items_center().gap(px(8.)).text_size(px(12.5)).text_color(said(BLUE, pal)).child(div().size(px(7.)).rounded_full().bg(said(BLUE, pal))).child(div().min_w_0().truncate().child(self.crew.doing.get(&info.id).cloned().unwrap_or_else(|| "Working".into()))));
                 }
                 // Asked in plain words, the box below answers it.

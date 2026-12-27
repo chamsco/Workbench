@@ -46,7 +46,7 @@ pub(super) struct Step {
 }
 
 /// A tool's sort, as `Step::sort` names it.
-fn sort_of(name: &str) -> &'static str {
+pub(super) fn sort_of(name: &str) -> &'static str {
     match canon(name) {
         "Thinking" => "think",
         "Read" => "read",

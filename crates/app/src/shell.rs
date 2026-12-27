@@ -25,6 +25,8 @@ use std::time::Duration;
 
 mod apps;
 mod appcard;
+mod artifact;
+mod notices;
 mod quitcard;
 mod agentview;
 mod automations;
@@ -3755,7 +3757,7 @@ impl Render for Cauldron {
         root.children({
             // One call for the overlays: each chained call on the root costs render a Div-sized slot.
             let board = self.board_modal_el(pal, window, cx);
-            board.into_iter().chain(self.image_view_el(pal, cx)).chain(self.stream_menu_el(pal, window, cx)).chain(self.spotlight_el(pal, window, cx)).chain(self.restart_el(pal)).chain(self.quit_el(pal, cx)).chain(self.peek_card(pal, cx)).chain(self.drag_zones(pal, cx))
+            board.into_iter().chain(self.image_view_el(pal, cx)).chain(self.stream_menu_el(pal, window, cx)).chain(self.spotlight_el(pal, window, cx)).chain(self.restart_el(pal)).chain(self.quit_el(pal, cx)).chain(self.recap_card(pal, cx)).chain(self.peek_card(pal, cx)).chain(self.drag_zones(pal, cx))
         }).children(self.link_menu_el(pal, window, cx)).children(self.sel_bar_el(pal, window, cx)).child(
             div()
                 .absolute()

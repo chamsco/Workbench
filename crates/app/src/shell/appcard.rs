@@ -196,6 +196,9 @@ impl Cauldron {
             (Source::Folder { entry, .. }, Some(port)) => format!("127.0.0.1:{port}/{entry}"),
             (Source::Folder { dir, entry }, None) => format!("{} · {}", entry, dir.file_name().map_or_else(String::new, |n| n.to_string_lossy().to_string())),
         };
+        if self.crew.on {
+            return self.site_card(id, app, shot, running, sub, pal, cx);
+        }
         // The preview: a picture the reply took of it, else a little window with the app's name.
         let window_dots = div().flex().gap(px(3.)).children((0..3).map(|_| div().size(px(4.)).rounded_full().bg(ca(pal.fg, 0.25))));
         let face = match shot {

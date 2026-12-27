@@ -117,7 +117,8 @@ impl Cauldron {
         let (fg, fg2, fg3) = (c(pal.fg), c(pal.fg2), c(pal.fg3));
         let done = steps.iter().filter(|s| s.state == "done").count();
         let doing = steps.iter().find(|s| s.state == "doing").map(|s| s.text.clone());
-        let open = self.plan_open;
+        let low = self.crew.on && self.crew.low;
+        let open = if low { self.crew.plan_low } else { self.plan_open };
         let head = div()
             .id("plan-head")
             .h(px(36.))
@@ -135,8 +136,9 @@ impl Cauldron {
             .child(div().text_color(fg3).font_features(tnum()).child(format!("{done} of {}", steps.len())))
             .when(!open, |d| d.when_some(doing.clone(), |d, s| d.child(div().min_w_0().flex_1().truncate().text_color(fg2).child(format!("· {s}")))))
             .child(div().ml_auto().child(glyph(if open { "chevron-up" } else { "chevron-down" }, 14., fg3)))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.plan_open = !this.plan_open;
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let open = if low { &mut this.crew.plan_low } else { &mut this.plan_open };
+                *open = !*open;
                 this.plan_flips += 1;
                 cx.notify();
             }))

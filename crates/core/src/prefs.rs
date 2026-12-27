@@ -153,7 +153,7 @@ pub struct Prefs {
     /// "moving" plays the planes' loop; else they are still.
     pub dither_motion: Option<String>,
     /// How Backspace tells you something needs you: "system" (the OS's
-    /// notifications), "app" (inside the app only) or "off".
+    /// notifications), "asks" (those, but not for work that just finished), "app" (inside the app only) or "off".
     pub notify: String,
     /// Where a new chat goes unless the user picks otherwise.
     pub default_route: Option<crate::chat::Route>,

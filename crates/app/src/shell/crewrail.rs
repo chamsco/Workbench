@@ -249,7 +249,7 @@ impl Cauldron {
                     .child(self.crew_logo(&t.route, pal))
                     .child(div().flex_1().min_w_0().truncate().child(t.title.clone()))
                     .when(t.unread, |d| d.child(div().size(px(6.)).flex_none().rounded_full().bg(c(Rgb::hex(0xff6b6b)))))
-                    .child(div().flex_none().text_size(px(12.)).text_color(fg3).child(if t.busy { "working".into() } else { ago(t.updated, now) }))
+                    .child(div().flex_none().text_size(px(12.)).text_color(fg3).child(if t.busy && t.asking { "asks".into() } else if t.busy { "working".into() } else { ago(t.updated, now) }))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.section = 0;

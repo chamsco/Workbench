@@ -230,6 +230,15 @@ pub(crate) struct Crew {
     pub(super) drag: Option<String>,
     /// Your picture stays on the new chat's page and never goes under a chat.
     pub(super) bg_off: bool,
+    /// The version of a picture its card shows, and the file lists unfolded, by their first file (artifact.rs).
+    pub(super) shown: HashMap<std::path::PathBuf, usize>,
+    /// How far the open chat could scroll at the last render, and when its reply was last growing.
+    pub(super) tail: std::cell::Cell<(Pixels, Option<Instant>)>,
+    /// The window is low, and the plan was opened there all the same.
+    pub(super) low: bool,
+    pub(super) plan_low: bool,
+    /// What the desktop was told, and the recap (notices.rs).
+    pub(super) news: super::notices::News,
     /// The first launch's page was answered (welcome.rs).
     pub(super) greeted: bool,
     /// Routines shows its board; read from prefs once.
@@ -491,6 +500,8 @@ impl Cauldron {
         const MS: u64 = 260;
         const SLIDE: u64 = 180;
         let sel = self.nav_at();
+        // Usage and Settings open from the foot: nothing up here is lit while they show.
+        let off = self.usage_page || self.settings.is_some();
         let names: Vec<f32> = NAV
             .iter()
             .map(|(_, l)| {
@@ -506,7 +517,7 @@ impl Cauldron {
         let mut cells: Vec<(f32, f32)> = Vec::new();
         let mut x = 0.0;
         for i in 0..NAV.len() {
-            let open = if i == n.on { k } else if i == n.was { 1.0 - k } else { 0.0 };
+            let open = if off { 0.0 } else if i == n.on { k } else if i == n.was { 1.0 - k } else { 0.0 };
             let w = CELL + names[i] * open;
             cells.push((x, w));
             x += w;
@@ -537,10 +548,10 @@ impl Cauldron {
             .border_color(ca(pal.fg, 0.03 + 0.06 * veil))
             .occlude()
             .child(div().absolute().left(px(at.0 + 1.0)).top(px(1.)).w(px(at.1)).h(px(26.)).rounded_full().bg(ca(pal.fg, 0.13 * veil)))
-            .child(div().absolute().left(px(pill.0 + 1.0)).top(px(1.)).w(px(pill.1)).h(px(26.)).rounded_full().bg(ca(paper, 1.0 - veil)));
+            .child(div().absolute().left(px(pill.0 + 1.0)).top(px(1.)).w(px(pill.1)).h(px(26.)).rounded_full().when(!off, |d| d.bg(ca(paper, 1.0 - veil))));
         for (i, (icon, label)) in NAV.into_iter().enumerate() {
             let (cx0, cw) = cells[i];
-            let lit = if i == on_i { k } else if i == was_i { 1.0 - k } else { 0.0 };
+            let lit = if off { 0.0 } else if i == on_i { k } else if i == was_i { 1.0 - k } else { 0.0 };
             let col = if lit > 0.5 { thread::mix(pal.fg, ink, 1.0 - veil) } else { c(pal.fg3) };
             row = row.child(
                 div()
@@ -557,7 +568,7 @@ impl Cauldron {
                     .gap(px(5.))
                     .cursor_pointer()
                     .aria_label(label)
-                    .aria_selected(i == on_i)
+                    .aria_selected(i == on_i && !off)
                     .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(col)
@@ -634,11 +645,15 @@ impl Cauldron {
     pub(super) fn crew_mood(&self, i: usize, k: &Bunny, on: bool, size: f32, now: u64) -> (Face, Option<Stateful<Div>>) {
         let unread = k.chats.iter().filter(|t| t.unread).count();
         let newest = k.chats.first().copied();
-        let busy = k.chats.iter().any(|t| t.busy);
+        // One in the middle of its work waits for your yes: that comes before the work itself.
+        let waits = k.chats.iter().any(|t| t.busy && t.asking);
+        let busy = !waits && k.chats.iter().any(|t| t.busy);
         let failed = newest.is_some_and(|t| t.failed.is_some());
-        let asking = newest.is_some_and(|t| t.asking);
+        let asking = waits || newest.is_some_and(|t| t.asking);
         let fresh = newest.is_some_and(|t| now.saturating_sub(t.updated) < 4 * 3_600_000);
-        let face = if busy {
+        let face = if waits {
+            Face::Curious
+        } else if busy {
             Face::Work
         } else if failed {
             Face::Oops
@@ -658,9 +673,9 @@ impl Cauldron {
             div().id(("bunny-state", i)).size(px(size)).flex_none().flex().items_center().justify_center().rounded_full().bg(col).shadow(vec![BoxShadow { color: col.opacity(0.45), offset: point(px(0.), px(0.)), blur_radius: px(8.), spread_radius: px(0.), inset: false }]).aria_label(label)
         };
         let dot = c(Rgb::hex(0x0b0b0b));
-        let state = if unread > 0 {
+        let state = if unread > 0 && !waits {
             Some(disc(0xff6b6b, format!("{unread} unread")).font_family(PIXEL).text_size(px(size * 0.62)).text_color(dot).child(unread.min(9).to_string()))
-        } else if failed {
+        } else if failed && !waits {
             Some(disc(0xff6b6b, "Failed".into()).child(glyph("x", size * 0.62, dot)))
         } else if busy {
             Some(disc(0x7aa5ff, "Working".into()).child(glyph("refresh-cw", size * 0.62, dot)))
@@ -828,7 +843,7 @@ impl Cauldron {
                         .child(self.crew_logo(&t.route, pal))
                         .child(div().flex_1().min_w_0().truncate().child(t.title.clone()))
                         .when(t.unread, |d| d.child(div().size(px(6.)).flex_none().rounded_full().bg(c(Rgb::hex(0xff6b6b)))))
-                        .child(div().flex_none().text_size(px(12.)).text_color(fg3).child(if t.busy { "working".into() } else { ago(t.updated, now) }))
+                        .child(div().flex_none().text_size(px(12.)).text_color(fg3).child(if t.busy && t.asking { "asks".into() } else if t.busy { "working".into() } else { ago(t.updated, now) }))
                         .when(waits, |d| d.on_hover(cx.listener(move |this, h: &bool, window, cx| this.ask_hover(over.clone(), *h, window, cx))))
                         .on_drag(super::sidechat::ChatDrag::new(t), super::sidechat::drag_chip(k.coat, pal, cx))
                         .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_stream_menu(menu.clone(), ev.position, cx)))
@@ -1176,6 +1191,7 @@ impl Cauldron {
             _ => None,
         };
         match last.map(|m| m.status) {
+            Some(S::Streaming) if info.is_some_and(|i| i.asking) => Face::Curious,
             Some(S::Streaming) => {
                 let m = last.expect("matched");
                 let tool = m.acts.iter().any(|a| a.end.is_none());

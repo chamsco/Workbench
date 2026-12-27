@@ -698,6 +698,15 @@ impl Cauldron {
             };
             col = col.child(row(("general", 3), "Keep running when closed".into(), keep_help.into(), flip("set-keep", "Keep running when closed", p.keep_running, |p| p.keep_running = !p.keep_running).into_any_element()));
             col = col.child(row(("general", 4), "Start at login".into(), "Cauldron opens when you sign in to this computer.".into(), flip("set-login", "Start at login", p.start_at_login, |p| p.start_at_login = !p.start_at_login).into_any_element()));
+            if self.crew.on {
+                let on = ["system", "asks", "off"].iter().position(|k| *k == p.notify).unwrap_or(0);
+                let pick = Self::seg("set-notify", &["Everything", "Needs me", "Off"], on, |_, i, _| {
+                    let mut p = Prefs::load();
+                    p.notify = ["system", "asks", "off"][i].into();
+                    p.save();
+                }, pal, cx);
+                col = col.child(row(("general", 5), "Desktop notifications".into(), "While Cauldron is behind another window: when a chat asks, stops or finishes, or only the first two.".into(), pick));
+            }
             col = col.child(section("Data"));
             col = col.child(row(("general", 1), "Data folder".into(), "Where streams, accounts and settings are kept.".into(), value(Prefs::path().as_deref().and_then(|p| p.parent()).map_or_else(|| "Unknown".into(), |d| d.display().to_string())).into_any_element()));
             col = col.child(row(("general", 2), "Version".into(), "This build. Click it to look for a newer one.".into(), value(env!("CARGO_PKG_VERSION").to_string()).id("set-version").cursor_pointer().hover(|d| d.bg(c(pal.hover))).aria_label("Check for updates").on_click(cx.listener(|this, _, _, cx| this.check_for_update(cx))).test_support().into_any_element()));
