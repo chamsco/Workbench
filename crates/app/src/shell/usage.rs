@@ -1,7 +1,7 @@
 //! Usage in the sidebar foot (Charles, 21 Nov 16:00Z; board cauldron/usage-foot, direction A,
 //! after the destinations board's ring beside your name): a ring with the lowest share left sits
 //! in the user row. Hovering it lists every account Cauldron has connected and every CLI login it
-//! detected on this machine, with what each has left; clicking opens the Usage page in the card.
+//! detected on this machine, with what each has left; clicking opens the Usage page (spend.rs).
 //! Usage is no longer an app in the top row.
 
 use super::*;
@@ -45,9 +45,14 @@ fn cli_label(providers: &[CliStatus], provider: &str) -> String {
 }
 
 /// Connected accounts (accounts.json, enabled) first, then each installed CLI's own login.
-pub(crate) fn lines(accounts: &Accounts, providers: &[CliStatus], now: u64) -> Vec<UsageLine> {
+/// `known` is what the CLIs themselves said is left: provider, login, percent, reset (seconds).
+pub(crate) fn lines(accounts: &Accounts, providers: &[CliStatus], known: &[(String, String, u64, u64)], now: u64) -> Vec<UsageLine> {
     let mut out = Vec::new();
     for a in accounts.list.iter().filter(|a| a.enabled) {
+        if let Some((_, _, l, r)) = known.iter().find(|k| k.0 == a.provider && k.1 == a.name) {
+            out.push(UsageLine { cli: cli_label(providers, &a.provider), name: a.name.clone(), detected: false, left: Some(*l), note: resets_text(*r, now) });
+            continue;
+        }
         let left = a.usage.as_ref().and_then(|u| {
             let (used, limit) = (u.used?, u.limit?);
             (limit > 0).then(|| 100u64.saturating_sub(used * 100 / limit))
@@ -57,7 +62,9 @@ pub(crate) fn lines(accounts: &Accounts, providers: &[CliStatus], now: u64) -> V
     }
     for s in providers.iter().filter(|s| s.installed) {
         for l in s.logins.iter().filter(|l| l.id.is_none()) {
-            out.push(UsageLine { cli: s.name.clone(), name: "This machine's login".into(), detected: true, left: None, note: subs::login_line(l) });
+            // A reading under no account of yours is this login's.
+            let own = known.iter().find(|k| k.0 == s.provider && !accounts.list.iter().any(|a| a.provider == k.0 && a.name == k.1));
+            out.push(UsageLine { cli: s.name.clone(), name: "This machine's login".into(), detected: true, left: own.map(|k| k.2), note: own.map(|k| resets_text(k.3, now)).filter(|t| !t.is_empty()).unwrap_or_else(|| subs::login_line(l)) });
         }
     }
     out
@@ -107,7 +114,8 @@ impl Cauldron {
     }
 
     pub(super) fn usage_lines(&self) -> Vec<UsageLine> {
-        lines(&Accounts::load(&self.accounts_path()), &self.start.providers, Self::now_secs())
+        let a = Accounts::load(&self.accounts_path());
+        lines(&a, &self.start.providers, &self.limits_left(&a), Self::now_secs())
     }
 
     fn ring_col(left: Option<u64>, pal: &'static Palette) -> Hsla {
@@ -141,7 +149,7 @@ impl Cauldron {
         // The Crew's foot has just the ring, of the account with the least left (Charles, 27 Dec).
         use gpui_kit::prelude::FluentBuilder;
         let icon = self.crew.on;
-        let least = lines.iter().filter_map(|l| l.left).min();
+        let least = self.usage_left().into_iter().map(|l| l.1).min();
         div()
             .id("usage-button")
             .h(px(26.))
@@ -179,6 +187,7 @@ impl Cauldron {
         self.usage_page = true;
         self.section_page = false;
         self.load_pages(cx);
+        self.load_spend(false, cx);
         self.usage_hover = false;
         self.settings = None;
         if self.start.providers.is_empty() {
@@ -269,63 +278,6 @@ impl Cauldron {
                 .test_support(),
         )
     }
-
-    /// The Usage page in the card: one card per CLI with each login's ring, then what was found
-    /// with no limits.
-    pub(super) fn usage_page_body(&self, pal: &'static Palette, _cx: &mut Context<Self>) -> AnyElement {
-        let (fg, fg3) = (c(pal.fg), c(pal.fg3));
-        let lines = self.usage_lines();
-        let mut col = div().w_full().max_w(px(760.)).flex().flex_col().px(px(24.)).py(px(8.));
-        col = col
-            .child(div().text_size(px(20.)).line_height(px(26.)).font_weight(FontWeight::SEMIBOLD).text_color(fg).mt(px(12.)).child("Usage"))
-            .child(div().text_size(px(13.)).text_color(fg3).mb(px(14.)).child("Read from your coding tools on this computer. Open it from the meter or the card."));
-        // Group by CLI, keeping the order lines come in.
-        let mut clis: Vec<String> = Vec::new();
-        for l in &lines {
-            if !clis.contains(&l.cli) {
-                clis.push(l.cli.clone());
-            }
-        }
-        let mut grid = div().flex().flex_wrap().gap(px(10.));
-        let mut quiet = Vec::new();
-        for (k, cli) in clis.iter().enumerate() {
-            let mine: Vec<(usize, &UsageLine)> = lines.iter().enumerate().filter(|(_, l)| &l.cli == cli).collect();
-            if mine.iter().all(|(_, l)| l.left.is_none()) {
-                quiet.extend(mine);
-                continue;
-            }
-            let mut card = div()
-                .id(("usage-cli", k))
-                .w(px(296.))
-                .p(px(12.))
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .rounded(px(radius::CONTROL))
-                .border_1()
-                .border_color(c(pal.line))
-                .bg(c(pal.panel))
-                .child(div().flex().items_center().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(fg).child(cli.clone()).child(div().ml_auto().text_size(px(11.5)).font_weight(FontWeight::NORMAL).text_color(fg3).child(match mine.len() {
-                    1 => "1 login".to_string(),
-                    n => format!("{n} logins"),
-                })));
-            for (i, l) in mine {
-                card = card.child(self.usage_row(("usage-page-row", i), l, 32., false, pal).test_support());
-            }
-            grid = grid.child(card.test_support());
-        }
-        col = col.child(grid).child(self.activity_card(pal));
-        if !quiet.is_empty() {
-            col = col.child(div().mt(px(20.)).mb(px(4.)).text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(fg3).child("Found, no limits reported"));
-            for (i, l) in quiet {
-                col = col.child(div().border_t_1().border_color(c(pal.line)).py(px(4.)).child(self.usage_row(("usage-page-row", i), l, 24., true, pal).test_support()));
-            }
-        }
-        if lines.is_empty() {
-            col = col.child(div().id("usage-page-empty").text_size(px(13.)).text_color(fg3).aria_label("No accounts yet").child(if self.start.providers_loading { "Looking for coding CLIs…" } else { "No accounts yet. Add one in Settings, Agents and subscriptions." }).test_support());
-        }
-        div().id("usage-page").size_full().overflow_y_scroll().flex().justify_center().child(col).test_support().into_any_element()
-    }
 }
 
 #[cfg(test)]
@@ -356,7 +308,7 @@ mod tests {
             models: Vec::new(),
             model_info: Vec::new(),
         };
-        let l = lines(&a, &[cli], 0);
+        let l = lines(&a, &[cli], &[], 0);
         assert_eq!(l.len(), 3);
         assert_eq!((l[0].cli.as_str(), l[0].left, l[0].detected), ("Claude Code", Some(62), false));
         assert_eq!((l[1].cli.as_str(), l[1].left), ("Codex", Some(14)));

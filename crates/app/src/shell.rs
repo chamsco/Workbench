@@ -34,6 +34,7 @@ pub(crate) mod crew;
 mod crewnew;
 mod crewrail;
 mod crewside;
+mod crews;
 mod slash;
 mod plan;
 mod queue;
@@ -67,8 +68,11 @@ mod seltext;
 mod mark;
 mod picker;
 mod side;
+mod sidechat;
+mod spend;
 mod filter;
 mod rail;
+mod routines;
 mod spotlight;
 mod settings;
 mod subs;
@@ -80,8 +84,10 @@ mod theme;
 mod tabshape;
 mod thread;
 mod update;
+mod pagekit;
 mod pages;
 mod usage;
+mod welcome;
 #[cfg(all(feature = "shots", target_os = "macos"))]
 pub(crate) mod shots;
 
@@ -557,6 +563,17 @@ impl Cauldron {
     /// A page (Usage, Folders, Agents, Library) is in the card.
     pub(crate) fn paged(&self) -> bool {
         self.usage_page || self.section_page
+    }
+
+    /// The card holds a page, or a screen that stands as one: a crew's form, the first launch.
+    fn plain(&self) -> bool {
+        self.paged() || (self.open.is_none() && (self.crew.form.is_some() || self.first_run()))
+    }
+
+    /// The Crew look keeps its bunnies in the sidebar beside every page but the Library, whose
+    /// folders open there.
+    fn crew_sided(&self) -> bool {
+        self.crew.on && FUNCTIONS[self.section].1 != "Library"
     }
 
     /// The window's first state. Debug builds only: `CAULDRON_FIXTURE_AGENTS=n` opens a thread with
@@ -1626,16 +1643,18 @@ impl Cauldron {
             return v.clone();
         }
         let a = backspace_core::accounts::Accounts::load(&self.accounts_path());
-        let v: Vec<(String, u64, u64)> = a
+        // What the CLIs said themselves, then accounts.json's own numbers for the others.
+        let known = self.limits_left(&a);
+        let own = a
             .list
             .iter()
-            .filter(|a| a.enabled)
+            .filter(|a| a.enabled && !known.iter().any(|k| k.0 == a.provider && k.1 == a.name))
             .filter_map(|a| {
                 let u = a.usage.as_ref()?;
                 let (used, limit) = (u.used?, u.limit?);
                 (limit > 0).then(|| (a.name.clone(), 100u64.saturating_sub(used * 100 / limit), u.resets_at))
-            })
-            .collect();
+            });
+        let v: Vec<(String, u64, u64)> = known.iter().map(|k| (k.1.clone(), k.2, k.3)).chain(own).collect();
         *cache = Some((std::time::Instant::now(), v.clone()));
         v
     }
@@ -2543,9 +2562,13 @@ impl Render for Cauldron {
                     cx.notify();
                     return;
                 }
+                if this.dock_drag(ev, cx) {
+                    return;
+                }
                 this.drag_line(ev, cx)
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.dock_drop();
                 if this.sidebar_drag.is_some() || this.support_drag.is_some() {
                     this.end_sidebar_drag();
                     cx.notify();
@@ -2707,11 +2730,11 @@ impl Render for Cauldron {
                 .child(div().id("side-top").h(px(if s.bar.is_some() { 0. } else { 30. })).flex_none().window_control_area(WindowControlArea::Drag).test_support())
                 .overflow_hidden()
                 .when_live(self.settings.is_none() && !self.crew.on, |d| d.child(fnrow.test_support()))
-                .when_live(self.settings.is_none() && has_new && !(self.crew.on && self.section == 0), |d| d.child(new_thread))
+                .when_live(self.settings.is_none() && has_new && !self.crew_sided(), |d| d.child(new_thread))
                 .when_live(self.settings.is_some(), |d| d.child(self.settings_nav(self.settings.unwrap_or(0), pal, cx).test_support()))
                 .when_live(self.settings.is_none() && self.section == 0 && !self.crew.on, |d| d.child(familiars).child(self.streams_head(pal, cx)).child(list))
-                .when_live(self.settings.is_none() && self.section == 0 && self.crew.on, |d| d.child(self.crew_list(sp.rect.w, h, pal, cx)))
-                .when_live(self.settings.is_none() && self.section != 0, |d| d.child(self.app_list(self.section, pal, cx)))
+                .when_live(self.settings.is_none() && self.crew_sided(), |d| d.child(self.crew_list(sp.rect.w, h, pal, cx)))
+                .when_live(self.settings.is_none() && self.section != 0 && !self.crew_sided(), |d| d.child(self.app_list(self.section, pal, cx)))
                 .child(self.sidebar_foot(pal, accent, &user, &initial, cx));
             if side_float {
                 after_main.push(card_el.test_support().into_any_element());
@@ -3042,7 +3065,7 @@ impl Render for Cauldron {
             .when_live(self.familiar.is_some(), |d| d.bg(familiar::fam_layers(self.painting, pal).1))
             .window_control_area(WindowControlArea::Drag);
         if crew && tab_row.is_some() && !self.paged() {
-            head = head.p_0().child(self.crew_notch(s.main.w - 2.0, pal));
+            head = head.p_0().when_live(!self.plain(), |d| d.child(self.crew_notch(s.main.w - 2.0, pal)));
         }
         // The title is the card's one tab when there are no stream tabs: a pill in the card's tab,
         // drawn on the window over the tab's corner pieces, as the tab row is.
@@ -3091,6 +3114,8 @@ impl Render for Cauldron {
         // Split (direction B): under the head the card holds up to four panes;
         // a shape that no longer fits steps back.
         let area = Rect::new(s.main.x + 1.0, s.main.y + drop + 1.0 + metric::HEAD_H + tools_band, body_w, body_h);
+        let whole = area;
+        let (area, dock) = self.dock_cut(area);
         let shape = if self.settings.is_some() || self.familiar.is_some() || self.paged() { Shape::One } else { cauldron_chrome::panes::effective(area, self.panes.shape) };
         let split = shape != Shape::One;
         // The thread view drops what does not fit its pane, so it needs that pane's size first.
@@ -3102,13 +3127,17 @@ impl Render for Cauldron {
         self.canvas_prepare();
         let body = match self.settings {
             Some(page) => self.settings_page(page, pal, cx),
-            None if self.usage_page => self.usage_page_body(pal, cx),
+            None if self.usage_page => self.usage_page_body(pal, window, cx),
             None if self.agent_open.is_some() => self.agent_body(pal, window, cx),
             None if self.section_page => self.section_page_body(pal, cx),
             None if self.familiar.is_some() => self.familiar_body(pal, fam.as_ref().map_or((radius::PANEL, 1.0), |f| (f.corner, f.fade)), cx),
             None => self.card_body(pal, window, cx),
         };
         let inside = if split { self.pane_stage(pal, area, shape, body, window, cx).into_any_element() } else { body };
+        let inside = match dock {
+            Some(d) => self.dock_stage(whole, area, d, inside, pal, cx),
+            None => inside,
+        };
         // The floating look: the support cards sit on the stream's own card, so it runs under them
         // (Charles, 27 Nov) while its content keeps the width it had beside them.
         let right = match s.support {
@@ -3162,7 +3191,7 @@ impl Render for Cauldron {
                     .when_live(!glass && !split && !flat, |d| d.bg(backdrop::card_bg(self.painting, pal)))
                     .when_live(!split && !flat && !crew, |d| d.shadow(lift(Lift::Frame, pal)))
                     .when_live(crew, |d| d.rounded(px(crew::CARD_R)))
-                    .when_live(crew && !split && !self.paged() && self.settings.is_none(), |d| d.child(self.crew_ghost(card_r.w, pal)))
+                    .when_live(crew && !split && !self.plain() && self.settings.is_none(), |d| d.child(self.crew_ghost(card_r.w, pal)))
                     .children(under.unwrap_or_default())
                     .children(fog)
                     .children(plane)
@@ -3198,7 +3227,7 @@ impl Render for Cauldron {
         }
 
         // ---- the header's tools on the right: the layout and the dock toggle (Ctrl+J)
-        if self.settings.is_none() && !self.paged() {
+        if self.settings.is_none() && !self.plain() {
             root = root.child(
                 pane("tools", s.tools)
                     .flex()

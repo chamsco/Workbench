@@ -57,7 +57,7 @@ pub(crate) fn mood_for(d: &backspace_core::chat::Doing, now: u64) -> Mood {
 }
 
 impl Cauldron {
-    fn doing(&self, id: &str) -> backspace_core::chat::Doing {
+    pub(super) fn doing(&self, id: &str) -> backspace_core::chat::Doing {
         self.core.as_ref().map(|(_, c)| c.doing(id)).unwrap_or_default()
     }
 
@@ -98,7 +98,9 @@ impl Cauldron {
                 return Some(t);
             }
         }
-        chats.list().into_iter().filter(|t| t.agent.as_deref() == Some(a.id.as_str()) && !t.archived).max_by_key(|t| t.updated).map(|t| t.id)
+        let last = chats.list().into_iter().filter(|t| t.agent.as_deref() == Some(a.id.as_str()) && !t.archived).max_by_key(|t| t.updated).map(|t| t.id);
+        // On its own and never talked to: its first chat, as a captain's is made.
+        last.or_else(|| self.crew.on.then(|| chats.create_in(a.route.clone(), backspace_core::chat::Scope { agent: Some(a.id.clone()), project: a.shared.first().cloned(), ..Default::default() }).id))
     }
 
     /// Opens agent `id` in Agents: its sessions and the thread you talk to it in.
@@ -111,9 +113,15 @@ impl Cauldron {
     /// Opens agent `id` in Agents on thread `t` (its talk thread, or one of its automations').
     pub(super) fn open_agent_thread(&mut self, id: &str, t: Option<String>, cx: &mut Context<Self>) {
         self.settings = None;
+        self.session_pick = None;
+        // In the Crew look an agent is a bunny like the others: its chats open under Chats.
+        if let (true, Some(t)) = (self.crew.on, &t) {
+            self.select_section(0, cx);
+            self.refresh();
+            return self.open_thread(t.clone());
+        }
         self.select_section(section_of("Agents"), cx);
         self.autos_page = false;
-        self.session_pick = None;
         self.refresh();
         match t {
             Some(t) => self.open_thread(t),
@@ -132,6 +140,7 @@ impl Cauldron {
         self.settings = None;
         self.agent_open = None;
         self.select_section(section_of("Agents"), cx);
+        self.crew.board.get_or_insert_with(|| Prefs::load().routines_board);
         self.autos_page = true;
         self.section_page = true;
         cx.notify();

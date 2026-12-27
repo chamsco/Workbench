@@ -124,3 +124,8 @@ The Cauldron palette's surface ramp, radii and Shell/Panel/Inset layering in
 
 `crates/app/assets/fonts/Silkscreen-Regular.ttf` is from Google Fonts, under the SIL Open Font
 License 1.1; the licence text is `crates/app/assets/fonts/Silkscreen-OFL.txt`.
+
+## models.dev
+
+`crates/core/src/prices.json` holds model prices taken from https://models.dev (27 Dec 2026), under
+the MIT licence, Copyright (c) 2025 models.dev.

@@ -142,7 +142,8 @@ impl Cauldron {
     /// The page for the selected app.
     pub(super) fn section_page_body(&self, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         match FUNCTIONS[self.section].1 {
-            "Agents" if self.autos_page => self.automations_page(pal, cx),
+            "Agents" if self.autos_page => self.routines_page(pal, cx),
+            "Agents" if self.crew.on => self.crews_page(pal, cx),
             "Agents" => self.agents_page(pal, cx),
             _ => self.library_page(pal, cx),
         }
@@ -467,8 +468,11 @@ impl Cauldron {
             })).test_support());
         }
         let mock = self.pages.lib_tab != 0;
-        let bar = div().flex().items_center().gap(px(10.)).child(bar).when_live(mock, |d| d.child(Self::mock_tag(pal)).child(div().text_size(px(11.5)).text_color(fg3).child("Made-up proposals: the Librarian is not built yet")));
+        let bar = div().flex().items_center().gap(px(10.)).child(bar).when_live(mock && !self.crew.on, |d| d.child(Self::mock_tag(pal)).child(div().text_size(px(11.5)).text_color(fg3).child("Made-up proposals: the Librarian is not built yet")));
         let body = match self.pages.lib_tab {
+            // The other tabs are made-up samples: this look says so instead of showing them.
+            1..=4 if self.crew.on => super::pagekit::blank(super::pagekit::Blank { id: "library-soon", coat: 5, face: super::crew::Face::Sleepy, title: "The Librarian is not here yet", body: "It will read your chats, file them into folders and link the notes that go together. It proposes, you accept. For now the Library keeps your folders." }, None, pal),
+            0 if self.crew.on && matches!(&self.threads, Threads::Ready(v) if v.is_empty()) => super::pagekit::blank(super::pagekit::Blank { id: "library-empty", coat: 5, face: super::crew::Face::Curious, title: "No folders yet", body: "Each folder you work in shows up here with its chats. Start a chat in one and it is filed by itself." }, None, pal),
             0 => self.folders_page(pal, cx),
             1 => {
                 let mut col = div().mt(px(14.)).flex().flex_col().gap(px(10.));
@@ -566,6 +570,11 @@ impl Cauldron {
             }
             _ => div().mt(px(14.)).p(px(14.)).rounded(px(radius::PANEL)).bg(c(pal.panel)).border_1().border_color(c(pal.line)).text_size(px(12.5)).line_height(px(18.)).text_color(fg3).child("The Librarian reads your streams, files them into folders and links related notes. It proposes; you accept. Not built yet, so the other tabs show sample data.").into_any_element(),
         };
+        if self.crew.on {
+            // One tab stands for all that the Librarian does not do yet.
+            let tabs = Self::seg("lib-tabs", &["Folders", "Librarian"], (self.pages.lib_tab > 0) as usize, |this, i, _| this.pages.lib_tab = i, pal, cx);
+            return self.sheet_page("library-page", "Library", "Your folders, and what is in them.", vec![tabs], vec![body], pal);
+        }
         Self::page_shell("library-page", "Library", "Your folders, and the notes and links the Librarian keeps. Nothing moves without a yes.", pal, vec![bar.into_any_element(), body])
     }
 }

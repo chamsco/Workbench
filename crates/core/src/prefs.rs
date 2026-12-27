@@ -124,6 +124,11 @@ pub struct Prefs {
     /// support area into separate floating cards, "floating-side" the sidebar too; anything else is
     /// the classic look.
     pub look: Option<String>,
+    /// Cauldron: Routines shows its board instead of its list.
+    pub routines_board: bool,
+    /// Cauldron: where the side chat docks ("left", "bottom" or "right") and its share of the card.
+    pub dock_at: String,
+    pub dock_part: Option<f32>,
     /// Cauldron: the sidebar's dragged width in px. None: the default 236.
     pub sidebar_w: Option<f32>,
     /// The support card's dragged width.
@@ -223,6 +228,9 @@ impl Default for Prefs {
             window_style: None,
             model_tray: None,
             look: None,
+            routines_board: false,
+            dock_at: String::new(),
+            dock_part: None,
             sidebar_w: None,
             support_w: None,
             streams_show_done: false,

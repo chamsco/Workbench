@@ -211,7 +211,7 @@ pub(crate) fn render(
 }
 
 /// GPUI wants BGRA.
-fn to_render(mut img: RgbaImage) -> RenderImage {
+pub(crate) fn to_render(mut img: RgbaImage) -> RenderImage {
     for p in img.pixels_mut() {
         p.0.swap(0, 2);
     }

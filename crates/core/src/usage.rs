@@ -29,12 +29,78 @@ impl Tokens {
     pub fn total(&self) -> u64 {
         self.input + self.output + self.cache_read + self.cache_write
     }
-    fn add(&mut self, o: &Tokens) {
+    pub fn add(&mut self, o: &Tokens) {
         self.input += o.input;
         self.output += o.output;
         self.cache_read += o.cache_read;
         self.cache_write += o.cache_write;
     }
+}
+
+/// What tokens cost in dollars at the maker's API prices (an estimate: a subscription bills none
+/// of it). `other` is a cost a tool logged whole, not split by kind of token.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cost {
+    pub input: f64,
+    pub output: f64,
+    pub cache_read: f64,
+    pub cache_write: f64,
+    pub other: f64,
+    /// What reading from the cache saved against sending the same tokens as new input.
+    pub saved: f64,
+}
+
+impl Cost {
+    pub fn total(&self) -> f64 {
+        self.input + self.output + self.cache_read + self.cache_write + self.other
+    }
+    pub fn add(&mut self, o: &Cost) {
+        self.input += o.input;
+        self.output += o.output;
+        self.cache_read += o.cache_read;
+        self.cache_write += o.cache_write;
+        self.other += o.other;
+        self.saved += o.saved;
+    }
+}
+
+/// Dollars per million tokens: input, output, cache read, cache write. Copied from models.dev
+/// (MIT) on 27 Dec 2026; a model it does not have has no cost, never a guessed one.
+fn price(model: &str) -> Option<[f64; 4]> {
+    static P: std::sync::OnceLock<HashMap<String, [f64; 4]>> = std::sync::OnceLock::new();
+    let p = P.get_or_init(|| serde_json::from_str(include_str!("prices.json")).unwrap_or_default());
+    let m = model.split('[').next().unwrap_or(model).trim();
+    p.get(m).copied().or_else(|| {
+        // A dated release ("claude-opus-5-6-20261221") costs what its name does.
+        let (name, date) = m.rsplit_once('-')?;
+        (date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit())).then(|| p.get(name).copied())?
+    })
+}
+
+/// `long` of the cache writes are kept an hour, which costs twice the input price.
+fn cost_of(model: &str, t: &Tokens, long: u64) -> Option<Cost> {
+    let [input, output, read, write] = price(model)?;
+    let m = |n: u64, p: f64| n as f64 * p / 1e6;
+    let long = long.min(t.cache_write);
+    Some(Cost {
+        input: m(t.input, input),
+        output: m(t.output, output),
+        cache_read: m(t.cache_read, read),
+        cache_write: m(t.cache_write - long, write) + m(long, input * 2.0),
+        other: 0.0,
+        saved: m(t.cache_read, input - read),
+    })
+}
+
+/// A session's tokens in one hour on one model.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Slice {
+    /// Unix ms divided by an hour.
+    pub hour: u64,
+    pub model: String,
+    pub tokens: Tokens,
+    /// `None` when some of it ran on a model with no known price.
+    pub cost: Option<Cost>,
 }
 
 /// One finished tool call, for the waterfall (name and timing only).
@@ -78,12 +144,34 @@ pub struct Session {
     /// Prompts and tool calls per hour: unix ms divided by an hour, for the activity tracker.
     #[serde(default)]
     pub hours: BTreeMap<u64, u32>,
+    /// The same tokens as `models`, by hour, with what they cost.
+    #[serde(default)]
+    pub slices: Vec<Slice>,
+    /// The plan's windows as this session's log reported them (Codex writes them, Claude does not).
+    #[serde(default)]
+    pub limits: Vec<crate::limits::Reading>,
 }
 
 impl Session {
     /// Counts one prompt or tool call at `t_ms`.
     pub fn bump(&mut self, t_ms: u64) {
         *self.hours.entry(t_ms / 3_600_000).or_default() += 1;
+    }
+
+    fn spend(&mut self, t_ms: u64, model: &str, t: &Tokens, cost: Option<Cost>) {
+        self.tokens.add(t);
+        self.models.entry(model.to_string()).or_default().add(t);
+        let hour = t_ms / 3_600_000;
+        match self.slices.iter_mut().rev().find(|s| s.hour == hour && s.model == model) {
+            Some(s) => {
+                s.tokens.add(t);
+                s.cost = s.cost.zip(cost).map(|(mut a, b)| {
+                    a.add(&b);
+                    a
+                });
+            }
+            None => self.slices.push(Slice { hour, model: model.to_string(), tokens: t.clone(), cost }),
+        }
     }
 }
 
@@ -124,10 +212,10 @@ pub fn parse_ms(s: &str) -> Option<u64> {
     u64::try_from(ms * 1000 + frac).ok()
 }
 
-fn jsonl(path: &Path) -> Vec<Value> {
-    std::fs::read_to_string(path)
-        .map(|t| t.lines().filter_map(|l| serde_json::from_str(l).ok()).collect())
-        .unwrap_or_default()
+/// A log's lines, one at a time: a month of them would not fit in memory at once.
+fn jsonl(path: &Path) -> impl Iterator<Item = Value> {
+    use std::io::BufRead;
+    std::fs::File::open(path).ok().into_iter().flat_map(|f| std::io::BufReader::new(f).split(b'\n').map_while(|l| l.ok())).filter_map(|l| serde_json::from_slice(&l).ok())
 }
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -197,8 +285,8 @@ pub fn read_claude(path: &Path, since: u64, seen: &mut Seen) -> Option<Session> 
                             cache_read: g("cache_read_input_tokens"),
                             cache_write: g("cache_creation_input_tokens"),
                         };
-                        s.tokens.add(&tk);
-                        s.models.entry(model.to_string()).or_default().add(&tk);
+                        let long = u["cache_creation"]["ephemeral_1h_input_tokens"].as_u64().unwrap_or(0);
+                        s.spend(t, model, &tk, cost_of(model, &tk, long));
                     }
                 }
                 for b in m["content"].as_array().into_iter().flatten() {
@@ -272,6 +360,8 @@ pub fn read_codex(path: &Path, since: u64) -> Option<Session> {
     let stem = path.file_stem()?.to_string_lossy().to_string();
     let mut s = Session { id: short(&stem), tool: "codex".into(), ..Default::default() };
     let mut model = String::from("unknown");
+    let mut recorded = false;
+    let (mut counted, mut last_total) = (Vec::new(), Value::Null);
     let mut pending: HashMap<String, (String, u64)> = HashMap::new();
     for o in jsonl(path) {
         let p = &o["payload"];
@@ -308,8 +398,21 @@ pub fn read_codex(path: &Path, since: u64) -> Option<Session> {
                     cache_read: cached,
                     cache_write: g("cache_write_input_tokens"),
                 };
-                s.tokens.add(&tk);
-                s.models.entry(model.clone()).or_default().add(&tk);
+                recorded = true;
+                let m = p["model"].as_str().unwrap_or(&model).to_string();
+                s.spend(t, &m, &tk, cost_of(&m, &tk, 0));
+            }
+            ("event_msg", "token_count") => {
+                // Older rollouts have only this. It repeats when just the limits moved, with the
+                // running total unchanged.
+                let (u, total) = (&p["info"]["last_token_usage"], &p["info"]["total_token_usage"]["total_tokens"]);
+                if u.is_object() && *total != last_total {
+                    last_total = total.clone();
+                    let g = |k: &str| u[k].as_u64().unwrap_or(0);
+                    let cached = g("cached_input_tokens");
+                    counted.push((t, model.clone(), Tokens { input: g("input_tokens").saturating_sub(cached), output: g("output_tokens"), cache_read: cached, cache_write: 0 }));
+                }
+                s.limits.extend(crate::limits::from_codex(t, &p["rate_limits"]));
             }
             ("response_item", "message") if p["role"] == "user" => {
                 let text: String = p["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect();
@@ -335,6 +438,11 @@ pub fn read_codex(path: &Path, since: u64) -> Option<Session> {
                 }
             }
             _ => {}
+        }
+    }
+    if !recorded {
+        for (t, m, tk) in counted {
+            s.spend(t, &m, &tk, cost_of(&m, &tk, 0));
         }
     }
     (s.start != 0).then_some(s)
@@ -375,10 +483,9 @@ pub fn read_opencode(db: &Path, since: u64) -> Vec<Session> {
                 let k = &o["tokens"];
                 let g = |v: &Value| v.as_u64().unwrap_or(0);
                 let tk = Tokens { input: g(&k["input"]), output: g(&k["output"]) + g(&k["reasoning"]), cache_read: g(&k["cache"]["read"]), cache_write: g(&k["cache"]["write"]) };
-                s.tokens.add(&tk);
-                if let Some(m) = o["modelID"].as_str() {
-                    s.models.entry(m.to_string()).or_default().add(&tk);
-                }
+                // OpenCode logs what each reply cost.
+                let cost = o["cost"].as_f64().map(|c| Cost { other: c, ..Default::default() });
+                s.spend(t as u64, o["modelID"].as_str().unwrap_or("unknown"), &tk, cost);
             }
         }
     }
@@ -412,6 +519,11 @@ pub fn read_opencode(db: &Path, since: u64) -> Vec<Session> {
 /// Reads every log under `home` modified inside the window.
 /// `exclude` drops sessions whose id starts with it (a session that is still running).
 pub fn summarize(home: &Path, now_ms: u64, days: u32, exclude: &str, skip: &[String]) -> Summary {
+    scan(home, &[], now_ms, days, exclude, skip)
+}
+
+/// The same, with the logs of the logins added in Cauldron, which each keep a profile folder.
+pub fn scan(home: &Path, accounts: &[crate::accounts::Account], now_ms: u64, days: u32, exclude: &str, skip: &[String]) -> Summary {
     let since = now_ms.saturating_sub(days as u64 * DAY_MS);
     let fresh = |p: &PathBuf| {
         std::fs::metadata(p).and_then(|m| m.modified()).ok().is_some_and(|m| {
@@ -419,17 +531,28 @@ pub fn summarize(home: &Path, now_ms: u64, days: u32, exclude: &str, skip: &[Str
             ms + DAY_MS >= since
         })
     };
+    let own = |provider: &str| accounts.iter().filter(|a| a.provider.eq_ignore_ascii_case(provider)).filter_map(|a| Some((a.id.clone(), PathBuf::from(a.profile_dir.as_deref().filter(|d| !d.trim().is_empty())?)))).collect::<Vec<_>>();
+    let logs = |dir: PathBuf| {
+        let mut files = Vec::new();
+        walk(&dir, &mut files);
+        files.sort();
+        files.retain(&fresh);
+        files
+    };
     let mut seen = Seen::default();
     let mut sessions = Vec::new();
-    let mut files = Vec::new();
-    walk(&home.join(".claude").join("projects"), &mut files);
-    files.sort();
-    sessions.extend(files.iter().filter(|p| fresh(p)).filter_map(|p| read_claude(p, since, &mut seen)));
-    let mut files = Vec::new();
-    walk(&home.join(".codex").join("sessions"), &mut files);
-    files.sort();
-    sessions.extend(files.iter().filter(|p| fresh(p)).filter_map(|p| read_codex(p, since)));
-    sessions.extend(read_opencode(&home.join(".local/share/opencode/opencode.db"), since));
+    for dir in std::iter::once(home.join(".claude")).chain(own("claude").into_iter().map(|a| a.1)) {
+        sessions.extend(logs(dir.join("projects")).iter().filter_map(|p| read_claude(p, since, &mut seen)));
+    }
+    for (login, dir) in std::iter::once((String::new(), home.join(".codex"))).chain(own("codex")) {
+        sessions.extend(logs(dir.join("sessions")).iter().filter_map(|p| read_codex(p, since)).map(|mut s| {
+            s.limits.iter_mut().for_each(|r| r.login = login.clone());
+            s
+        }));
+    }
+    for db in std::iter::once(home.join(".local/share")).chain(own("opencode").into_iter().map(|a| a.1)) {
+        sessions.extend(read_opencode(&db.join("opencode/opencode.db"), since));
+    }
     sessions.retain(|s| !skip.contains(&s.tool));
     if !exclude.is_empty() {
         sessions.retain(|s| !s.id.starts_with(exclude));

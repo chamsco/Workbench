@@ -180,6 +180,7 @@ impl Cauldron {
         self.start.familiar = false;
         self.start.captain = None;
         self.crew.hire = false;
+        self.crew.form = None;
         // In the Crew look a new chat finds its own folder, unless its caller names one.
         if self.crew.on {
             self.crew.auto = true;

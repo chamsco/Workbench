@@ -14,9 +14,20 @@ const WAITS: u64 = 72 * HOUR;
 const FACE: f32 = 25.0;
 const REST: f32 = 32.0;
 
-const AMBER: u32 = 0xffb347;
-const RED: u32 = 0xff6b6b;
-const BLUE: u32 = 0x7aa5ff;
+pub(super) const AMBER: u32 = 0xffb347;
+pub(super) const RED: u32 = 0xff6b6b;
+pub(super) const BLUE: u32 = 0x7aa5ff;
+
+/// A state's colour as text: deeper on the light theme, where the bright one does not read.
+pub(super) fn said(col: u32, pal: &Palette) -> Hsla {
+    let dark = pal.panel.0 < 0x80;
+    c(Rgb::hex(match col {
+        AMBER if !dark => 0xa85b00,
+        RED if !dark => 0xc93636,
+        BLUE if !dark => 0x2f63d6,
+        other => other,
+    }))
+}
 const GREEN: u32 = 0x7be495;
 
 /// Why a chat is in Now, the most pressing first.
@@ -75,6 +86,11 @@ pub(super) fn guess(ask: &str, known: &[(String, Vec<&str>)]) -> Option<String> 
 }
 
 impl Cauldron {
+    /// Whether `k` rests under the list. A picked crew keeps the agents you have not talked to in it.
+    pub(super) fn crew_rests(&self, k: &Bunny, on: bool, now: u64) -> bool {
+        resting(k, on, now) && !(self.crew.pick.is_some() && k.chats.is_empty())
+    }
+
     /// What each working chat is doing, read a few times a second at most.
     pub(super) fn crew_watch(&mut self) {
         if self.crew.read_at.is_some_and(|t| t.elapsed() < Duration::from_millis(600)) {
@@ -155,7 +171,7 @@ impl Cauldron {
     #[inline(never)]
     pub(super) fn crew_pill(&self, w: f32, here: Option<&str>, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let now = backspace_core::chat::now_ms();
-        let bunnies = self.bunnies();
+        let bunnies = self.crew_shown();
         let step = FACE + 8.0;
         let fits = (((w - 14.0) / step).floor().max(2.0)) as usize;
         // The last place counts those that do not fit; the list under has them all.
@@ -166,7 +182,7 @@ impl Cauldron {
             row = row.child(self.crew_dot_face("pill", i, k, FACE, here == Some(k.key.as_str()), now, pal, cx));
         }
         if more > 0 {
-            row = row.child(div().w(px(FACE)).flex_none().text_center().font_family(PIXEL).text_size(px(12.)).text_color(c(pal.fg3)).child(format!("+{more}")));
+            row = row.child(div().min_w(px(FACE)).flex_none().whitespace_nowrap().text_center().font_family(PIXEL).text_size(px(12.)).text_color(c(pal.fg3)).child(format!("+{more}")));
         }
         div().flex().flex_none().pb(px(8.)).child(row.test_support()).into_any_element()
     }
@@ -176,7 +192,7 @@ impl Cauldron {
     #[inline(never)]
     pub(super) fn crew_now(&self, room: usize, pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let now = backspace_core::chat::now_ms();
-        let bunnies = self.bunnies();
+        let bunnies = self.crew_shown();
         // The chat in front of you is no news once it has stopped.
         let mut rows: Vec<(Now, &ThreadInfo, usize)> = bunnies
             .iter()
@@ -205,7 +221,7 @@ impl Cauldron {
                 Now::Working => self.crew.doing.get(&t.id).cloned().unwrap_or_else(|| "Working".into()),
             };
             let (id, menu) = (t.id.clone(), t.id.clone());
-            let tone = s.tone();
+            let tone = match s { Now::Asks => said(AMBER, pal), Now::Failed => said(RED, pal), Now::Working => said(BLUE, pal), Now::Finished => s.tone() };
             let sign = if s == Now::Working {
                 glyph("loader-circle", 13., tone).with_animation(("now-spin", n), Animation::new(Duration::from_millis(1100)).repeat(), |g, p| g.with_transformation(gpui::Transformation::rotate(gpui::percentage(p)))).into_any_element()
             } else {
@@ -234,6 +250,7 @@ impl Cauldron {
                     .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_stream_menu(menu.clone(), ev.position, cx)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.settings = None;
+                        this.section = 0;
                         this.open_thread(id.clone());
                         cx.notify();
                     }))
@@ -300,8 +317,8 @@ impl Cauldron {
     pub(super) fn crew_rest(&self, tall: bool, here: Option<&str>, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let (fg2, fg3) = (c(pal.fg2), c(pal.fg3));
         let now = backspace_core::chat::now_ms();
-        let bunnies = self.bunnies();
-        let rest: Vec<(usize, &Bunny)> = bunnies.iter().enumerate().filter(|(_, k)| resting(k, here == Some(k.key.as_str()), now)).collect();
+        let bunnies = self.crew_shown();
+        let rest: Vec<(usize, &Bunny)> = bunnies.iter().enumerate().filter(|(_, k)| self.crew_rests(k, here == Some(k.key.as_str()), now)).collect();
         let mut away: Vec<&ThreadInfo> = match &self.threads {
             Threads::Ready(v) => v.iter().filter(|t| t.archived).collect(),
             _ => Vec::new(),
@@ -367,6 +384,7 @@ impl Cauldron {
                         .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_stream_menu(menu.clone(), ev.position, cx)))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.settings = None;
+                            this.section = 0;
                             this.open_thread(id.clone());
                             cx.notify();
                         }))

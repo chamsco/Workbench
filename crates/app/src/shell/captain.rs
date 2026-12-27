@@ -78,6 +78,9 @@ impl Cauldron {
 
     /// New familiar: the form, in the card where the new-stream box sits.
     pub(super) fn open_captain_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.crew.on {
+            return self.open_crew_form(super::crews::Kind::Crew, window, cx);
+        }
         self.settings = None;
         self.new_thread(window, cx);
         let st = cx.new(|cx| InputState::new(window, cx).placeholder("Name it, e.g. Ez"));

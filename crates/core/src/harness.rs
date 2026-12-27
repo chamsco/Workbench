@@ -2555,6 +2555,7 @@ async fn run_cli_turn(
                     }
                 }
                 Event::Wait { .. } => {}
+                Event::Limits { windows } => crate::limits::note(cli, current_account(cli).as_deref(), windows),
                 Event::Usage { input, output } => {
                     // Tokens of earlier turns stay counted: this turn's own
                     // figure (the largest it has reported) comes on top.

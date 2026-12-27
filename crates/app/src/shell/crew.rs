@@ -205,9 +205,27 @@ pub(crate) struct Crew {
     pub(super) read_at: Option<Instant>,
     /// Now shows every row.
     pub(super) now_all: bool,
+    /// The page menu that is open (pagekit.rs).
+    pub(super) pop: Option<&'static str>,
+    /// The Usage page (spend.rs).
+    pub(super) spend: super::spend::State,
+    /// Every agent, and the crew (its captain) the sidebar shows alone.
+    pub(super) roster: Vec<backspace_core::agents::Agent>,
+    pub(super) pick: Option<String>,
+    /// The Crews page (crews.rs): the crew it is on, the form when open, and the agent whose
+    /// removal waits for a second press.
+    pub(super) at: Option<String>,
+    pub(super) form: Option<super::crews::Form>,
+    pub(super) confirm: Option<String>,
+    /// A second chat docked beside the open one (sidechat.rs).
+    pub(super) dock: super::sidechat::Dock,
+    /// The first launch's page was answered (welcome.rs).
+    pub(super) greeted: bool,
+    /// Routines shows its board; read from prefs once.
+    pub(super) board: Option<bool>,
 }
 
-pub(super) const NAV: [(&str, &str); 5] = [("", "Crew"), ("bs/bars.svg", "Usage"), ("bs/tasks.svg", "Routines"), ("bs/books.svg", "Library"), ("bs/robot.svg", "Agents")];
+pub(super) const NAV: [(&str, &str); 4] = [("", "Chats"), ("bs/robot.svg", "Crews"), ("bs/tasks.svg", "Routines"), ("bs/books.svg", "Library")];
 
 /// A toolbar item's mark; the first is the logo, black on the white pill and white off it
 /// (Charles, 27 Dec), a little larger as it is all line.
@@ -268,7 +286,12 @@ impl Cauldron {
         for t in v.iter().filter(|t| (!t.archived && !threads::snoozed(t, now)) || self.open.as_deref() == Some(t.id.as_str())) {
             by.entry(self.bunny_key(t, v)).or_default().push(t);
         }
-        let mut age: Vec<(u64, &str)> = by.iter().map(|(k, ts)| (ts.iter().map(|t| t.created).min().unwrap_or(0), k.as_str())).collect();
+        // An agent you have not talked to yet has its bunny too.
+        for a in &self.crew.roster {
+            by.entry(format!("agent:{}", a.id)).or_default();
+        }
+        let first = |k: &str, ts: &[&ThreadInfo]| ts.iter().map(|t| t.created).min().unwrap_or(if k == CHIEF { 0 } else { u64::MAX });
+        let mut age: Vec<(u64, &str)> = by.iter().map(|(k, ts)| (first(k, ts), k.as_str())).collect();
         age.sort();
         let coats = dress(&age.iter().map(|a| a.1).collect::<Vec<_>>());
         let mut out: Vec<Bunny> = by
@@ -280,7 +303,8 @@ impl Cauldron {
                     Some((_, p)) => leaf(p),
                     None => "Chief".into(),
                 };
-                let folder = chats.iter().find_map(|t| t.project.clone()).filter(|_| key != CHIEF);
+                let own = || key.strip_prefix("agent:").and_then(|id| self.crew.roster.iter().find(|a| a.id == id)).and_then(|a| a.lead.as_ref().map(|l| l.project.clone()).or_else(|| a.shared.first().cloned()));
+                let folder = chats.iter().find_map(|t| t.project.clone()).or_else(own).filter(|_| key != CHIEF);
                 Bunny { coat: coats[&key], key, name, folder, chats }
             })
             .collect();
@@ -305,6 +329,10 @@ impl Cauldron {
         self.crew.home.get_or_insert_with(|| Prefs::default_workspace().display().to_string());
         self.crew_follow(cx);
         self.crew_watch();
+        self.read_limits(cx);
+        if self.start.providers.is_empty() && self.first_run() {
+            self.load_providers(cx);
+        }
         // The open sidebar's toolbar keeps this itself, as it is drawn.
         let sel = self.nav_at();
         let n = &mut self.crew.nav;
@@ -411,32 +439,22 @@ impl Cauldron {
     // ---- the sidebar ------------------------------------------------------------------------
 
     pub(super) fn nav_at(&self) -> usize {
-        if self.usage_page {
-            1
-        } else if self.autos_page {
-            2
-        } else {
-            match FUNCTIONS[self.section].1 {
-                "Library" => 3,
-                "Agents" => 4,
-                _ => 0,
-            }
+        // Usage opens from the foot, so nothing up here stands for it (Charles, 27 Dec: "ça fait
+        // doublon").
+        match FUNCTIONS[self.section].1 {
+            "Agents" if self.autos_page => 2,
+            "Agents" => 1,
+            "Library" => 3,
+            _ => 0,
         }
     }
 
     pub(super) fn nav_go(&mut self, i: usize, cx: &mut Context<Self>) {
         self.settings = None;
         match i {
-            1 => {
-                self.select_section(0, cx);
-                self.open_usage(cx);
-            }
+            1 => self.open_crews(None, cx),
             2 => self.open_automations_page(cx),
             3 => self.select_section(section_of("Library"), cx),
-            4 => {
-                self.autos_page = false;
-                self.select_section(section_of("Agents"), cx);
-            }
             _ => self.select_section(0, cx),
         }
         cx.notify();
@@ -651,7 +669,6 @@ impl Cauldron {
         let (fg, fg3) = (c(pal.fg), c(pal.fg3));
         let now = backspace_core::chat::now_ms();
         let btn = |id: &'static str, icon: &'static str, label: &'static str| round(id, icon, label, pal);
-        let info = div().id("crew-info").flex_none().child(glyph("info", 12., fg3));
         let head = div()
             .h(px(36.))
             .flex_none()
@@ -662,8 +679,7 @@ impl Cauldron {
             .font_family(PIXEL)
             .text_size(px(14.))
             .text_color(c(pal.fg2))
-            .child("CREW")
-            .child(self.tipped("crew-info", info, "Each bunny keeps one folder and its chats", Side::Below, pal, cx))
+            .child(self.crew_switch(pal, cx))
             .child(div().flex_1())
             .child(self.tipped("crew-search", btn("crew-search", "search", "Search chats"), "Search chats", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| this.open_spotlight(window, cx))).test_support())
             .child(self.tipped("crew-hire", btn("crew-hire", "folder-plus", "New project, with its own bunny"), "New project, with its own bunny", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| this.crew_hire(window, cx))).test_support())
@@ -679,9 +695,9 @@ impl Cauldron {
         }
         let here = self.bunny_now().map(|k| k.key).filter(|_| !self.crew_hiring());
         let mut row = 0usize;
-        for (i, k) in self.bunnies().into_iter().enumerate() {
+        for (i, k) in self.crew_shown().into_iter().enumerate() {
             let on = here.as_deref() == Some(k.key.as_str());
-            if super::crewside::resting(&k, on, now) {
+            if self.crew_rests(&k, on, now) {
                 continue;
             }
             let (face, state) = self.crew_mood(i, &k, on, 16., now);
@@ -747,8 +763,10 @@ impl Cauldron {
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.settings = None;
+                        let paged = this.paged();
                         this.usage_page = false;
-                        if on && this.open.is_some() {
+                        this.section = 0;
+                        if on && this.open.is_some() && !paged {
                             if !this.crew.folded.remove(&key) {
                                 this.crew.folded.insert(key.clone());
                             }
@@ -799,6 +817,7 @@ impl Cauldron {
                         .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_stream_menu(menu.clone(), ev.position, cx)))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.settings = None;
+                            this.section = 0;
                             this.open_thread(id.clone());
                             cx.notify();
                         }))
@@ -980,7 +999,7 @@ impl Cauldron {
             );
         }
         if fresh {
-            row = row.child(pill(("tab", 99), true).aria_label("New chat").child(glyph(if self.crew_hiring() { "folder-plus" } else { "sparkles" }, 13., fg3)).child(if self.crew_hiring() { "New project" } else { "New chat" }).test_support());
+            row = row.child(pill(("tab", 99), !self.plain()).aria_label("New chat").child(glyph(if self.crew_hiring() { "folder-plus" } else { "sparkles" }, 13., fg3)).child(if self.crew_hiring() { "New project" } else { "New chat" }).test_support());
         }
         let mut add = round("tab-add", "plus", "New chat with this bunny", pal)
             .relative()
@@ -999,6 +1018,19 @@ impl Cauldron {
                     this.crew_new_chat(window, cx);
                 }
             }));
+        if self.open.is_some() && !self.paged() {
+            let on = self.crew.dock.open;
+            let split = round("tab-split", "messages-square", if on { "Close the side chat" } else { "A second chat beside this one" }, pal).when(on, |d| d.bg(ca(pal.fg, 0.16))).on_click(cx.listener(move |this, _, window, cx| {
+                if on {
+                    this.crew.dock.open = false;
+                    cx.notify();
+                } else {
+                    let last = this.crew.dock.id.clone();
+                    this.dock_open(last, None, window, cx);
+                }
+            }));
+            row = row.child(self.tipped("tab-split", split, if on { "Close the side chat" } else { "A second chat beside this one" }, Side::Below, pal, cx).test_support());
+        }
         if self.side_win {
             add = add.child(deferred(div().absolute().top(px(32.)).left(px(-8.)).child(self.side_window(pal, cx))).with_priority(3));
             row.child(add.test_support())

@@ -3109,6 +3109,12 @@ Ask the reader for input with the real form parts: `f = FormControl(\"Name\", In
             }
             RunEvent::Cost { usd } => self.with_msg(id, mid, |m| m.cost_usd = Some(usd)),
             RunEvent::Usage { .. } => {}
+            RunEvent::Limits { windows } => {
+                // The login the turn started on (see `prepare`); a switch meanwhile takes the next turn.
+                let provider = self.peek(id).map(|t| t.route.provider).unwrap_or_default();
+                let accounts = crate::accounts::Accounts::load(&crate::accounts::Accounts::path());
+                crate::limits::note(&provider, accounts.pick(&provider, now_ms()).map(|a| a.id.as_str()), &windows);
+            }
         }
     }
 

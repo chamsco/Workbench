@@ -47,6 +47,15 @@ impl Cauldron {
                     self.set_shape(self.panes.shape.next());
                 }
             }
+            StreamAct::Dock(at) => {
+                if self.open.is_none() || self.paged() {
+                    self.section = 0;
+                    self.open_thread(id);
+                    self.dock_open(None, Some(at), window, cx);
+                } else {
+                    self.dock_open(Some(id), Some(at), window, cx);
+                }
+            }
             StreamAct::Rename(title) => {
                 if let Some(c) = &chats {
                     let _ = c.rename(&id, &title);
@@ -253,7 +262,11 @@ impl Cauldron {
                 );
         } else {
             col = col
-                .child(item("menu-split", "columns-2", "Open in split").on_click(cx.listener(|this, _, window, cx| this.stream_action(StreamAct::Split, window, cx))).test_support())
+                .when(self.crew.on, |d| {
+                    d.child(item("menu-dock-left", "panel-left", "Open at the left").on_click(cx.listener(|this, _, window, cx| this.stream_action(StreamAct::Dock(super::sidechat::Place::Left), window, cx))).test_support())
+                        .child(item("menu-dock-below", "panel-bottom", "Open below").on_click(cx.listener(|this, _, window, cx| this.stream_action(StreamAct::Dock(super::sidechat::Place::Bottom), window, cx))).test_support())
+                })
+                .when(!self.crew.on, |d| d.child(item("menu-split", "columns-2", "Open in split").on_click(cx.listener(|this, _, window, cx| this.stream_action(StreamAct::Split, window, cx))).test_support()))
                 .child(
                     item("menu-rename", "pencil", "Rename")
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -340,6 +353,8 @@ pub(crate) fn tomorrow_morning() -> u64 {
 pub(crate) enum StreamAct {
     Snooze(u64),
     Split,
+    /// Beside the open chat, in the Crew look.
+    Dock(super::sidechat::Place),
     Rename(String),
     Read,
     Pin(bool),

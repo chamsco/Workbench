@@ -186,8 +186,19 @@ pub enum Event {
     Wait { text: String },
     Cost { usd: f64 },
     Usage { input: u64, output: u64 },
+    /// How much of the plan's windows is used, as the CLI just reported it.
+    Limits { windows: Vec<LimitWindow> },
     ToolStart { id: String, name: String, input: String },
     ToolEnd { id: String, output: String, error: bool },
+}
+
+/// One quota window of a subscription: `kind` is "five_hour" or "seven_day", `used` a percentage
+/// (it can pass 100), `resets_at` unix seconds.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LimitWindow {
+    pub kind: String,
+    pub used: f64,
+    pub resets_at: u64,
 }
 
 pub use opencode::shutdown as shutdown_opencode;
@@ -746,6 +757,17 @@ fn claude_line(line: &str, got_partial: &mut bool, fail: &mut Option<String>, on
         // Claude Code retries a failing API call on its own and says so here; without this the
         // turn looks frozen. One status line, replaced by each attempt and cleared by the next text.
         Some("system") if v["subtype"] == "api_retry" => on(Event::Wait { text: api_retry(&v) }),
+        // Only a subscription's turns say this; an API key's have no windows.
+        Some("rate_limit_event") => {
+            let all = &v["rate_limit_info"]["unifiedWindows"];
+            let windows: Vec<LimitWindow> = ["five_hour", "seven_day"]
+                .iter()
+                .filter_map(|k| Some(LimitWindow { kind: (*k).into(), used: all[*k]["utilization"].as_f64()? * 100.0, resets_at: all[*k]["resetsAt"].as_u64()? }))
+                .collect();
+            if !windows.is_empty() {
+                on(Event::Limits { windows });
+            }
+        }
         Some("system") => {
             if let Some(s) = v["session_id"].as_str() {
                 on(Event::Session { id: s.into() });

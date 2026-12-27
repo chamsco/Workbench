@@ -102,7 +102,7 @@ impl Cauldron {
         let hiring = self.crew_hiring();
         let here = self.bunny_now().map(|k| k.key).filter(|_| !hiring);
         let mut list = div().id("crew-rail-list").w_full().flex_1().min_h_0().overflow_y_scroll().flex().flex_col().items_center().gap(px(7.)).pt(px(2.)).pb(px(8.));
-        for (i, k) in self.bunnies().into_iter().enumerate() {
+        for (i, k) in self.crew_shown().into_iter().enumerate() {
             let on = here.as_deref() == Some(k.key.as_str());
             let (face, state) = self.crew_mood(i, &k, on, 14., now);
             let (key, over, first, folder) = (k.key.clone(), format!("rail:{}", k.key), k.chats.first().map(|t| t.id.clone()), k.folder.clone());

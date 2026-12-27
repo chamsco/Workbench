@@ -1,7 +1,6 @@
-# Usage data: what core can truthfully tell the Usage page (2026-11-14)
-**Short answer:** from files already on disk, core can report counts and tokens per tool, not a
-limit, percentage left, reset time or cost. Those need something Charles must provide (last
-section); until then the app keeps saying "No data yet" for them.
+# Usage data: what core can truthfully tell the Usage page
+**Short answer (updated 2026-12-27):** the Usage page reads tokens, sessions and models from the
+coding tools' own logs, prices them at API rates, and shows Claude's and Codex's real limits.
 
 ## What is real now
 `usage::tool_usage_summary(home, now_ms)` returns, per tool, `today` (last 24 h, rolling) and
@@ -17,24 +16,20 @@ write), plus `source_path` and `as_of` (when the windows end). No network, no lo
 A tool whose folder is missing is left out (UI: "No data yet"); a folder with nothing in the
 window gives zeros. Tests use `crates/core/tests/fixtures/usage_home`, never the real home.
 
+## Limits (`limits.rs`)
+- **Claude Code** reports its 5-hour and weekly windows in the `rate_limit_event` of each turn that
+  Cauldron runs (`-p --output-format stream-json`); the runner passes them on as `Event::Limits`.
+  They are in no log, so use from a terminal shows up only after the next turn in Cauldron.
+- **Codex** writes `rate_limits` in its rollout files' `token_count` events: Cauldron reads the
+  newest one, whoever ran it.
+- Readings are kept in `limits.jsonl` in the data folder; the pace, the burn rate and the
+  projection come from them. Cauldron never reads a CLI's token nor calls a usage endpoint.
+
+## Cost (`usage.rs`, `prices.json`)
+Tokens at each model's public API price (from models.dev). It is an estimate of what the same work
+would cost on the API: a subscription is not billed that way. OpenCode's own logged cost is used as
+it is, without a split by token type. A model that `prices.json` does not list has no cost.
+
 ## What does not exist
-- **Limit percentages ("62% left this week") and reset times:** no log the repo reads holds
-  them. `accounts.json` `Usage` is filled only from a confirmed limit error (the CLI's own words
-  in `report`); `used` and `limit` are never set in core, so Settings rightly shows "No data yet".
-- **A quota to divide by** (the plan's allowance is in no local file, so tokens give no percentage)
-  **or a cost in dollars** (no subscription price table). **Cursor, Gemini CLI:** no reader yet.
-
-## Leads (recalled, not verified: no real Claude Code or Codex home on this machine)
-- **Codex:** rollout files may carry rate-limit snapshots (used percent, reset) in token-count
-  events. Core does not parse them and the fixtures do not have them.
-- **Claude Code:** the status line command gets JSON on stdin that, on recent versions with a
-  Pro or Max login, includes 5-hour and 7-day usage percent and resets. It is written to no log,
-  so it exists only if a status line command saves it. An undocumented usage endpoint also exists
-  (network and the CLI's OAuth token); not used.
-
-## What Charles would have to provide
-1. Codex: one redacted `rollout-*.jsonl` from a recent session. With `rate_limits` in it,
-   reading it is a small change; without, Codex limits are not available locally.
-2. Claude Code: either agree to a `statusLine` command in his Claude settings that appends its
-   JSON to a file in the Cauldron data folder, or allow one call to the usage endpoint.
-3. Without one of these nothing more is possible: counts and tokens are the whole truth.
+- Claude Code does not log thinking tokens apart from output, so they are not shown apart.
+- Other computers' logs. Cursor and Gemini CLI have no reader yet.

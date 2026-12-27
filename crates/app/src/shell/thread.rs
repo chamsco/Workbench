@@ -728,6 +728,7 @@ impl Cauldron {
         self.threads = Threads::Ready(chats.list());
         self.sync_sides();
         self.board_follow();
+        self.dock_refresh();
     }
 
     /// Re-reads the list and the open thread from core.
@@ -742,6 +743,7 @@ impl Cauldron {
         }
         self.sync_sides();
         self.board_follow();
+        self.dock_refresh();
     }
 
     /// Keeps the view current: core pokes `changes` whenever a thread changes.
@@ -1056,7 +1058,9 @@ impl Cauldron {
             (Some(_), Some(t)) if super::boardview::is_coordinator(t) => self.coordinator_body(t, pal, cx),
             (Some(_), Some(t)) => self.thread_view(t, pal, cx),
             (Some(_), None) => centred("thread-gone", "This thread is no longer here".into(), "It was deleted, or its file could not be read."),
+            (None, _) if self.crew.form.is_some() => self.crew_form_view(pal, cx),
             (None, _) if self.start.captain.is_some() => self.captain_view(pal, cx),
+            (None, _) if self.first_run() => self.welcome(pal, cx),
             (None, _) => self.new_thread_view(pal, window, cx),
         }
     }
@@ -1233,7 +1237,10 @@ impl Cauldron {
         // The newest of the user's bubbles rises into place (a rise and fade, not a carry from
         // the composer box).
         let fresh_mine = ls.iter().rposition(|l| l.mine);
-        if ls.is_empty() {
+        if ls.is_empty() && self.crew.on {
+            let (coat, name) = self.bunny_now().map_or((0, "Chief".to_string()), |k| (k.coat, k.name));
+            msgs = msgs.child(super::pagekit::blank(super::pagekit::Blank { id: "thread-empty", coat, face: super::crew::Face::Curious, title: &format!("{name} is listening"), body: "Say what you want done below. It keeps this chat, its folder and what it learns here." }, None, pal));
+        } else if ls.is_empty() {
             msgs = msgs.child(
                 div()
                     .id("thread-empty")

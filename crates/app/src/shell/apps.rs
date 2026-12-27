@@ -70,7 +70,7 @@ impl Cauldron {
                 };
                 list = list.child(head("folders-head", "Where your streams run".into()));
                 if v.is_empty() {
-                    return list.child(note("folders-empty", "No folders yet", "A stream started in a folder shows it here.")).child(note("library-later", "The Librarian is not built yet", "Its tabs show sample proposals, notes and a graph, marked Mockup."));
+                    return list.child(note("folders-empty", "No folders yet", "A stream started in a folder shows it here.")).when(!self.crew.on, |d| d.child(note("library-later", "The Librarian is not built yet", "Its tabs show sample proposals, notes and a graph, marked Mockup.")));
                 }
                 // Each folder opens in place to its streams (Charles, 23 Nov: "in the library ... I can
                 // click on it", and archive or close a stream from there).
@@ -158,7 +158,7 @@ impl Cauldron {
                         k += 1;
                     }
                 }
-                list.child(note("library-later", "The Librarian is not built yet", "Its tabs show sample proposals, notes and a graph, marked Mockup."))
+                list.when(!self.crew.on, |d| d.child(note("library-later", "The Librarian is not built yet", "Its tabs show sample proposals, notes and a graph, marked Mockup.")))
             }
             "Agents" => {
                 // Crews first: each captain, then its crew (Charles, 22 Nov: "put captains on top").

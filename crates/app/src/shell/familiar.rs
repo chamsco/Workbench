@@ -507,6 +507,7 @@ impl Cauldron {
     /// Debug builds with `CAULDRON_FIXTURE_FAMILIARS=1` show the made-up ones instead.
     pub(crate) fn load_familiars(&mut self, cx: &mut Context<Self>) {
         self.start.captains = super::captain::load_captains();
+        self.load_roster();
         #[cfg(debug_assertions)]
         if std::env::var_os("CAULDRON_FIXTURE_FAMILIARS").is_some() {
             self.fam_views = fixtures();

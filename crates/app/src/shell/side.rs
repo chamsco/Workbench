@@ -71,7 +71,13 @@ impl Cauldron {
                 }
                 st.update(cx, |s, cx| s.set_value("", window, cx));
                 self.side_win = false;
-                self.open_thread(t.id);
+                // The Crew look docks it beside the chat it was asked from.
+                if self.crew.on {
+                    self.dock_open(Some(t.id), None, window, cx);
+                    self.refresh();
+                } else {
+                    self.open_thread(t.id);
+                }
             }
             Err(e) => self.send_error = Some(e.to_string()),
         }
