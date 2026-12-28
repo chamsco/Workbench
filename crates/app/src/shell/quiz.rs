@@ -29,9 +29,8 @@ pub(crate) struct Quiz {
 
 #[derive(Default)]
 pub(crate) struct Peek {
-    /// The chat whose card is open, and where the pointer was when it opened.
+    /// The chat whose card is open, and the pointer's height when it opened.
     pub(super) id: Option<String>,
-    x: f32,
     y: f32,
     wait: Option<Task<()>>,
     /// The pointer is on the card itself.
@@ -144,7 +143,7 @@ impl Cauldron {
             self.crew.ask.wait = None;
             return;
         }
-        let (x, y) = (f32::from(window.mouse_position().x), f32::from(window.mouse_position().y));
+        let y = f32::from(window.mouse_position().y);
         // Longer when one is open already, so crossing other rows on the way to it does not swap it.
         let ms = if !over { 260 } else if a.id.is_some() { 240 } else { 300 };
         self.crew.ask.wait = Some(cx.spawn_in(window, async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -157,7 +156,7 @@ impl Cauldron {
                 t.peek_close();
                 if over {
                     t.quiz_ready(&id, window, cx);
-                    (t.crew.ask.id, t.crew.ask.x, t.crew.ask.y) = (Some(id), x, y);
+                    (t.crew.ask.id, t.crew.ask.y) = (Some(id), y);
                 }
                 cx.notify();
             });
@@ -355,9 +354,10 @@ impl Cauldron {
             .child(head)
             .children(ask.map(|a| div().border_t_1().border_color(ca(pal.fg, 0.08)).p(px(15.)).children(again).child(a)))
             .children(self.crew.ask.error.clone().map(|e| div().px(px(15.)).pb(px(12.)).text_size(px(12.5)).text_color(c(pal.bad)).child(e)));
-        // Beside what it was opened from, so the pointer reaches it: a face on the rail, or a row.
+        // Beside what it was opened from, so the pointer reaches it: the rail when folded, or the sidebar.
         let rail = super::crew::RAIL + 6.0;
-        let at = point(px(if self.crew.ask.x < rail { rail } else { self.sidebar_w + 5.0 }), px(self.crew.ask.y - 34.0));
+        let folded = !self.sidebar_open || self.sidebar_w < metric::SIDEBAR_MIN_W;
+        let at = point(px(if folded { rail } else { self.sidebar_w + 5.0 }), px(self.crew.ask.y - 34.0));
         Some(deferred(gpui::anchored().position(at).snap_to_window_with_margin(px(10.)).child(card.test_support())).with_priority(4).into_any_element())
     }
 
