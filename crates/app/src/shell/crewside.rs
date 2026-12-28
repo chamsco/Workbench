@@ -160,6 +160,62 @@ impl Cauldron {
         cx.notify();
     }
 
+    /// The threads at work, whoever has them.
+    #[inline(never)]
+    pub(super) fn crew_works(&self, pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let now = backspace_core::chat::now_ms();
+        let bunnies = self.bunnies();
+        let mut rows: Vec<(&ThreadInfo, &Bunny)> = bunnies.iter().flat_map(|k| k.chats.iter().filter(move |t| Now::of(t, now) == Some(Now::Working)).map(move |t| (*t, k))).collect();
+        if rows.is_empty() {
+            return None;
+        }
+        // By age, which does not change as they write, so no row jumps under the pointer.
+        rows.sort_by_key(|(t, _)| t.created);
+        let mut list = div().id("crew-works").flex_none().flex().flex_col().child(super::crewtree::rule("WORKING".into(), said(BLUE, pal), pal));
+        for (n, (t, k)) in rows.into_iter().enumerate() {
+            list = list.child(self.crew_line(("work", n), t, k, super::crew::Face::Work, (k.name.clone(), c(pal.fg3)), false, pal, cx));
+        }
+        Some(list.test_support().into_any_element())
+    }
+
+    /// One thread in one line: whose it is, its title, and a word. `asks`: resting on it shows what it said.
+    #[allow(clippy::too_many_arguments)]
+    fn crew_line(&self, key: (&'static str, usize), t: &ThreadInfo, k: &Bunny, face: super::crew::Face, (word, tone): (String, Hsla), asks: bool, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+        let on = self.open.as_deref() == Some(t.id.as_str());
+        let (id, menu, over) = (t.id.clone(), t.id.clone(), t.id.clone());
+        div()
+            .id(key)
+            .h(px(34.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .pl(px(9.))
+            .pr(px(11.))
+            .rounded(px(9.))
+            .when(on, |d| d.bg(ca(pal.fg, 0.1)))
+            .hover(|d| d.bg(ca(pal.fg, 0.07)))
+            .cursor_pointer()
+            .text_size(px(13.5))
+            .text_color(c(pal.fg))
+            .aria_label(format!("{}, {}, {word}", t.title, k.name))
+            .aria_selected(on)
+            .child(img(art(k.coat, face, true)).size(px(22.)).flex_none().rounded(px(6.)))
+            .child(div().flex_1().min_w_0().truncate().child(t.title.clone()))
+            .child(div().flex_none().max_w(px(110.)).truncate().text_size(px(12.)).text_color(tone).child(word))
+            .when(asks, |d| d.on_hover(cx.listener(move |this, h: &bool, window, cx| this.ask_hover(over.clone(), *h, window, cx))))
+            .on_drag(super::sidechat::ChatDrag::new(t), super::sidechat::drag_chip(k.coat, pal, cx))
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_stream_menu(menu.clone(), ev.position, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.settings = None;
+                this.section = 0;
+                this.open_thread(id.clone());
+                cx.notify();
+            }))
+            .test_support()
+            .into_any_element()
+    }
+
     /// What waits on you with the bunnies you are not with (`here`), a line each. Nothing at all when
     /// nobody waits.
     #[inline(never)]
@@ -178,42 +234,12 @@ impl Cauldron {
         }
         rows.sort_by_key(|(s, t, _)| (*s, u64::MAX - t.updated));
         let (total, all) = (rows.len(), self.crew.all.contains("waits"));
-        let mut list = div().id("crew-now").flex_none().flex().flex_col().mb(px(12.)).child(div().h(px(28.)).pl(px(9.)).flex().items_center().font_family(PIXEL).text_size(px(12.5)).text_color(c(pal.fg3)).child("FOR YOU"));
+        let mut list = div().id("crew-now").flex_none().flex().flex_col().child(super::crewtree::rule("FOR YOU".into(), said(AMBER, pal), pal));
         // One left over takes the place of "1 more".
         let room = if all || total <= SHOWN + 1 { total } else { SHOWN };
         for (n, (s, t, k)) in rows.into_iter().take(room).enumerate() {
-            let tone = said(if s == Now::Asks { AMBER } else { RED }, pal);
-            let (id, menu, over) = (t.id.clone(), t.id.clone(), t.id.clone());
-            list = list.child(
-                div()
-                    .id(("now", n))
-                    .h(px(34.))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .pl(px(9.))
-                    .pr(px(11.))
-                    .rounded(px(9.))
-                    .hover(|d| d.bg(ca(pal.fg, 0.07)))
-                    .cursor_pointer()
-                    .text_size(px(13.5))
-                    .text_color(c(pal.fg))
-                    .aria_label(format!("{}, {}, {}", t.title, k.name, if s == Now::Asks { "asks you" } else { "failed" }))
-                    .child(img(art(k.coat, if s == Now::Asks { super::crew::Face::Curious } else { super::crew::Face::Oops }, true)).size(px(22.)).flex_none().rounded(px(6.)))
-                    .child(div().flex_1().min_w_0().truncate().child(t.title.clone()))
-                    .child(div().flex_none().text_size(px(12.)).text_color(tone).child(if s == Now::Asks { "asks" } else { "failed" }))
-                    .on_hover(cx.listener(move |this, h: &bool, window, cx| this.ask_hover(over.clone(), *h, window, cx)))
-                    .on_drag(super::sidechat::ChatDrag::new(t), super::sidechat::drag_chip(k.coat, pal, cx))
-                    .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_stream_menu(menu.clone(), ev.position, cx)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.settings = None;
-                        this.section = 0;
-                        this.open_thread(id.clone());
-                        cx.notify();
-                    }))
-                    .test_support(),
-            );
+            let (word, tone, face) = if s == Now::Asks { ("asks", AMBER, super::crew::Face::Curious) } else { ("failed", RED, super::crew::Face::Oops) };
+            list = list.child(self.crew_line(("now", n), t, k, face, (word.into(), said(tone, pal)), true, pal, cx));
         }
         if room < total || all && total > SHOWN + 1 {
             list = list.child(self.more_row("waits-more", if all { "Show fewer".into() } else { format!("{} more", total - room) }, all, "waits", pal, cx));
