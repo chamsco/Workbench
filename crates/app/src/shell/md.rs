@@ -366,6 +366,19 @@ impl Cauldron {
                     .into_any_element(),
                 // What might come next shows on the Done card over the box (donecard.rs).
                 Block::Code(lang, _) if lang == "next" => div().into_any_element(),
+                // The split shows on the slip over the box (splitcard.rs) until it is started.
+                Block::Code(lang, body) if lang == "crew" => {
+                    let list = super::splitcard::parse_body(&body);
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(px(12.))
+                        .text_color(fg3)
+                        .child(glyph("workflow", 13., fg3))
+                        .child(if list.is_empty() { "Splitting the work\u{2026}".to_string() } else { format!("Wants to open {}", list.iter().map(|p| p.title.as_str()).collect::<Vec<_>>().join(", ")) })
+                        .into_any_element()
+                }
                 // Questions show as a card over the box (askcard.rs); here, one line says it asked.
                 Block::Code(lang, body) if lang == "ask" => {
                     let n = super::askcard::parse_body(&body).map_or(0, |q| q.len());

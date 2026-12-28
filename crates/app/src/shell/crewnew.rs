@@ -1,10 +1,11 @@
 //! The Crew look's new chat and new project (Charles, 27 Dec: "show me version of the new design on
 //! the new thread / project / chat"). It is the New thread screen (newthread.rs), its editor, drawer
-//! and Start, in this look's clothes: the crew peeks over the box and the one you pick climbs on top.
-//! Picking a bunny picks its folder; the empty place at the end of the row is a new project, whose
-//! bunny gets its coat with its folder.
+//! and Start, in this look's clothes, with a switch over it (Charles, 28 Dec: "1st screen will be to
+//! create a singular thread or a crew / project"). For a thread the crew peeks over the box and the
+//! one you pick climbs on top; picking a bunny picks its folder. For a project they all stand up:
+//! it gets a folder, and threads of its own once you agree to its split (splitcard.rs).
 
-use super::crew::{art, dress, leaf, Face, CHIEF, PIXEL};
+use super::crew::{art, leaf, Face, CHIEF, PIXEL};
 use super::*;
 use backspace_core::chat::Scope;
 use gpui_kit::prelude::FluentBuilder;
@@ -18,7 +19,7 @@ const PEEKS: f32 = 74.0;
 const STEP: f32 = 66.0;
 
 impl Cauldron {
-    /// The new chat is for a project that has no bunny yet.
+    /// The new chat starts a project.
     pub(super) fn crew_hiring(&self) -> bool {
         self.crew.hire && self.open.is_none()
     }
@@ -59,7 +60,6 @@ impl Cauldron {
                 };
                 self.start.folder = to.clone();
                 self.crew.guess = (said, to);
-                self.crew.hire &= self.start.folder.is_some();
             }
         }
         let now = self.crew.cur.clone().unwrap_or_else(|| CHIEF.into());
@@ -67,12 +67,7 @@ impl Cauldron {
             let key = format!("dir:{p}");
             let bunnies = self.bunnies();
             // One of your agents may keep the same folder: it stays.
-            if !self.crew.hire && bunnies.iter().any(|k| k.key == now && k.folder.as_ref() == Some(&p)) {
-                return;
-            }
-            let known = bunnies.iter().any(|k| k.key == key);
-            self.crew.hire = !known;
-            if known {
+            if !self.crew.hire && !bunnies.iter().any(|k| k.key == now && k.folder.as_ref() == Some(&p)) {
                 self.crew.cur = Some(key);
             }
         } else if !self.crew.hire && now.starts_with("dir:") {
@@ -90,7 +85,7 @@ impl Cauldron {
             (Some(_), _) => None,
             _ => Some(Prefs::default_workspace().display().to_string()),
         });
-        (Scope { project, agent, ..Scope::default() }, made)
+        (Scope { project, agent, split: self.crew.hire, ..Scope::default() }, made)
     }
 
     /// The empty box names who you are writing to.
@@ -98,9 +93,11 @@ impl Cauldron {
         let says = if !self.crew.on || self.plan {
             String::new()
         } else if self.crew_hiring() {
-            self.start.folder.as_deref().map_or_else(|| "Describe the project. It gets a folder and a bunny of its own.".into(), |p| format!("What should {} start with?", leaf(p)))
+            "What do you want to get done?".into()
         } else if self.crew.auto && self.start.folder.is_none() {
             "What needs doing? The right bunny takes it.".into()
+        } else if let Some(p) = self.start.folder.as_ref().filter(|p| self.bunny_now().is_none_or(|k| k.folder.as_ref() != Some(*p))) {
+            format!("What should be done in {}?", leaf(p))
         } else {
             format!("What should {} work on?", self.bunny_now().map_or_else(|| "Chief".into(), |k| k.name))
         };
@@ -126,10 +123,10 @@ impl Cauldron {
             shown.pop();
             shown.push(i);
         }
-        let n = shown.len() + 1;
-        let step = ((w - BIG) / (n - 1) as f32).min(88.0);
+        let n = shown.len();
+        let step = ((w - BIG) / (n.max(2) - 1) as f32).min(if hiring { STEP + 8.0 } else { 88.0 });
         // Centred, so a small crew does not huddle in a corner.
-        let x0 = (w - BIG - step * (n - 1) as f32) / 2.0;
+        let x0 = (w - BIG - step * n.saturating_sub(1) as f32) / 2.0;
         let place = |i: usize, on: bool| {
             let size = if on { BIG } else { SMALL };
             (x0 + step * i as f32 + (BIG - size) / 2.0, size)
@@ -140,9 +137,9 @@ impl Cauldron {
             let k = &bunnies[i];
             let on = here.as_ref() == Some(&k.key);
             let (x, size) = place(slot, on);
-            let rest = if on { 0.0 } else { BIG - PEEKS };
-            let shut = on && self.crew.blink && !typed;
-            let face = if on { if typed { Face::Curious } else { Face::Calm } } else { self.crew_mood(i, k, false, 16., backspace_core::chat::now_ms()).0 };
+            let rest = if on { 0.0 } else if hiring { BIG - SMALL * 0.86 } else { BIG - PEEKS };
+            let shut = (on || hiring) && self.crew.blink && !typed;
+            let face = if hiring { if typed { Face::Curious } else if slot % 2 == 0 { Face::Calm } else { Face::Happy } } else if on { if typed { Face::Curious } else { Face::Calm } } else { self.crew_mood(i, k, false, 16., backspace_core::chat::now_ms()).0 };
             let pic = |f: Face, lit: bool| img(art(k.coat, f, false)).absolute().inset_0().size(px(size)).when(!lit, |d| d.opacity(0.));
             let (key, folder, name) = (k.key.clone(), k.folder.clone(), k.name.clone());
             let el = div()
@@ -154,8 +151,8 @@ impl Cauldron {
                 .aria_label(name.clone())
                 .aria_selected(on)
                 .child(pic(face, !shut))
-                .when(on, |d| d.child(pic(Face::Blink, shut)))
-                .when(!on, |d| d.opacity(0.5).hover(|d| d.opacity(1.)))
+                .when(on || hiring, |d| d.child(pic(Face::Blink, shut)))
+                .when(!on && !hiring, |d| d.opacity(0.5).hover(|d| d.opacity(1.)))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.crew.hire = false;
                     this.crew.cur = Some(key.clone());
@@ -164,60 +161,68 @@ impl Cauldron {
                     this.crew_focus_new(window, cx);
                 }))
                 .test_support();
-            let el = div().absolute().left_0().w_full().h(px(BIG)).child(el).with_animation(SharedString::from(format!("line:{}:{on}", k.key)), super::motion::spring(super::motion::FOLD), move |d, t| d.top(px(BIG + (rest - BIG) * t))).into_any_element();
+            let el = div().absolute().left_0().w_full().h(px(BIG)).child(el).with_animation(SharedString::from(format!("line:{}:{on}:{hiring}", k.key)), super::motion::spring(super::motion::FOLD), move |d, t| d.top(px(BIG + (rest - BIG) * t))).into_any_element();
             if on {
                 top = Some(el);
             } else {
                 row = row.child(el);
             }
         }
-        // The empty place: the logo's outline until a folder gives the newcomer its coat.
-        let (x, size) = place(n - 1, hiring);
-        let coat = self.start.folder.as_deref().filter(|_| hiring).map(|p| {
-            let mut age: Vec<(u64, &str)> = bunnies.iter().map(|k| (k.chats.iter().map(|t| t.created).min().unwrap_or(0), k.key.as_str())).collect();
-            age.sort();
-            let key = format!("dir:{p}");
-            dress(&age.iter().map(|a| a.1).chain([key.as_str()]).collect::<Vec<_>>())[&key]
-        });
-        let shut = self.crew.blink;
-        let face: AnyElement = match coat {
-            Some(k) => div().relative().size(px(size)).child(img(art(k, if shut { Face::Blink } else { Face::Happy }, false)).size(px(size))).into_any_element(),
-            None => super::brand::line(size * 0.86, if hiring { c(pal.fg) } else { ca(pal.fg, 0.9) }).ml(px(size * 0.07)).into_any_element(),
-        };
-        let rest = if !hiring { BIG - PEEKS } else if coat.is_some() { 0.0 } else { BIG - size * 0.8 };
-        let slot = div()
-            .id("crew-pick-new")
-            .absolute()
-            .left(px(x))
-            .size(px(size))
-            .cursor_pointer()
-            .aria_label("New project")
-            .aria_selected(hiring)
-            .child(face)
-            .when(!hiring, |d| d.opacity(0.28).hover(|d| d.opacity(0.9)))
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.crew.hire = true;
-                this.start.folder = None;
-                this.start.folder_forced = true;
-                this.crew_focus_new(window, cx);
-            }))
-            .test_support();
-        row = row.child(div().absolute().left_0().w_full().h(px(BIG)).child(slot).with_animation(SharedString::from(format!("line:new:{hiring}:{coat:?}")), super::motion::spring(super::motion::FOLD), move |d, t| d.top(px(BIG + (rest - BIG) * t))));
+        let switch = Self::seg("nt-kind", &["Thread", "Project"], hiring as usize, |this, i, _| {
+            if (i == 1) != this.crew.hire {
+                this.crew.hire = i == 1;
+                // Each finds its folder its own way: a thread by what you type, a project makes one.
+                (this.start.folder, this.start.folder_forced, this.crew.auto) = (None, i == 1, i == 0);
+                this.crew.guess = Default::default();
+            }
+        }, pal, cx);
         let logo = div()
             .id("crew-logo")
             .flex()
             .items_center()
             .gap(px(9.))
-            .pb(px(22.))
+            .pb(px(20.))
             .child(super::brand::line(30., ca(pal.fg, 0.55)))
             .child(div().font_family(PIXEL).text_size(px(20.)).line_height(px(24.)).text_color(ca(pal.fg, 0.4)).child("CAULDRON"));
         div()
             .w_full()
             .flex()
             .flex_col()
-            .when(h >= 560.0, |d| d.child(logo))
+            .items_center()
+            .when(h >= 620.0, |d| d.child(logo))
+            .child(div().pb(px(if h >= 440.0 { 26. } else { 12. })).child(switch))
             .when(h >= 440.0, |d| d.child(row.children(top).test_support()))
             .into_any_element()
+    }
+
+    /// Under the box: where it runs, and for a project what will happen.
+    #[inline(never)]
+    pub(super) fn crew_place(&self, folder: Option<AnyElement>, narrow: bool, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+        let row = div()
+            .id("crew-place")
+            .mt(px(9.))
+            .mx(px(4.))
+            .flex()
+            .items_center()
+            // Your picture is under it: it stands on a strip of the card.
+            .when(self.stream_bg.is_some(), |d| d.py(px(2.)).px(px(4.)).rounded_full().bg(ca(pal.panel, 0.75)))
+            .child(self.machine_chip(pal, cx))
+            .children(folder)
+            .child(div().flex_1())
+            .when(!narrow, |d| d.child(div().flex_none().pr(px(8.)).text_size(px(12.)).text_color(ca(pal.fg3, 0.75)).child("Enter sends \u{b7} Shift Enter for a new line")))
+            .test_support();
+        div().child(row).children(self.crew_hint(pal)).into_any_element()
+    }
+
+    /// Under a project's box: what will happen, or that this model cannot do it.
+    fn crew_hint(&self, pal: &'static Palette) -> Option<AnyElement> {
+        use backspace_core::chat::RouteKind;
+        if !self.crew_hiring() {
+            return None;
+        }
+        let can = self.start.route.as_ref().is_none_or(|r| r.kind == RouteKind::Cli && matches!(r.provider.as_str(), "claude" | "codex"));
+        let (text, tone) = if can { ("It asks what it must, then shows the threads it wants to open. Nothing starts before your yes.", c(pal.fg3)) } else { ("This model can't open threads: the project would stay one thread. Claude and Codex can.", c(pal.warn)) };
+        Some(div().id("crew-hint").mt(px(12.)).text_center().text_size(px(12.5)).line_height(px(18.)).text_color(tone).child(text).test_support().into_any_element())
     }
 
     fn crew_focus_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {

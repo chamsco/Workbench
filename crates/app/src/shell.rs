@@ -37,6 +37,9 @@ mod crewnew;
 mod crewrail;
 mod crewside;
 mod crews;
+mod crewtree;
+mod crewagents;
+mod splitcard;
 mod slash;
 mod slips;
 mod plan;
@@ -352,7 +355,7 @@ pub(crate) struct Cauldron {
     look_float: bool,
     look_side: bool,
     /// The Crew look (crew.rs) and what it keeps.
-    crew: crew::Crew,
+    crew: Box<crew::Crew>,
     sidebar_drag: Option<(f32, f32)>,
     /// The support card's dragged width (prefs `support_w`; 0 is the default) and the drag in progress: where it started, at what width.
     support_w: f32,
@@ -2549,6 +2552,7 @@ impl Render for Cauldron {
         self.ensure_term_input(window, cx);
         self.ensure_start(window, cx);
         self.crew_says(window, cx);
+        self.ensure_staff(window, cx);
         self.dock_ready(window, cx);
         // Keys reach the shell's actions from any focused element inside it; with nothing focused
         // the shell itself takes the focus, so the shortcuts still work.
@@ -2812,7 +2816,8 @@ impl Render for Cauldron {
             let end = s.caps.filter(|_| s.support.is_none()).map_or(s.main.right(), |cp| cp.rect.x);
             let x = s.tabs.x + crew::VIEW_W + 10.0;
             root = root.child(abs(Rect::new(s.tabs.x, 6.0, crew::VIEW_W, 28.0)).child(self.crew_view(group, pal, cx)));
-            tab_row = Some(self.crew_tabs(Rect::new(x, 6.0, (end - x - 8.0).max(90.0), 28.0), pal, cx));
+            let r = Rect::new(x, 6.0, (end - x - 8.0).max(90.0), 28.0);
+            tab_row = Some(self.crew_top(r, pal, cx));
         } else if let Some(anchor_label) = self.coordinator.clone().filter(|_| self.familiar.is_none() && !crew) {
             let focus = self.tab_focus.get_or_insert_with(|| cx.focus_handle()).clone();
             let label_w = {

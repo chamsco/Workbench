@@ -136,7 +136,7 @@ impl Cauldron {
         if let Some((msg, e)) = failed(t) {
             return Some(self.stop_slip(t, msg, e, pal, cx));
         }
-        self.done_slip(t, pal, cx).or_else(|| self.words_slip(t, pal, cx))
+        self.split_slip(t, pal, cx).or_else(|| self.done_slip(t, pal, cx)).or_else(|| self.words_slip(t, pal, cx))
     }
 
     /// A working reply waits for your yes: what it wants to run, what is hard to take back about it,

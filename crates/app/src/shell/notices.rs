@@ -74,7 +74,7 @@ impl Cauldron {
                     // The list keeps only the reply's first words, and a question ends it.
                     let whole = self.core.as_ref().and_then(|(_, ch)| ch.peek(&t.id)).and_then(|x| x.messages.last().map(|m| m.text.clone())).unwrap_or_default();
                     let card = super::askcard::parse(&whole).and_then(|q| q.first().map(|q| if q.text.is_empty() { q.title.clone() } else { q.text.clone() }));
-                    seen.insert(t.id.clone(), (t.updated, card.or_else(|| super::slips::question(&whole)).unwrap_or_else(|| "Asks you something".into())));
+                    seen.insert(t.id.clone(), (t.updated, card.or_else(|| super::splitcard::asks(&whole)).or_else(|| super::slips::question(&whole)).unwrap_or_else(|| "Asks you something".into())));
                 }
                 seen.get(&t.id).map_or_else(String::new, |s| s.1.clone())
             }

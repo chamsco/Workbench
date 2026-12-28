@@ -396,6 +396,10 @@ pub struct Thread {
     /// A helper: the side stream it works for. None beside `side_of` means the main itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub under: Option<String>,
+    /// A new project's main thread that has not had its split agreed to: it may plan and work, but it
+    /// opens no thread until `start_split`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub split: bool,
     /// Pair: the project folder a CLI works in, with leave to edit it.
     #[serde(default)]
     pub project: Option<String>,
@@ -465,6 +469,23 @@ pub struct Scope {
     /// last message. Ignored for the other kinds.
     #[serde(default)]
     pub ttl_minutes: Option<u64>,
+    /// `Thread::split`: it shows the threads it wants before it opens any.
+    #[serde(default)]
+    pub split: bool,
+}
+
+/// How a message to a whole group starts (`Chats::talk`).
+pub const EVERYONE: &str = "@everyone ";
+
+/// One line of what threads say to each other, or you to them (`Chats::talk`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Said {
+    /// None is you.
+    pub from: Option<String>,
+    /// None is you, or everyone when it is from you.
+    pub to: Option<String>,
+    pub text: String,
+    pub at: u64,
 }
 
 /// What an agent is doing now (`Chats::doing`).
@@ -807,6 +828,10 @@ pub const ASK_BRIEF: &str = "# Asking the user\n\nWhen you need the user to deci
 /// A main stream plans and hands the doing to side streams (Charles, 24 Nov: "like Claude
 /// Projects"). Only in Act mode: a question gets answered, not delegated.
 pub const SIDE_BRIEF: &str = "# Plan here, execute in side streams\n\nYou are the main stream: you reason, plan and judge. When the work means doing things (editing files, running builds or tests, sweeping many files), hand each piece to a side stream with `delegate` instead of doing it yourself, then check what comes back and decide the next step. Side streams run a smaller model and see only what you send, so give each one a precise, self-contained task: the goal, the files, the constraints, how to check it is done and what to report. They may start a few helpers of their own for parts that stand alone. Answer questions and make small one-line fixes yourself; don't delegate for the sake of it.";
+
+/// A new project's main thread before you agreed to its split (Charles, 28 Dec: "Build it, show me
+/// first"). The app draws the `crew` block as a card with a Start button.
+pub const SPLIT_BRIEF: &str = "# Show the split first\n\nYou are the main thread of a new project. You will plan and judge, and other threads will do the pieces, but none can be opened until the user has agreed to the split. First find out what you need: read what is in the folder, and ask only what would change the split. Then end your reply with a fenced `crew` block whose body is one JSON object: {\"threads\": [{\"title\": \"Checkout page\", \"job\": \"Build the form, the total and the pay button; done when a test order goes through.\"}]}. Give each thread a piece that stands on its own, touches other files than the rest, and says when it is done. Two to five threads is usual, never more than 6. `title` is two or three words, `job` one or two plain sentences the user can judge. The app shows the block as a card the user starts, trims or sends back, so don't repeat the threads in prose. If the user wants it changed, post the whole block again. If the work is really one thread's worth, say so in one sentence, leave the block out and do it yourself.";
 
 /// Side streams one main stream may start per message from the user, so a loop can't run up a bill.
 pub const MAX_SIDES: u8 = 6;
@@ -1182,7 +1207,7 @@ impl Chats {
                 expires_at: if t.life == Life::Temporal { t.expires_at } else { None },
                 branch: t.project.as_deref().and_then(git_branch),
                 models: models_label(t),
-                asking: waiting.get(&t.id).is_some_and(|w| !w.is_empty()) || !running.contains_key(&t.id) && t.messages.last().is_some_and(|m| m.role != Role::User && m.error.is_none() && (m.text.contains("```ask") || m.text.trim_end().ends_with('?'))),
+                asking: waiting.get(&t.id).is_some_and(|w| !w.is_empty()) || !running.contains_key(&t.id) && t.messages.last().is_some_and(|m| m.role != Role::User && m.error.is_none() && (m.text.contains("```ask") || t.split && m.text.contains("```crew") || m.text.trim_end().ends_with('?'))),
                 snoozed_until: t.snoozed_until,
             })
             .collect();
@@ -1293,6 +1318,7 @@ impl Chats {
             branched_from: None,
             side_of: None,
             under: None,
+            split: scope.split,
             project: scope.project.filter(|p| !p.is_empty()),
             folder: None,
             app: scope.app,
@@ -1393,6 +1419,49 @@ impl Chats {
     }
 
     /// Put a stream away from the sidebar, or bring it back. Nothing is deleted.
+    /// You agreed to a project's split: its main thread may open threads from its next turn on.
+    pub fn start_split(&self, id: &str) -> Result<()> {
+        self.edit_thread(id, |t| t.split = false)
+    }
+
+    /// What `ids` say to each other, oldest first: the letters between them, what you told all of
+    /// them (`@everyone ...`) or one by name (`@Name ...`), and their answers to that. What you
+    /// write to one in its own chat stays there.
+    pub fn talk(&self, ids: &[String]) -> Vec<Said> {
+        let all = self.threads.lock().unwrap();
+        let rows: Vec<&Thread> = ids.iter().filter_map(|id| all.get(id)).collect();
+        let mut out: Vec<Said> = Vec::new();
+        for t in &rows {
+            for (i, m) in t.messages.iter().enumerate().filter(|(_, m)| m.role == Role::User) {
+                if let Some(from) = m.author.as_deref().and_then(|a| a.strip_prefix("tile:")).filter(|f| *f != t.id && ids.iter().any(|x| x == f)) {
+                    // A thread that starts with its parent's conversation has copies of its letters.
+                    if t.side_of.as_ref().and_then(|p| all.get(p)).is_none_or(|p| p.messages.iter().all(|x| x.id != m.id)) {
+                        out.push(Said { from: Some(from.into()), to: Some(t.id.clone()), text: m.text.clone(), at: m.at });
+                    }
+                    continue;
+                }
+                if m.author.is_some() || !m.text.starts_with('@') {
+                    continue;
+                }
+                let every = m.text.starts_with(EVERYONE);
+                // Told to all, it is in each one's chat, and said once here.
+                if !every || !out.iter().any(|s| s.from.is_none() && s.to.is_none() && s.text == m.text) {
+                    out.push(Said { from: None, to: (!every).then(|| t.id.clone()), text: m.text.clone(), at: m.at });
+                }
+                if let Some(a) = t.messages[i + 1..].iter().take_while(|x| x.role != Role::User).find(|x| x.status == Status::Done && !x.text.trim().is_empty()) {
+                    out.push(Said { from: Some(t.id.clone()), to: None, text: a.text.clone(), at: a.done_at.max(a.at) });
+                }
+            }
+        }
+        out.sort_by_key(|s| s.at);
+        out
+    }
+
+    /// Makes `agent` the one who answers in thread `id` from now on.
+    pub fn set_agent(&self, id: &str, agent: &str) -> Result<()> {
+        self.edit_thread(id, |t| t.agent = Some(agent.to_string()))
+    }
+
     pub fn archive(&self, id: &str, archived: bool) -> Result<()> {
         self.edit_thread(id, |t| t.archived = archived)
     }
@@ -1555,6 +1624,7 @@ impl Chats {
             branched_from: Some(src.id.clone()),
             side_of: None,
             under: None,
+            split: false,
             project: src.project.clone(),
             // A branch is the same work, so it stays where its source is filed.
             folder: src.folder.clone(),
@@ -1897,6 +1967,10 @@ impl Chats {
         if level(&parent) >= DEEPEST && !self.leads(&parent, &ctx) {
             self.note(&sp.from, &sp.from, "(Helper not started: a helper reports back and can't start others.)");
             bail!("a helper can't start side streams");
+        }
+        if parent.split {
+            self.note(&sp.from, &sp.from, "(Not started: the split waits for your yes.)");
+            bail!("the user has not agreed to the split yet: show it in a `crew` block");
         }
         let main = parent.side_of.clone().unwrap_or_else(|| parent.id.clone());
         {
@@ -2288,6 +2362,7 @@ impl Chats {
             branched_from: None,
             side_of: None,
             under: None,
+            split: false,
             project: None,
             folder: None,
             app: None,
@@ -3101,12 +3176,16 @@ Ask the reader for input with the real form parts: `f = FormControl(\"Name\", In
         let leads = call.agent.as_ref().is_some_and(|a| a.lead.is_some());
         let depth = if leads { 0 } else { self.peek(id).map_or(DEEPEST, |t| level(&t)) };
         let can_delegate = depth < DEEPEST && (call.agent.is_none() || leads) && matches!(route.provider.as_str(), "claude" | "codex") && route.kind == RouteKind::Cli;
-        if can_delegate {
+        // Its split is not agreed to yet: it is told how to show it, and has no way to open threads.
+        let waits = can_delegate && self.peek(id).is_some_and(|t| t.split);
+        if can_delegate && !waits {
             env.insert(crate::relay::ENV_STREAM.into(), id.into());
+        }
+        if can_delegate {
             // A coordinator keeps its plan where the user sees it and can steer it.
             req.system = Some(format!("{}{TODO_BRIEF}", req.system.take().map(|s| s + "\n\n").unwrap_or_default()));
             if !ctx.ask && !plan {
-                let brief = if depth == 0 { SIDE_BRIEF } else { HELPER_BRIEF };
+                let brief = if waits { SPLIT_BRIEF } else if depth == 0 { SIDE_BRIEF } else { HELPER_BRIEF };
                 req.system = Some(format!("{}{brief}", req.system.take().map(|s| s + "\n\n").unwrap_or_default()));
             }
         }
@@ -4001,6 +4080,10 @@ mod tests {
         let (c, _rt) = chats(&dir);
         let main = c.create_in(route(), Scope { project: Some("/work/app".into()), ..Scope::default() }).id;
         let job = |from: &str| crate::relay::Spawn { from: from.into(), provider: String::new(), model: None, title: None, task: "x".into(), context: None, crew: None };
+        // A new project's main opens nothing until you agreed to its split.
+        c.edit_thread(&main, |t| t.split = true).unwrap();
+        assert!(c.spawn_sub(&job(&main), dead_ctx()).is_err());
+        c.start_split(&main).unwrap();
         let side = c.spawn_sub(&job(&main), dead_ctx()).unwrap();
         settle(&c, &[&main, &side]);
         let helper = c.spawn_sub(&job(&side), dead_ctx()).unwrap();
@@ -4016,6 +4099,31 @@ mod tests {
             settle(&c, &[&main, &side, &s]);
         }
         assert!(c.spawn_sub(&job(&main), dead_ctx()).is_err(), "helpers count against the main's cap");
+    }
+
+    /// A room shows each thing said once: what you tell everyone is in every thread, and a thread
+    /// that starts with its parent's conversation has copies of the parent's letters.
+    #[test]
+    fn a_rooms_talk_says_each_thing_once() {
+        let dir = tmp("talk");
+        let (c, _rt) = chats(&dir);
+        let mk = || c.create_in(route(), Scope::default()).id;
+        let (main, a, b) = (mk(), mk(), mk());
+        let say = |id: &str, role: Role, text: &str, from: Option<&str>, at: u64| {
+            let mut m = Msg::new(role, text.into(), Status::Done);
+            (m.at, m.author) = (at, from.map(|f| format!("tile:{f}")));
+            c.edit_thread(id, |t| t.messages.push(m.clone())).unwrap();
+            m
+        };
+        let report = say(&main, Role::User, "a is done", Some(&a), 1);
+        c.edit_thread(&b, |t| (t.side_of, t.messages) = (Some(main.clone()), vec![report])).unwrap();
+        say(&a, Role::User, "only between us", None, 2);
+        for id in [&a, &b] {
+            say(id, Role::User, "@everyone stop", None, 3);
+        }
+        say(&b, Role::Assistant, "Stopped.", None, 4);
+        let got: Vec<_> = c.talk(&[main.clone(), a.clone(), b.clone()]).into_iter().map(|s| (s.from, s.to, s.text)).collect();
+        assert_eq!(got, vec![(Some(a), Some(main), "a is done".into()), (None, None, "@everyone stop".into()), (Some(b), None, "Stopped.".to_string())]);
     }
 
     /// A side stream ends its turn to wait for its helper. Sent back then, the main would get "I

@@ -601,21 +601,7 @@ impl Cauldron {
         // In the Crew look where it runs is a line under the box, not a header; a new project's folder
         // is asked in the box itself.
         let mut folder = Some(folder);
-        let place = self.crew.on.then(|| {
-            div()
-                .id("crew-place")
-                .mt(px(9.))
-                .mx(px(4.))
-                .flex()
-                .items_center()
-                // Your picture is under it: it stands on a strip of the card.
-                .when(self.stream_bg.is_some(), |d| d.py(px(2.)).px(px(4.)).rounded_full().bg(ca(pal.panel, 0.75)))
-                .child(self.machine_chip(pal, cx))
-                .children(folder.take().filter(|_| !self.crew_hiring()))
-                .child(div().flex_1())
-                .when(!narrow, |d| d.child(div().flex_none().pr(px(8.)).text_size(px(12.)).text_color(ca(pal.fg3, 0.75)).child("Enter sends \u{b7} Shift Enter for a new line")))
-                .test_support()
-        });
+        let place = self.crew.on.then(|| self.crew_place(folder.take().filter(|_| !self.crew_hiring()).map(|f| f.into_any_element()), narrow, pal, cx));
         let head = div()
             .id("nt-head")
             .h(px(38.))
@@ -1031,7 +1017,7 @@ impl Cauldron {
     }
 
     /// Where it runs, in the box's first line: this machine or a connected one.
-    fn machine_chip(&self, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn machine_chip(&self, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let (fg2, fg3) = (c(pal.fg2), c(pal.fg3));
         let name = if self.start.machine == 0 { "This machine".to_string() } else { self.start.machines.get(self.start.machine - 1).map_or_else(|| "This machine".into(), |m| m.name.clone()) };
         div()

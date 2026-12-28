@@ -114,11 +114,10 @@ impl Cauldron {
     pub(super) fn open_agent_thread(&mut self, id: &str, t: Option<String>, cx: &mut Context<Self>) {
         self.settings = None;
         self.session_pick = None;
-        // In the Crew look an agent is a bunny like the others: its chats open under Chats.
+        // In the Crew look its thread opens on the Agents screen like any other agent's.
         if let (true, Some(t)) = (self.crew.on, &t) {
-            self.select_section(0, cx);
             self.refresh();
-            return self.open_thread(t.clone());
+            return self.staff_open(t.clone(), cx);
         }
         self.select_section(section_of("Agents"), cx);
         self.autos_page = false;

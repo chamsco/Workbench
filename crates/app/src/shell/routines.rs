@@ -113,8 +113,7 @@ impl Cauldron {
             if busy {
                 continue;
             }
-            let key = format!("agent:{}", a.id);
-            let coat = bunnies.iter().find(|k| k.key == key).map_or(0, |k| k.coat);
+            let coat = self.agent_coat(&a.id);
             let when = if !r.enabled { "Paused".to_string() } else if r.next_run > 0 { super::automations::when(r.next_run) } else { String::new() };
             let (aid, rid) = (a.id.clone(), r.id.clone());
             let hover = SharedString::from(format!("routine-{i}"));

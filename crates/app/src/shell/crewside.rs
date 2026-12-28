@@ -12,7 +12,7 @@ const HOUR: u64 = 3_600_000;
 const WAITS: u64 = 72 * HOUR;
 /// Faces in the pill and in the resting row.
 const FACE: f32 = 25.0;
-const REST: f32 = 32.0;
+const REST: f32 = 26.0;
 
 pub(super) const AMBER: u32 = 0xffb347;
 pub(super) const RED: u32 = 0xff6b6b;
@@ -51,7 +51,7 @@ impl Now {
         }
     }
 
-    fn tone(self) -> Hsla {
+    pub(super) fn tone(self) -> Hsla {
         c(Rgb::hex(match self {
             Now::Asks => AMBER,
             Now::Failed => RED,
@@ -86,11 +86,6 @@ pub(super) fn guess(ask: &str, known: &[(String, Vec<&str>)]) -> Option<String> 
 }
 
 impl Cauldron {
-    /// Whether `k` rests under the list. A picked crew keeps the agents you have not talked to in it.
-    pub(super) fn crew_rests(&self, k: &Bunny, on: bool, now: u64) -> bool {
-        resting(k, on, now) && !(self.crew.pick.is_some() && k.chats.is_empty())
-    }
-
     /// What each working chat is doing, read a few times a second at most.
     pub(super) fn crew_watch(&mut self) {
         if self.crew.read_at.is_some_and(|t| t.elapsed() < Duration::from_millis(600)) {
@@ -171,7 +166,7 @@ impl Cauldron {
     #[inline(never)]
     pub(super) fn crew_pill(&self, w: f32, here: Option<&str>, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let now = backspace_core::chat::now_ms();
-        let bunnies = self.crew_shown();
+        let bunnies = self.bunnies();
         let step = FACE + 8.0;
         let fits = (((w - 14.0) / step).floor().max(2.0)) as usize;
         // The last place counts those that do not fit; the list under has them all.
@@ -193,7 +188,7 @@ impl Cauldron {
     #[inline(never)]
     pub(super) fn crew_now(&self, room: usize, pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let now = backspace_core::chat::now_ms();
-        let bunnies = self.crew_shown();
+        let bunnies = self.bunnies();
         // The chat in front of you is no news once it has stopped.
         let mut rows: Vec<(Now, &ThreadInfo, usize)> = bunnies
             .iter()
@@ -324,8 +319,8 @@ impl Cauldron {
     pub(super) fn crew_rest(&self, tall: bool, here: Option<&str>, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let (fg2, fg3) = (c(pal.fg2), c(pal.fg3));
         let now = backspace_core::chat::now_ms();
-        let bunnies = self.crew_shown();
-        let rest: Vec<(usize, &Bunny)> = bunnies.iter().enumerate().filter(|(_, k)| self.crew_rests(k, here == Some(k.key.as_str()), now)).collect();
+        let bunnies = self.bunnies();
+        let rest: Vec<(usize, &Bunny)> = bunnies.iter().enumerate().filter(|(_, k)| resting(k, here == Some(k.key.as_str()), now)).collect();
         let mut away: Vec<&ThreadInfo> = match &self.threads {
             Threads::Ready(v) => v.iter().filter(|t| t.archived).collect(),
             _ => Vec::new(),
@@ -334,11 +329,11 @@ impl Cauldron {
         let label = |s: &'static str, n: usize| div().flex().items_center().gap(px(8.)).font_family(PIXEL).text_size(px(12.)).text_color(fg2).child(s).child(div().text_color(fg3).child(n.to_string()));
         let mut foot = div().flex_none().flex().flex_col();
         if !rest.is_empty() {
-            let mut faces = div().id("crew-resting").flex().gap(px(8.)).when(tall, |d| d.flex_wrap());
+            let mut faces = div().id("crew-resting").flex_1().min_w_0().flex().gap(px(6.)).when(tall, |d| d.flex_wrap());
             for (i, k) in &rest {
                 faces = faces.child(div().opacity(0.6).hover(|d| d.opacity(1.)).child(self.crew_dot_face("rest", *i, k, REST, false, now, pal, cx)));
             }
-            foot = foot.child(div().flex().flex_col().gap(px(7.)).px(px(6.)).pt(px(8.)).pb(px(9.)).border_t_1().border_color(ca(pal.fg, 0.06)).child(label("RESTING", rest.len())).child(faces.test_support()));
+            foot = foot.child(div().flex().items_center().gap(px(12.)).px(px(6.)).pt(px(7.)).pb(px(7.)).border_t_1().border_color(ca(pal.fg, 0.06)).child(label("RESTING", rest.len())).child(faces.test_support()));
         }
         let open = self.archive_open && !away.is_empty();
         if open {

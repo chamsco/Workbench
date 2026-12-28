@@ -58,6 +58,7 @@ fn agent(name: &str, job: &str) -> Agent {
         created: 0,
         updated: 0,
         lead: None,
+        coat: None,
     }
 }
 

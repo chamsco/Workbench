@@ -4,7 +4,7 @@
 //! each is doing; an agent may also stand on its own. Chats stay where they were: an agent is a
 //! bunny there, and picking a crew over the sidebar shows only its bunnies.
 
-use super::crew::{art, leaf, Bunny, Face, CHIEF};
+use super::crew::{art, dress, leaf, Bunny, Face};
 use super::crewside::{said, AMBER, BLUE};
 use super::pagekit::{action, blank, pixel, sheet, Blank};
 use super::*;
@@ -22,6 +22,9 @@ const ROLES: [(&str, &str); 7] = [
     ("Designer", "Designs screens and their empty, loading and error states in the product's own style."),
     ("Researcher", "Searches the web and the code, compares the options, and reports with its sources."),
 ];
+
+/// The coats by name, in the art's order.
+const COATS: [&str; super::crew::COATS] = ["Snow", "Ink", "Clay", "Latte", "Rose", "Moss", "Storm", "Plum"];
 
 /// A crew to start from: its name, what it is for, and who is in it (into `ROLES`).
 const STARTS: [(&str, &str, &[usize]); 5] = [
@@ -54,6 +57,10 @@ pub(crate) struct Form {
     off: [bool; 3],
     more: bool,
     error: Option<String>,
+    /// The coat picked for it.
+    pub(super) coat: Option<u8>,
+    /// The thread whose agent this makes yours.
+    pub(super) keep: Option<String>,
 }
 
 fn fold(d: Div, on: bool, pal: &'static Palette) -> Div {
@@ -98,111 +105,27 @@ impl Cauldron {
         self.crew.roster.iter().filter(|a| a.lead.is_none() && !led.contains(&&a.id)).cloned().collect()
     }
 
-    /// Whether bunny `key` belongs to the crew picked over the sidebar.
-    fn in_pick(&self, key: &str) -> bool {
-        let Some(cap) = self.crew.pick.as_ref().and_then(|p| self.start.captains.iter().find(|c| &c.id == p)) else { return true };
-        let Some(l) = &cap.lead else { return true };
-        key.strip_prefix("agent:").is_some_and(|a| a == cap.id || l.crew.iter().any(|m| m == a)) || key.strip_prefix("dir:").is_some_and(|d| d == l.project)
-    }
-
-    /// The bunnies the sidebar shows: all, or the picked crew's, with the one on duty.
-    pub(super) fn crew_shown(&self) -> Vec<Bunny<'_>> {
-        let here = self.bunny_now().map(|k| k.key);
-        self.bunnies().into_iter().filter(|k| k.key == CHIEF || self.in_pick(&k.key) || (self.open.is_some() && Some(&k.key) == here.as_ref())).collect()
-    }
-
-    /// Its bunny's coat and face now.
-    pub(super) fn face_of(&self, id: &str) -> (usize, Face) {
-        let now = backspace_core::chat::now_ms();
-        let key = format!("agent:{id}");
-        self.bunnies().iter().enumerate().find(|(_, k)| k.key == key).map_or((0, Face::Calm), |(i, k)| (k.coat, self.crew_mood(i, k, false, 8., now).0))
-    }
-
-    /// Over the sidebar's list: which crew it shows.
-    pub(super) fn crew_switch(&self, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
-        let open = self.crew.pop == Some("crew-switch");
-        let cur = self.crew.pick.as_ref().and_then(|p| self.start.captains.iter().find(|c| &c.id == p));
-        let label = cur.map_or("CREW".to_string(), |c| c.name.to_uppercase());
-        let mut d = div()
-            .id("crew-switch")
-            .relative()
-            .h(px(26.))
-            .min_w_0()
-            .max_w(px(190.))
-            .flex()
-            .items_center()
-            .gap(px(5.))
-            .px(px(7.))
-            .ml(px(-3.))
-            .rounded(px(8.))
-            .cursor_pointer()
-            .hover(|d| d.bg(ca(pal.fg, 0.06)))
-            .aria_label("Which crew to show")
-            .aria_expanded(open)
-            .child(div().min_w_0().truncate().child(label))
-            .child(glyph("chevrons-up-down", 12., c(pal.fg3)))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.crew.pop = if open { None } else { Some("crew-switch") };
-                cx.notify();
-            }));
-        if open {
-            let row = |id: (&'static str, usize), on: bool, icon: AnyElement, name: String, hint: String| {
-                div()
-                    .id(id)
-                    .h(px(32.))
-                    .px(px(7.))
-                    .flex()
-                    .items_center()
-                    .gap(px(9.))
-                    .rounded(px(9.))
-                    .cursor_pointer()
-                    .when(on, |d| d.bg(ca(pal.fg, 0.08)))
-                    .hover(|d| d.bg(ca(pal.fg, 0.1)))
-                    .aria_label(name.clone())
-                    .aria_selected(on)
-                    .child(div().w(px(22.)).flex_none().flex().justify_center().child(icon))
-                    .child(div().flex_1().min_w_0().truncate().text_color(c(pal.fg)).child(name))
-                    .child(div().flex_none().text_size(px(12.)).text_color(c(pal.fg3)).child(hint))
-            };
-            let mut menu = div().id("crew-switch-menu").w(px(250.)).p(px(5.)).flex().flex_col().rounded(px(13.)).bg(c(pal.raised)).border_1().border_color(ca(pal.fg, 0.1)).shadow(lift(Lift::Card, pal)).occlude().font_family(SANS).text_size(px(12.5)).on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                this.crew.pop = None;
-                cx.notify();
-            }));
-            menu = menu.child(
-                row(("crew-pick-one", 0), cur.is_none(), super::brand::line(17., c(pal.fg2)).into_any_element(), "Everyone".into(), String::new())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        cx.stop_propagation();
-                        (this.crew.pick, this.crew.pop) = (None, None);
-                        cx.notify();
-                    }))
-                    .test_support(),
-            );
-            for (i, cap) in self.start.captains.iter().enumerate() {
-                let id = cap.id.clone();
-                let (coat, face) = self.face_of(&cap.id);
-                let n = 1 + cap.lead.as_ref().map_or(0, |l| l.crew.len());
-                menu = menu.child(
-                    row(("crew-pick-one", i + 1), cur.is_some_and(|c| c.id == cap.id), img(art(coat, face, true)).size(px(22.)).rounded(px(6.)).into_any_element(), cap.name.clone(), n.to_string())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            (this.crew.pick, this.crew.pop) = (Some(id.clone()), None);
-                            cx.notify();
-                        }))
-                        .test_support(),
-                );
-            }
-            menu = menu.child(div().h(px(1.)).mx(px(6.)).my(px(5.)).bg(ca(pal.fg, 0.08))).child(
-                row(("crew-pick-one", 99), false, glyph("plus", 14., c(pal.fg2)).into_any_element(), "New crew".into(), String::new())
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.crew.pop = None;
-                        this.open_crew_form(Kind::Crew, window, cx);
-                    }))
-                    .test_support(),
-            );
-            d = d.child(deferred(div().absolute().top(px(30.)).left_0().child(menu.test_support())).with_priority(4));
+    /// The coat each agent you keep wears: the one picked for it, else one from its name.
+    pub(super) fn agent_coat(&self, id: &str) -> usize {
+        let all = &self.crew.roster;
+        if let Some(k) = all.iter().find(|a| a.id == id).and_then(|a| a.coat) {
+            return (k as usize).min(super::crew::COATS - 1);
         }
-        d.test_support().into_any_element()
+        let mut ids: Vec<(u64, &str)> = all.iter().filter(|a| a.coat.is_none()).map(|a| (a.created, a.id.as_str())).collect();
+        ids.sort();
+        dress(&ids.iter().map(|a| a.1).collect::<Vec<_>>()).get(id).copied().unwrap_or(1)
+    }
+
+    /// Its coat, and its face now from the chats with it.
+    pub(super) fn face_of(&self, id: &str) -> (usize, Face) {
+        let coat = self.agent_coat(id);
+        let mut chats: Vec<&ThreadInfo> = match &self.threads {
+            Threads::Ready(v) => v.iter().filter(|t| !t.archived && t.agent.as_deref() == Some(id)).collect(),
+            _ => Vec::new(),
+        };
+        chats.sort_by_key(|t| std::cmp::Reverse(t.updated));
+        let k = Bunny { key: String::new(), name: String::new(), coat, folder: None, chats };
+        (coat, self.crew_mood(0, &k, false, 8., backspace_core::chat::now_ms()).0)
     }
 
     /// Goes to the Crews page, on crew `id` or on all of them.
@@ -211,6 +134,7 @@ impl Cauldron {
         self.agent_open = None;
         self.autos_page = false;
         self.crew.form = None;
+        self.crew.staff.room = None;
         self.crew.at = id;
         self.crew.confirm = None;
         // The form's folder was the crew's, not the next chat's.
@@ -224,6 +148,9 @@ impl Cauldron {
 
     #[inline(never)]
     pub(super) fn crews_page(&self, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(room) = &self.crew.staff.room {
+            return self.staff_room_page(room, pal, cx);
+        }
         if let Some(cap) = self.crew.at.as_ref().and_then(|id| self.start.captains.iter().find(|c| &c.id == id)).cloned() {
             return self.crew_page(&cap, pal, cx);
         }
@@ -231,15 +158,15 @@ impl Cauldron {
         let cols = if w >= 900.0 { 3 } else if w >= 560.0 { 2 } else { 1 };
         let cw = ((w - 14.0 * (cols - 1) as f32) / cols as f32).floor();
         let new = |id: &'static str, strong: bool, cx: &mut Context<Self>| action(id, "plus", "New crew", strong, pal).on_click(cx.listener(|this, _, window, cx| this.open_crew_form(Kind::Crew, window, cx))).test_support().into_any_element();
-        let agent = |id: &'static str, cx: &mut Context<Self>| action(id, "bot", "New agent", false, pal).on_click(cx.listener(|this, _, window, cx| this.open_crew_form(Kind::Agent(None), window, cx))).test_support().into_any_element();
+        let agent = |id: &'static str, strong: bool, cx: &mut Context<Self>| action(id, "plus", "New bunny", strong, pal).on_click(cx.listener(|this, _, window, cx| this.open_crew_form(Kind::Agent(None), window, cx))).test_support().into_any_element();
         let loners = self.loners();
         let mut kids: Vec<AnyElement> = Vec::new();
         let mut right = Vec::new();
         if self.start.captains.is_empty() && loners.is_empty() {
-            let act = div().flex().gap(px(8.)).child(new("crews-first", true, cx)).child(agent("agents-first", cx));
-            kids.push(blank(Blank { id: "crews-empty", coat: 3, face: Face::Curious, title: "No crews yet", body: "A crew has one purpose, a captain you talk to, and agents with their own jobs that it hands work to. For a single job, one agent on its own is enough." }, Some(act.into_any_element()), pal));
+            let act = div().flex().gap(px(8.)).child(agent("agents-first", true, cx)).child(new("crews-first", false, cx));
+            kids.push(blank(Blank { id: "crews-empty", coat: 3, face: Face::Curious, title: "Nobody to keep yet", body: "Projects bring in the agents they need and let them go. Make one of your own only for work that repeats or has strict rules, like a morning review." }, Some(act.into_any_element()), pal));
         } else {
-            right = vec![agent("agent-new", cx), new("crew-new", true, cx)];
+            right = vec![new("crew-new", false, cx), agent("agent-new", true, cx)];
         }
         let mut grid = div().flex().flex_wrap().gap(px(14.));
         for (i, cap) in self.start.captains.iter().enumerate() {
@@ -336,7 +263,7 @@ impl Cauldron {
             }
             kids.push(list.into_any_element());
         }
-        self.sheet_page("agents-page", "Crews", "Who works for you. Each crew keeps to one purpose; the chats with them are under Chats.", right, kids, pal)
+        self.sheet_page("agents-page", "Agents", "The ones you keep. Those your projects brought in are in the list, with what they are at.", right, kids, pal)
     }
 
     /// How many of these agents work now, and how many wait for you.
@@ -443,7 +370,7 @@ impl Cauldron {
         let cols = if w >= 980.0 { 3 } else if w >= 600.0 { 2 } else { 1 };
         let cw = ((w - 14.0 * (cols - 1) as f32) / cols as f32).floor();
         let members = self.members(cap);
-        let (talk, add, edit, only, gone) = (cap.id.clone(), cap.id.clone(), cap.id.clone(), cap.id.clone(), cap.id.clone());
+        let (talk, add, edit, gone) = (cap.id.clone(), cap.id.clone(), cap.id.clone(), cap.id.clone());
         let sure = self.crew.confirm.as_ref() == Some(&cap.id);
         let right = vec![
             action("crew-edit", "pencil", "Edit", false, pal).on_click(cx.listener(move |this, _, window, cx| this.open_crew_form(Kind::Edit(edit.clone()), window, cx))).test_support().into_any_element(),
@@ -461,10 +388,6 @@ impl Cauldron {
                 .child(action("crews-back", "arrow-left", "All crews", false, pal).on_click(cx.listener(|this, _, _, cx| this.open_crews(None, cx))).test_support())
                 .child(div().flex().items_center().gap(px(6.)).px(px(6.)).text_size(px(12.5)).text_color(c(pal.fg3)).child(glyph("folder", 13., c(pal.fg3))).child(leaf(&folder)))
                 .child(div().flex_1())
-                .child(action("crew-only", "list-filter", "Show only them in the sidebar", false, pal).on_click(cx.listener(move |this, _, _, cx| {
-                    this.crew.pick = Some(only.clone());
-                    cx.notify();
-                })).test_support())
                 .child(action("crew-gone", "", if sure { "Disband it? The agents stay, the captain goes" } else { "Disband" }, false, pal).when(sure, |d| d.text_color(c(pal.bad))).on_click(cx.listener(move |this, _, _, cx| {
                     if sure {
                         this.remove_agent(&gone, None, cx);
@@ -545,9 +468,6 @@ impl Cauldron {
         if let Err(e) = left.unwrap_or(Ok(())).and_then(|_| agents.delete(id)) {
             self.send_error = Some(e.to_string());
         }
-        if self.crew.pick.as_deref() == Some(id) {
-            self.crew.pick = None;
-        }
         if self.crew.at.as_deref() == Some(id) {
             self.crew.at = None;
         }
@@ -573,7 +493,7 @@ impl Cauldron {
             self.start.folder = super::thread::agents().get(cap).and_then(|c| c.lead).map(|l| l.project);
         }
         let team = kind == Kind::Crew || old.as_ref().is_some_and(|a| a.lead.is_some());
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder(if team { "Name the crew" } else { "Name the agent" }));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(if team { "Name the crew" } else { "Name the bunny" }));
         let name_sub = cx.subscribe_in(&name, window, |this, _, ev: &InputEvent, window, cx| {
             if let InputEvent::PressEnter { .. } = ev {
                 this.save_crew_form(window, cx);
@@ -587,12 +507,12 @@ impl Cauldron {
             job.update(cx, |s, cx| s.set_value(a.job.clone(), window, cx));
         }
         name.read(cx).focus_handle(cx).focus(window, cx);
-        self.crew.form = Some(Form { kind, name: (name, name_sub), job: (job, job_sub), roles: vec![0, 2], container: false, off: [false; 3], more: false, error: None });
+        self.crew.form = Some(Form { kind, name: (name, name_sub), job: (job, job_sub), roles: vec![0, 2], container: false, off: [false; 3], more: false, error: None, coat: match &old { Some(a) => a.coat, None => Some((1 + self.crew.roster.len() % 7) as u8) }, keep: None });
         cx.notify();
     }
 
     /// Fills the form in from one of the ones offered.
-    fn fill_crew_form(&mut self, name: &str, job: &str, roles: Option<&[usize]>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn fill_crew_form(&mut self, name: &str, job: &str, roles: Option<&[usize]>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(f) = &mut self.crew.form else { return };
         if let Some(r) = roles {
             f.roles = r.to_vec();
@@ -617,7 +537,7 @@ impl Cauldron {
             let save = |a: Agent| agents.save(a).map_err(|e| e.to_string());
             if let Kind::Edit(id) = &f.kind {
                 let mut a = agents.get(id).ok_or("It is no longer here.")?;
-                (a.name, a.job) = (name.clone(), job.clone());
+                (a.name, a.job, a.coat) = (name.clone(), job.clone(), f.coat);
                 let a = save(a)?;
                 return Ok(if a.lead.is_some() { Some(a.id) } else { self.crew.at.clone() });
             }
@@ -632,7 +552,10 @@ impl Cauldron {
             };
             match &f.kind {
                 Kind::Agent(cap) => {
-                    let a = save(kit(&name, &job))?;
+                    let a = save(Agent { coat: f.coat, ..kit(&name, &job) })?;
+                    if let (Some(t), Some((_, ch))) = (&f.keep, &self.core) {
+                        ch.set_agent(t, &a.id).map_err(|e| e.to_string())?;
+                    }
                     if let Some(mut c) = cap.as_ref().and_then(|c| agents.get(c)) {
                         if let Some(l) = &mut c.lead {
                             l.crew.push(a.id);
@@ -648,6 +571,7 @@ impl Cauldron {
                         crew.push(save(kit(ROLES[*r].0, ROLES[*r].1))?.id);
                     }
                     let mut cap = kit(&name, &job);
+                    cap.coat = f.coat;
                     cap.lead = Some(Lead { project, crew });
                     Ok(Some(save(cap)?.id))
                 }
@@ -738,7 +662,8 @@ impl Cauldron {
         let (title, sub, save) = match &f.kind {
             Kind::Crew => ("NEW CREW", "One purpose, a captain you talk to, and the agents it hands work to.", "Create the crew"),
             Kind::Agent(Some(_)) => ("NEW AGENT", "It joins the crew: the captain gives it work that fits its job.", "Add it to the crew"),
-            Kind::Agent(None) => ("NEW AGENT", "One agent for one job, on its own. You talk to it directly.", "Create the agent"),
+            Kind::Agent(None) if f.keep.is_some() => ("KEEP THIS ONE", "It stays yours, with its thread and what was said in it.", "Keep it"),
+            Kind::Agent(None) => ("NEW BUNNY", "One you keep, for one job. You talk to it directly.", "Create the bunny"),
             Kind::Edit(_) => ("EDIT", "What it already has open keeps going as it was.", "Save"),
         };
         let more = f.more;
@@ -748,10 +673,37 @@ impl Cauldron {
             Kind::Crew => None,
         };
         // The newcomer looks over the card's edge, in the coat it is likely to get.
-        let coat = match &f.kind {
-            Kind::Edit(id) => self.face_of(id).0,
-            _ => 1 + self.bunnies().len() % 7,
+        let coat = match (&f.kind, f.coat) {
+            (_, Some(k)) => k as usize,
+            (Kind::Edit(id), _) => self.agent_coat(id),
+            _ => 1,
         };
+        let mut coats = wrap();
+        for i in 0..super::crew::COATS {
+            let on = i == coat;
+            coats = coats.child(
+                div()
+                    .id(("crew-coat", i))
+                    .size(px(42.))
+                    .p(px(2.))
+                    .rounded(px(12.))
+                    .border_1()
+                    .border_color(ca(pal.fg, if on { 0.7 } else { 0.08 }))
+                    .bg(ca(pal.fg, if on { 0.1 } else { 0.02 }))
+                    .hover(|d| d.bg(ca(pal.fg, 0.1)))
+                    .cursor_pointer()
+                    .aria_label(COATS[i])
+                    .aria_selected(on)
+                    .child(img(art(i, Face::Calm, true)).size_full().rounded(px(9.)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(f) = &mut this.crew.form {
+                            f.coat = Some(i as u8);
+                        }
+                        cx.notify();
+                    }))
+                    .test_support(),
+            );
+        }
         let card = div()
             .id("cap-form")
             .w_full()
@@ -766,6 +718,7 @@ impl Cauldron {
             .when(!edit, |d| d.child(starts))
             .child(name.test_support())
             .child(job.test_support())
+            .child(row("Coat", coats.into_any_element()))
             .when(team, |d| d.child(row("Agents", roles.into_any_element())))
             .when(!edit, |d| d.child(row("Folder", div().flex().child(place.test_support()).into_any_element())).child(row("Model", model.into_any_element())))
             .when(!edit && more, |d| d.child(row("May", access.into_any_element())).child(row("Runs on", machine.into_any_element())))

@@ -75,6 +75,9 @@ pub struct Agent {
     /// Set when this agent is a familiar: a captain that leads a project (see [`Lead`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lead: Option<Lead>,
+    /// The coat its bunny wears, when you picked one (the app's own order).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coat: Option<u8>,
     #[serde(default)]
     pub created: u64,
     #[serde(default)]
@@ -123,6 +126,7 @@ impl Agent {
             hook: String::new(),
             routines: vec![],
             lead: None,
+            coat: None,
             created: 0,
             updated: 0,
         }
@@ -1050,6 +1054,7 @@ mod tests {
             created: 0,
             updated: 0,
             lead: None,
+            coat: None,
         }
     }
 

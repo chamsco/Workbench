@@ -1345,6 +1345,10 @@ impl Cauldron {
             if let (Some(p), true) = (&paced, l.parts.is_empty()) {
                 shown = p.clone();
             }
+            if let (true, Some(from)) = (l.mine && self.crew.on, t.messages.iter().find(|m| m.id == l.id).and_then(|m| m.author.as_deref()).and_then(|a| a.strip_prefix("tile:"))) {
+                msgs = msgs.child(self.letter_el(i, from, &l, narrow, pal, cx).when(i == 0, |d| d.mt_auto()).test_support());
+                continue;
+            }
             if l.mine && self.crew.on {
                 let k = if fresh_mine == Some(i) { bubble_k } else { 1.0 };
                 let quoted = t.messages.iter().find(|m| m.id == l.id).and_then(|m| m.reply_to.as_ref()).and_then(|r| t.messages.iter().find(|m| &m.id == r)).map(|m| gist(&m.text));

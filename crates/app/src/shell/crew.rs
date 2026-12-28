@@ -6,7 +6,6 @@
 //! It is a look (Settings > Appearance > Look), not a second app: streams, panels, the terminal
 //! and the pages are the same ones. The bunnies are ours (`tools/crew/build.py`).
 
-use super::crewside::Now;
 use super::*;
 use gpui_kit::prelude::FluentBuilder;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -22,8 +21,6 @@ pub(super) const TOP: f32 = 40.0;
 pub(super) const SIDE_W: f32 = 324.0;
 pub(super) const SIDE_MIN: f32 = 300.0;
 /// The big bunny's square, and the room under it the transcript's last reply keeps.
-/// How far each card under a closed bunny shows.
-const PEEK: f32 = 7.0;
 /// The frame showing right of the card and under it, and the card's corners.
 const INSET: f32 = 8.0;
 /// The folded sidebar.
@@ -37,8 +34,6 @@ const LEDGE: f32 = 112.0;
 const CELL: f32 = 28.0;
 /// What the notch keeps free at its end for its buttons.
 const TOOLS_ROOM: f32 = 92.0;
-/// Chats listed under a bunny before "Show all".
-const NESTED: usize = 3;
 
 static ON: AtomicBool = AtomicBool::new(false);
 
@@ -88,7 +83,7 @@ macro_rules! coats {
     };
 }
 /// By coat, then mood (`Face`'s order): the bust and the close crop.
-static ART: [[(&[u8], &[u8]); 8]; 8] = coats!("snow", "ink", "clay", "latte", "rose", "moss", "storm", "plum");
+static ART: [[(&[u8], &[u8]); 8]; COATS] = coats!("snow", "ink", "clay", "latte", "rose", "moss", "storm", "plum");
 /// Each coat's scarf, for its name in the reply strip.
 const SCARF: [u32; 8] = [0xff7a66, 0xe8a838, 0x5fb7ff, 0x8ee08a, 0x5fd0d4, 0xd98af0, 0xff9f5a, 0xe6cd45];
 
@@ -103,7 +98,8 @@ pub(super) fn art(coat: usize, face: Face, close: bool) -> Arc<Image> {
         .clone()
 }
 
-/// One bunny: a folder's chats, one of your agents', or (the chief) those with neither.
+/// One bunny: a project's chats, or (the chief) those in no project. An agent you write to for the
+/// first time stands in as one until its chat is there.
 pub(crate) struct Bunny<'a> {
     pub key: String,
     pub name: String,
@@ -114,12 +110,18 @@ pub(crate) struct Bunny<'a> {
 }
 
 pub(crate) const CHIEF: &str = "chief";
+pub(super) const COATS: usize = 8;
 
 /// Which coat each key wears: the chief is snow; the rest take the coat their name hashes to, or
 /// the next free one. `keys` come oldest first, so a new bunny never changes another's coat.
 pub(super) fn dress(keys: &[&str]) -> HashMap<String, usize> {
+    dress_past(None, keys)
+}
+
+/// The same, with a coat already worn beside them.
+pub(super) fn dress_past(worn: Option<usize>, keys: &[&str]) -> HashMap<String, usize> {
     let mut out = HashMap::new();
-    let mut taken = HashSet::new();
+    let mut taken: HashSet<usize> = worn.into_iter().collect();
     for k in keys {
         if *k == CHIEF {
             out.insert(k.to_string(), 0);
@@ -179,7 +181,7 @@ pub(crate) struct Crew {
     pub(super) cur: Option<String>,
     /// Bunnies folded by hand, and those showing every chat.
     pub(super) folded: HashSet<String>,
-    all: HashSet<String>,
+    pub(super) all: HashSet<String>,
     back: Vec<String>,
     fwd: Vec<String>,
     last: Option<String>,
@@ -190,8 +192,12 @@ pub(crate) struct Crew {
     /// When the chat / canvas switch was last thrown (its knob slides then).
     flip: Option<Instant>,
     pub quote: Option<Quote>,
-    /// The new chat is a new project's first: its bunny is not in the crew yet.
+    /// The new chat is a project's first: it shows its split before it opens threads.
     pub hire: bool,
+    /// The split being looked at (its message), and the threads left out of it (splitcard.rs).
+    pub(super) split: (String, HashSet<usize>),
+    /// The Agents screen (crewagents.rs).
+    pub(super) staff: super::crewagents::Staff,
     /// The Cauldron workspace: the chief's folder.
     pub home: Option<String>,
     /// What the new chat's box last said while empty.
@@ -212,9 +218,8 @@ pub(crate) struct Crew {
     pub(super) pop: Option<&'static str>,
     /// The Usage page (spend.rs).
     pub(super) spend: super::spend::State,
-    /// Every agent, and the crew (its captain) the sidebar shows alone.
+    /// Every agent you keep.
     pub(super) roster: Vec<backspace_core::agents::Agent>,
-    pub(super) pick: Option<String>,
     /// The Crews page (crews.rs): the crew it is on, the form when open, and the agent whose
     /// removal waits for a second press.
     pub(super) at: Option<String>,
@@ -245,7 +250,7 @@ pub(crate) struct Crew {
     pub(super) board: Option<bool>,
 }
 
-pub(super) const NAV: [(&str, &str); 4] = [("", "Chats"), ("bs/robot.svg", "Crews"), ("bs/tasks.svg", "Routines"), ("bs/books.svg", "Library")];
+pub(super) const NAV: [(&str, &str); 4] = [("", "Chats"), ("bs/robot.svg", "Agents"), ("bs/tasks.svg", "Routines"), ("bs/books.svg", "Library")];
 
 /// A toolbar item's mark; the first is the logo, black on the white pill and white off it
 /// (Charles, 27 Dec), a little larger as it is all line.
@@ -277,9 +282,6 @@ impl Cauldron {
     /// Which bunny a stream belongs to; a side stream goes with its main.
     pub(super) fn bunny_key(&self, t: &ThreadInfo, all: &[ThreadInfo]) -> String {
         let t = t.side_of.as_deref().and_then(|m| all.iter().find(|x| x.id == m)).unwrap_or(t);
-        if let Some(a) = t.agent.as_deref().filter(|a| self.agent_cached(a).is_some()) {
-            return format!("agent:{a}");
-        }
         t.project.as_deref().filter(|p| self.crew.home.as_deref() != Some(*p)).map_or_else(|| CHIEF.to_string(), |p| format!("dir:{p}"))
     }
 
@@ -306,9 +308,8 @@ impl Cauldron {
         for t in v.iter().filter(|t| (!t.archived && !threads::snoozed(t, now)) || self.open.as_deref() == Some(t.id.as_str())) {
             by.entry(self.bunny_key(t, v)).or_default().push(t);
         }
-        // An agent you have not talked to yet has its bunny too.
-        for a in &self.crew.roster {
-            by.entry(format!("agent:{}", a.id)).or_default();
+        if let (None, Some(k)) = (&self.open, self.crew.cur.as_ref().filter(|k| k.starts_with("agent:"))) {
+            by.entry(k.clone()).or_default();
         }
         let first = |k: &str, ts: &[&ThreadInfo]| ts.iter().map(|t| t.created).min().unwrap_or(if k == CHIEF { 0 } else { u64::MAX });
         let mut age: Vec<(u64, &str)> = by.iter().map(|(k, ts)| (first(k, ts), k.as_str())).collect();
@@ -349,6 +350,7 @@ impl Cauldron {
         self.crew.home.get_or_insert_with(|| Prefs::default_workspace().display().to_string());
         self.crew_follow(cx);
         self.crew_watch();
+        self.staff_tick();
         self.read_limits(cx);
         if self.start.providers.is_empty() && self.first_run() {
             self.load_providers(cx);
@@ -645,8 +647,8 @@ impl Cauldron {
     pub(super) fn crew_mood(&self, i: usize, k: &Bunny, on: bool, size: f32, now: u64) -> (Face, Option<Stateful<Div>>) {
         let unread = k.chats.iter().filter(|t| t.unread).count();
         let newest = k.chats.first().copied();
-        // One in the middle of its work waits for your yes: that comes before the work itself.
-        let waits = k.chats.iter().any(|t| t.busy && t.asking);
+        // One that waits for you comes before any that work.
+        let waits = k.chats.iter().any(|t| super::crewside::Now::of(t, now) == Some(super::crewside::Now::Asks));
         let busy = !waits && k.chats.iter().any(|t| t.busy);
         let failed = newest.is_some_and(|t| t.failed.is_some());
         let asking = waits || newest.is_some_and(|t| t.asking);
@@ -687,217 +689,6 @@ impl Cauldron {
             None
         };
         (face, state)
-    }
-
-    /// The crew itself: a heading with its buttons, then each bunny and the open one's chats.
-    #[inline(never)]
-    pub(super) fn crew_list(&self, w: f32, h: f32, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
-        let (fg, fg3) = (c(pal.fg), c(pal.fg3));
-        let now = backspace_core::chat::now_ms();
-        let btn = |id: &'static str, icon: &'static str, label: &'static str| round(id, icon, label, pal);
-        let head = div()
-            .h(px(36.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(5.))
-            .pl(px(4.))
-            .font_family(PIXEL)
-            .text_size(px(14.))
-            .text_color(c(pal.fg2))
-            .child(self.crew_switch(pal, cx))
-            .child(div().flex_1())
-            .child(self.tipped("crew-search", btn("crew-search", "search", "Search chats"), "Search chats", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| this.open_spotlight(window, cx))).test_support())
-            .child(self.tipped("crew-hire", btn("crew-hire", "folder-plus", "New project, with its own bunny"), "New project, with its own bunny", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| this.crew_hire(window, cx))).test_support())
-            .child(self.tipped("crew-chat", btn("crew-chat", "message-square-plus", "New chat"), "New chat", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| {
-                this.settings = None;
-                this.new_thread(window, cx);
-            })).test_support());
-        let mut list = div().id("crew-list").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(4.)).pb(px(8.));
-        match &self.threads {
-            Threads::Loading => list = list.child(div().p(px(8.)).text_size(px(12.5)).text_color(fg3).child("Waking the crew\u{2026}")),
-            Threads::Error(e) => list = list.child(div().p(px(8.)).text_size(px(12.5)).text_color(c(pal.bad)).child(format!("Chats could not load: {e}"))),
-            Threads::Ready(_) => {}
-        }
-        let here = self.bunny_now().map(|k| k.key).filter(|_| !self.crew_hiring());
-        let mut row = 0usize;
-        for (i, k) in self.crew_shown().into_iter().enumerate() {
-            let on = here.as_deref() == Some(k.key.as_str());
-            if self.crew_rests(&k, on, now) {
-                continue;
-            }
-            let (face, state) = self.crew_mood(i, &k, on, 16., now);
-            let unread = k.chats.iter().filter(|t| t.unread).count();
-            let newest = k.chats.first().copied();
-            let says = newest.map_or_else(|| "Nothing yet. Say hello.".to_string(), |t| if t.preview.trim().is_empty() { t.title.clone() } else { t.preview.lines().find(|l| !l.trim().is_empty()).unwrap_or("").to_string() });
-            let folded = self.crew.folded.contains(&k.key);
-            let asks = k.chats.iter().find(|t| Now::of(t, now) == Some(Now::Asks)).map(|t| t.id.clone());
-            let (key, first, folder) = (k.key.clone(), newest.map(|t| t.id.clone()), k.folder.clone());
-            // A closed bunny with more chats than the one it shows is the top of a stack: their cards'
-            // edges peek out under it, each fainter than the last (Charles, 27 Dec).
-            let under = if on && !folded { 0 } else { k.chats.len().saturating_sub(1).min(2) };
-            let tone = |a: f32| super::thread::mix(pal.frame, pal.fg, a);
-            let edge = |n: usize| {
-                let (inset, rim, a) = [(9.0, 0.24, 0.15), (19.0, 0.15, 0.09)][n];
-                div()
-                    .absolute()
-                    .left(px(inset))
-                    .right(px(inset))
-                    .top(px(20.))
-                    .h(px(36. + PEEK * (n + 1) as f32))
-                    .rounded_b(px(12.))
-                    .border_1()
-                    .border_color(tone(rim))
-                    .bg(linear_gradient(180., linear_color_stop(tone(a), 0.6), linear_color_stop(tone(a * 0.3), 1.)))
-            };
-            list = list.child(
-                div().relative().flex_none().pb(px(PEEK * under as f32)).children((0..under).rev().map(edge)).child(div()
-                    .id(("bunny", i))
-                    .h(px(56.))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(11.))
-                    .pr(px(12.))
-                    .rounded(px(13.))
-                    .border_1()
-                    .border_color(if under > 0 { tone(0.12) } else if on { ca(pal.fg, 0.07) } else { gpui_kit::transparent_black() })
-                    .when(under > 0, |d| d.bg(linear_gradient(180., linear_color_stop(tone(0.035), 0.), linear_color_stop(tone(0.07), 1.))))
-                    .when(on, |d| d.bg(linear_gradient(90., linear_color_stop(ca(pal.fg, 0.02), 0.), linear_color_stop(ca(pal.fg, 0.05), 1.))))
-                    .when(!on, |d| d.hover(|d| d.bg(if under > 0 { tone(0.09) } else { ca(pal.fg, 0.035) })))
-                    .overflow_hidden()
-                    .cursor_pointer()
-                    .aria_label(format!("{}, {says}", k.name))
-                    .aria_selected(on)
-                    .child(img(art(k.coat, face, true)).size(px(56.)).flex_none().rounded_tl(px(12.)).rounded_bl(px(12.)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .child(div().min_w_0().truncate().font_family(PIXEL).text_size(px(14.)).line_height(px(18.)).text_color(if on { fg } else { c(pal.fg2) }).child(k.name.to_uppercase()))
-                                    .children(state)
-                                    .child(div().ml_auto().flex_none().text_size(px(12.5)).text_color(fg3).child(newest.map_or_else(String::new, |t| ago(t.updated, now)))),
-                            )
-                            .child(div().truncate().text_size(px(13.)).line_height(px(18.)).text_color(if on || unread > 0 { fg } else { fg3 }).child(says)),
-                    )
-                    .when_some(asks, |d, id| d.on_hover(cx.listener(move |this, h: &bool, window, cx| this.ask_hover(id.clone(), *h, window, cx))))
-                    .when_some(newest, |d, t| d.on_drag(super::sidechat::ChatDrag::new(t), super::sidechat::drag_chip(k.coat, pal, cx)))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.settings = None;
-                        let paged = this.paged();
-                        this.usage_page = false;
-                        this.section = 0;
-                        if on && this.open.is_some() && !paged {
-                            if !this.crew.folded.remove(&key) {
-                                this.crew.folded.insert(key.clone());
-                            }
-                        } else if let Some(id) = first.clone() {
-                            this.crew.folded.remove(&key);
-                            this.open_thread(id);
-                        } else {
-                            this.crew.cur = Some(key.clone());
-                            this.start.folder = folder.clone();
-                            this.crew_new_chat(window, cx);
-                        }
-                        cx.notify();
-                    }))
-                    .test_support()),
-            );
-            if !on || folded || k.chats.is_empty() {
-                continue;
-            }
-            let all = self.crew.all.contains(&k.key);
-            let more = k.chats.len() > NESTED;
-            let mut nest = div().relative().flex().flex_col().flex_none().gap(px(5.)).pl(px(50.)).pb(px(2.)).child(div().absolute().left(px(26.)).top(px(-1.)).w(px(14.)).h(px(15.)).border_l_2().border_b_2().border_color(ca(pal.fg, 0.16)).rounded_bl(px(6.)));
-            for t in Self::main_first(&k.chats).into_iter().take(if all { usize::MAX } else { NESTED }) {
-                let open = self.open.as_deref() == Some(t.id.as_str());
-                let (id, menu, over) = (t.id.clone(), t.id.clone(), t.id.clone());
-                let waits = matches!(Now::of(t, now), Some(Now::Asks | Now::Failed | Now::Finished));
-                nest = nest.child(
-                    div()
-                        .id(("bunny-chat", row))
-                        .h(px(27.))
-                        .flex()
-                        .items_center()
-                        .gap(px(7.))
-                        .pl(px(8.))
-                        .pr(px(11.))
-                        .rounded_full()
-                        .border_1()
-                        .border_color(ca(pal.fg, if open { 0.12 } else { 0.05 }))
-                        .bg(ca(pal.fg, if open { 0.05 } else { 0.015 }))
-                        .hover(|d| d.bg(ca(pal.fg, 0.07)))
-                        .cursor_pointer()
-                        .text_size(px(12.5))
-                        .text_color(if open || t.unread { fg } else { c(pal.fg2) })
-                        .aria_label(t.title.clone())
-                        .aria_selected(open)
-                        .child(self.crew_logo(&t.route, pal))
-                        .child(div().flex_1().min_w_0().truncate().child(t.title.clone()))
-                        .when(t.unread, |d| d.child(div().size(px(6.)).flex_none().rounded_full().bg(c(Rgb::hex(0xff6b6b)))))
-                        .child(div().flex_none().text_size(px(12.)).text_color(fg3).child(if t.busy && t.asking { "asks".into() } else if t.busy { "working".into() } else { ago(t.updated, now) }))
-                        .when(waits, |d| d.on_hover(cx.listener(move |this, h: &bool, window, cx| this.ask_hover(over.clone(), *h, window, cx))))
-                        .on_drag(super::sidechat::ChatDrag::new(t), super::sidechat::drag_chip(k.coat, pal, cx))
-                        .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_stream_menu(menu.clone(), ev.position, cx)))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.settings = None;
-                            this.section = 0;
-                            this.open_thread(id.clone());
-                            cx.notify();
-                        }))
-                        .test_support(),
-                );
-                row += 1;
-            }
-            if more {
-                let key = k.key.clone();
-                nest = nest.child(
-                    div()
-                        .id(("bunny-all", i))
-                        .h(px(27.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(6.))
-                        .rounded_full()
-                        .cursor_pointer()
-                        .hover(|d| d.bg(ca(pal.fg, 0.04)))
-                        .text_size(px(12.5))
-                        .text_color(fg3)
-                        .child(glyph(if all { "chevron-up" } else { "chevron-down" }, 13., fg3))
-                        .child(if all { "Show fewer".to_string() } else { format!("Show all {}", k.chats.len()) })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if !this.crew.all.remove(&key) {
-                                this.crew.all.insert(key.clone());
-                            }
-                            cx.notify();
-                        }))
-                        .test_support(),
-                );
-            }
-            list = list.child(nest);
-        }
-        // Short windows give Now fewer rows, so some of the list is always there.
-        let rows = (((h - 440.0) / 62.0).floor().clamp(3.0, 6.0)) as usize;
-        div()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .child(head)
-            .child(self.crew_pill(w - 12.0, here.as_deref(), pal, cx))
-            .children(self.crew_now(rows, pal, cx))
-            .child(list.test_support())
-            .child(self.crew_rest(h >= 700.0, here.as_deref(), pal, cx))
-            .into_any_element()
     }
 
     pub(super) fn crew_logo(&self, r: &backspace_core::chat::Route, pal: &'static Palette) -> AnyElement {
@@ -1218,7 +1009,7 @@ impl Cauldron {
     /// further up, so it never covers a message, and a click on it is a stroke.
     #[inline(never)]
     pub(super) fn crew_bunny(&self, t: &Thread, up: bool, cx: &mut Context<Self>) -> AnyElement {
-        let coat = self.bunny_now().map_or(0, |k| k.coat);
+        let coat = self.coat_of(&t.id);
         let face = self.crew_face(t, cx);
         self.crew_sitter(coat, face, format!("bunny:{}:{up}", t.id), up, cx)
     }
