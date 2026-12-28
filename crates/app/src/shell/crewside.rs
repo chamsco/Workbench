@@ -121,56 +121,49 @@ impl Cauldron {
         cx.notify();
     }
 
-    /// What waits on you with the bunnies you are not with (`here`), in one line that opens. Nothing at
-    /// all when nobody waits; those at work are on the rail.
+    /// What waits on you with the bunnies you are not with (`here`), a line each. Nothing at all when
+    /// nobody waits.
     #[inline(never)]
     pub(super) fn crew_now(&self, here: &str, pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        const SHOWN: usize = 3;
         let now = backspace_core::chat::now_ms();
         let bunnies = self.bunnies();
-        let mut rows: Vec<(Now, &ThreadInfo, usize)> = bunnies
+        let mut rows: Vec<(Now, &ThreadInfo, &Bunny)> = bunnies
             .iter()
-            .enumerate()
-            .filter(|(_, k)| k.key != here)
-            .flat_map(|(i, k)| k.chats.iter().filter_map(move |t| Some((Now::of(t, now)?, *t, i))))
+            .filter(|k| k.key != here)
+            .flat_map(|k| k.chats.iter().filter_map(move |t| Some((Now::of(t, now)?, *t, k))))
             .filter(|(s, _, _)| matches!(s, Now::Asks | Now::Failed))
             .collect();
         if rows.is_empty() {
             return None;
         }
         rows.sort_by_key(|(s, t, _)| (*s, u64::MAX - t.updated));
-        let (total, worst) = (rows.len(), rows[0].0);
-        let all = self.crew.now_all;
-        let mut list = div().id("crew-now-list").flex().flex_col().max_h(px(31.0 * 7.5)).overflow_y_scroll();
-        for (n, (s, t, i)) in rows.into_iter().filter(|_| all).enumerate() {
-            let k = &bunnies[i];
-            let open = self.open.as_deref() == Some(t.id.as_str());
-            let says = match s {
-                Now::Asks => self.news_line(t),
-                Now::Failed => t.failed.as_deref().filter(|f| !f.trim().is_empty()).map_or_else(|| "Failed".into(), |f| super::thread::failure(f).reason),
-                _ => String::new(),
-            };
-            let (id, menu, over) = (t.id.clone(), t.id.clone(), t.id.clone());
+        let (total, all) = (rows.len(), self.crew.all.contains("waits"));
+        let mut list = div().id("crew-now").flex_none().flex().flex_col().mb(px(12.)).child(div().h(px(28.)).pl(px(9.)).flex().items_center().font_family(PIXEL).text_size(px(12.5)).text_color(c(pal.fg3)).child("FOR YOU"));
+        // One left over takes the place of "1 more".
+        let room = if all || total <= SHOWN + 1 { total } else { SHOWN };
+        for (n, (s, t, k)) in rows.into_iter().take(room).enumerate() {
             let tone = said(if s == Now::Asks { AMBER } else { RED }, pal);
+            let (id, menu, over) = (t.id.clone(), t.id.clone(), t.id.clone());
             list = list.child(
                 div()
                     .id(("now", n))
-                    .h(px(31.))
+                    .h(px(34.))
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .px(px(7.))
+                    .gap(px(10.))
+                    .pl(px(9.))
+                    .pr(px(11.))
                     .rounded(px(9.))
-                    .when(open, |d| d.bg(ca(pal.fg, 0.07)))
-                    .hover(|d| d.bg(ca(pal.fg, 0.08)))
+                    .hover(|d| d.bg(ca(pal.fg, 0.07)))
                     .cursor_pointer()
-                    .text_size(px(12.5))
-                    .aria_label(format!("{}, {}, {says}", t.title, k.name))
-                    .aria_selected(open)
-                    .child(div().size(px(7.)).flex_none().rounded_full().bg(tone))
-                    .child(div().flex_1().min_w_0().truncate().text_color(c(pal.fg)).child(t.title.clone()))
-                    .child(div().flex_none().max_w(px(104.)).truncate().text_size(px(12.)).text_color(tone).child(says))
-                    .child(self.hop(("now", n), s == Now::Asks, div().flex_none().child(img(art(k.coat, self.crew_mood(i, k, false, 8., now).0, true)).size(px(20.)).rounded(px(6.))), cx))
+                    .text_size(px(13.5))
+                    .text_color(c(pal.fg))
+                    .aria_label(format!("{}, {}, {}", t.title, k.name, if s == Now::Asks { "asks you" } else { "failed" }))
+                    .child(img(art(k.coat, if s == Now::Asks { super::crew::Face::Curious } else { super::crew::Face::Oops }, true)).size(px(22.)).flex_none().rounded(px(6.)))
+                    .child(div().flex_1().min_w_0().truncate().child(t.title.clone()))
+                    .child(div().flex_none().text_size(px(12.)).text_color(tone).child(if s == Now::Asks { "asks" } else { "failed" }))
                     .on_hover(cx.listener(move |this, h: &bool, window, cx| this.ask_hover(over.clone(), *h, window, cx)))
                     .on_drag(super::sidechat::ChatDrag::new(t), super::sidechat::drag_chip(k.coat, pal, cx))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_stream_menu(menu.clone(), ev.position, cx)))
@@ -183,29 +176,10 @@ impl Cauldron {
                     .test_support(),
             );
         }
-        let head = div()
-            .id("crew-now-head")
-            .h(px(31.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .px(px(7.))
-            .rounded(px(9.))
-            .cursor_pointer()
-            .hover(|d| d.bg(ca(pal.fg, 0.05)))
-            .text_size(px(12.5))
-            .text_color(c(pal.fg2))
-            .aria_expanded(all)
-            .child(div().size(px(7.)).flex_none().rounded_full().bg(said(if worst == Now::Asks { AMBER } else { RED }, pal)))
-            .child(div().flex_1().min_w_0().truncate().child(if total == 1 { "1 waits for you elsewhere".to_string() } else { format!("{total} wait for you elsewhere") }))
-            .child(glyph(if all { "chevron-up" } else { "chevron-down" }, 12., c(pal.fg3)))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.crew.now_all = !this.crew.now_all;
-                cx.notify();
-            }))
-            .test_support();
-        Some(div().id("crew-now").flex_none().flex().flex_col().mb(px(6.)).rounded(px(11.)).bg(ca(pal.fg, 0.04)).child(head).when(all, |d| d.child(list.test_support())).test_support().into_any_element())
+        if room < total || all && total > SHOWN + 1 {
+            list = list.child(self.more_row("waits-more", if all { "Show fewer".into() } else { format!("{} more", total - room) }, all, "waits", pal, cx));
+        }
+        Some(list.test_support().into_any_element())
     }
 
     /// The archive, over the foot of the list while it is open.
