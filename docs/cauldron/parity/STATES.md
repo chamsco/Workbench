@@ -28,7 +28,7 @@ the PR) unless it is wiring with no testable boundary.
 - **Startup after a crash or quit mid-reply**: Sending/Streaming become Stopped + interrupted, and
   Resume carries on. No reply is left "running" with no process.
 - **Hand-off chains**: capped at `MAX_HOPS`; a letter past the cap is answered with a note, not
-  retried. A side stream can't start side streams; a main is capped per user message.
+  retried. A side stream can start helpers, a helper can't start anything; the whole tree is capped per user message.
 - **Goal turns**: capped at `GOAL_TURNS` in a row without you.
 - **Updater**: every state has a way out (Failed → check again; Staged waits for you; restart
   waits up to 10 s for the old process, then runs anyway; the old process exits by force after 5 s).

@@ -390,9 +390,12 @@ pub struct Thread {
     #[serde(default)]
     pub branched_from: Option<String>,
     /// A side stream: the main stream it sits beside (board "Side streams A"). Side streams
-    /// share the main's tab group and sidebar row; they never nest, so this is always a main.
+    /// share the main's tab group and sidebar row, so this is always a main, however deep they nest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub side_of: Option<String>,
+    /// A helper: the side stream it works for. None beside `side_of` means the main itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub under: Option<String>,
     /// Pair: the project folder a CLI works in, with leave to edit it.
     #[serde(default)]
     pub project: Option<String>,
@@ -510,6 +513,8 @@ pub struct ThreadInfo {
     pub expires_at: Option<u64>,
     /// A side stream's main stream (`Thread::side_of`).
     pub side_of: Option<String>,
+    /// The side stream a helper works for (`Thread::under`).
+    pub under: Option<String>,
     /// The branch checked out in the stream's folder; None when it has no folder or no repo.
     pub branch: Option<String>,
     /// Who wrote its replies, by maker: "Claude", "Claude + GPT", "Claude + more".
@@ -686,8 +691,12 @@ pub struct Chats {
     /// Hand-offs so far in the chain each thread's latest turn belongs to;
     /// a turn the user started is 0.
     hops: Mutex<HashMap<String, u8>>,
-    /// Side streams each main stream started since the user last wrote there ([`MAX_SIDES`]).
+    /// Side streams and helpers started under each main stream since the user last wrote to any of
+    /// them ([`MAX_SIDES`]).
     sides: Mutex<HashMap<String, u8>>,
+    /// The helpers each side stream still waits for, and the answer it owes until they are back.
+    helpers: Mutex<HashMap<String, std::collections::HashSet<String>>>,
+    owes: Mutex<HashMap<String, Inbound>>,
     /// Commands each working thread waits to run until you say so, oldest first, and what you said
     /// yes to for the rest of that chat. Neither outlives the app.
     waiting: Mutex<HashMap<String, Vec<Asked>>>,
@@ -797,10 +806,24 @@ pub const ASK_BRIEF: &str = "# Asking the user\n\nWhen you need the user to deci
 
 /// A main stream plans and hands the doing to side streams (Charles, 24 Nov: "like Claude
 /// Projects"). Only in Act mode: a question gets answered, not delegated.
-pub const SIDE_BRIEF: &str = "# Plan here, execute in side streams\n\nYou are the main stream: you reason, plan and judge. When the work means doing things (editing files, running builds or tests, sweeping many files), hand each piece to a side stream with `delegate` instead of doing it yourself, then check what comes back and decide the next step. Side streams run a smaller model and see only what you send, so give each one a precise, self-contained task: the goal, the files, the constraints, how to check it is done and what to report. They cannot start side streams of their own. Answer questions and make small one-line fixes yourself; don't delegate for the sake of it.";
+pub const SIDE_BRIEF: &str = "# Plan here, execute in side streams\n\nYou are the main stream: you reason, plan and judge. When the work means doing things (editing files, running builds or tests, sweeping many files), hand each piece to a side stream with `delegate` instead of doing it yourself, then check what comes back and decide the next step. Side streams run a smaller model and see only what you send, so give each one a precise, self-contained task: the goal, the files, the constraints, how to check it is done and what to report. They may start a few helpers of their own for parts that stand alone. Answer questions and make small one-line fixes yourself; don't delegate for the sake of it.";
 
 /// Side streams one main stream may start per message from the user, so a loop can't run up a bill.
 pub const MAX_SIDES: u8 = 6;
+
+/// What a side stream that may start helpers is told. It does the work; it is not a second planner.
+pub const HELPER_BRIEF: &str = "# Do the work; hand on only what stands alone\n\nYou are a side stream: do this task yourself. Start a helper with `delegate` only when a part can be done entirely on its own, touches other files than yours, and is big enough to be worth the wait. A helper sees only what you send, runs a smaller model and can't start helpers. Its answer comes back as your next message, and your stream's answer is held until every helper is back, so finish with one report that covers it all.";
+
+/// How far a stream is from its main: 0 the main, 1 a side stream, 2 a helper, which starts
+/// nothing (Charles, 28 Dec: threads open threads, in place of his 24 Nov rule that they never do).
+fn level(t: &Thread) -> u8 {
+    match (&t.side_of, &t.under) {
+        (None, _) => 0,
+        (Some(_), None) => 1,
+        (Some(_), Some(_)) => 2,
+    }
+}
+const DEEPEST: u8 = 2;
 
 /// The model family one tier below a Claude model, for its side streams: fable > opus > sonnet >
 /// haiku. Haiku stays haiku; an id we can't place gets sonnet, never the same big model.
@@ -1000,6 +1023,8 @@ impl Chats {
             answering: Mutex::new(HashMap::new()),
             hops: Mutex::new(HashMap::new()),
             sides: Mutex::new(HashMap::new()),
+            helpers: Mutex::new(HashMap::new()),
+            owes: Mutex::new(HashMap::new()),
         })
     }
 
@@ -1153,6 +1178,7 @@ impl Chats {
                 failed: t.messages.last().filter(|m| m.role != Role::User).and_then(|m| m.error.clone()),
                 ghost: t.life.is_ghost(),
                 side_of: t.side_of.clone(),
+                under: t.under.clone(),
                 expires_at: if t.life == Life::Temporal { t.expires_at } else { None },
                 branch: t.project.as_deref().and_then(git_branch),
                 models: models_label(t),
@@ -1266,6 +1292,7 @@ impl Chats {
             cli_session: None,
             branched_from: None,
             side_of: None,
+            under: None,
             project: scope.project.filter(|p| !p.is_empty()),
             folder: None,
             app: scope.app,
@@ -1474,7 +1501,7 @@ impl Chats {
     /// nothing, the main's last reply, or the whole conversation. The caller sends the question.
     pub fn side(&self, id: &str, question: &str, ctx: SideCtx) -> Result<Thread> {
         let src = self.thread(id).ok_or_else(|| anyhow!("no such chat"))?;
-        // A side of a side sits beside the same main: one level, one group.
+        // A side of a side is in the same main's group.
         let main = match &src.side_of {
             Some(m) => self.thread(m).unwrap_or_else(|| src.clone()),
             None => src.clone(),
@@ -1494,6 +1521,8 @@ impl Chats {
         let route = side_route(&main.route, crate::prefs::Prefs::load().side_pick().as_ref(), &crate::harnesses::known_models(&main.route.provider));
         let mut t = self.create_in(route, Scope { project: from.project.clone(), title: Some(title), ..Scope::default() });
         t.side_of = Some(main.id.clone());
+        // Asked beside a helper, it sits next to it: nothing goes deeper than a helper.
+        t.under = if level(&src) == DEEPEST { src.under.clone() } else { src.side_of.is_some().then(|| src.id.clone()) };
         t.folder = main.folder.clone();
         t.messages = messages;
         t.created = now;
@@ -1525,6 +1554,7 @@ impl Chats {
             cli_session: None,
             branched_from: Some(src.id.clone()),
             side_of: None,
+            under: None,
             project: src.project.clone(),
             // A branch is the same work, so it stays where its source is filed.
             folder: src.folder.clone(),
@@ -1605,6 +1635,11 @@ impl Chats {
         }
         // A stopped tile owes nobody an answer; the next letter waits for `pump`.
         self.answering.lock().unwrap().remove(id);
+        self.owes.lock().unwrap().remove(id);
+        // Nor does the stream it helped wait for it any longer.
+        for h in self.helpers.lock().unwrap().values_mut() {
+            h.remove(id);
+        }
         let _ = self.edit_thread(id, |t| {
             if let Some(m) = t.messages.last_mut() {
                 if matches!(m.status, Status::Sending | Status::Streaming) {
@@ -1682,7 +1717,8 @@ impl Chats {
             });
         }
         self.hops.lock().unwrap().insert(id.to_string(), 0);
-        self.sides.lock().unwrap().remove(id);
+        let root = self.peek(id).and_then(|t| t.side_of).unwrap_or_else(|| id.to_string());
+        self.sides.lock().unwrap().remove(&root);
         // `@codex ...` naming another harness tile hands the message to that
         // tile: it answers in its own session, and the answer is posted here.
         let tiles = crate::relay::tiles(&self.dir);
@@ -1854,17 +1890,18 @@ impl Chats {
 
     /// A side stream a main stream asked for (`delegate`), in the main's project, given only the
     /// task, on the side model ([`side_route`]). Its answer goes back to the main as the main's
-    /// next turn. Side streams never start side streams (Charles, 24 Nov), and a main starts at
-    /// most [`MAX_SIDES`] per message from the user.
+    /// next turn. A side stream may start helpers the same way, a helper starts nothing, and all of
+    /// them together are at most [`MAX_SIDES`] per message from the user.
     pub fn spawn_sub(self: &Arc<Self>, sp: &crate::relay::Spawn, ctx: Ctx) -> Result<String> {
         let parent = self.peek(&sp.from).ok_or_else(|| anyhow!("the stream that asked is gone"))?;
-        if parent.side_of.is_some() && !self.leads(&parent, &ctx) {
-            self.note(&sp.from, &sp.from, "(Side stream not started: a side stream reports back to its main stream and can't start others.)");
-            bail!("a side stream can't start side streams");
+        if level(&parent) >= DEEPEST && !self.leads(&parent, &ctx) {
+            self.note(&sp.from, &sp.from, "(Helper not started: a helper reports back and can't start others.)");
+            bail!("a helper can't start side streams");
         }
+        let main = parent.side_of.clone().unwrap_or_else(|| parent.id.clone());
         {
             let mut sides = self.sides.lock().unwrap();
-            let n = sides.entry(sp.from.clone()).or_insert(0);
+            let n = sides.entry(main.clone()).or_insert(0);
             if *n >= MAX_SIDES {
                 drop(sides);
                 self.note(&sp.from, &sp.from, &format!("(Side stream not started: {MAX_SIDES} already started since your last message.)"));
@@ -1873,7 +1910,6 @@ impl Chats {
             *n += 1;
         }
         let hops = 1;
-        let main = parent.side_of.clone().unwrap_or_else(|| parent.id.clone());
         // A crew member of a familiar: its standing thread under the captain gets the job.
         if let Some(name) = sp.crew.as_deref() {
             let agents = ctx.agents.clone().ok_or_else(|| anyhow!("agents are not open here"))?;
@@ -1904,9 +1940,13 @@ impl Chats {
         let child = self.create_in(route, Scope { project: parent.project.clone(), title: Some(title), ..Scope::default() });
         self.edit_thread(&child.id, |t| {
             t.side_of = Some(main.clone());
+            t.under = (level(&parent) == 1).then(|| parent.id.clone());
             t.folder = parent.folder.clone();
             t.messages = messages;
         })?;
+        if level(&parent) == 1 {
+            self.helpers.lock().unwrap().entry(parent.id.clone()).or_default().insert(child.id.clone());
+        }
         let inb = Inbound { from: sp.from.clone(), text: sp.task.clone(), reply: true, as_note: false, hops, origin: None };
         self.take_letter(&child.id, inb, ctx)?;
         Ok(child.id)
@@ -2062,7 +2102,7 @@ impl Chats {
     /// stream's next turn, to judge and carry on.
     pub fn send_back(self: &Arc<Self>, side: &str, ctx: Ctx) -> Result<()> {
         let t = self.thread(side).ok_or_else(|| anyhow!("no such chat"))?;
-        let main = t.side_of.clone().ok_or_else(|| anyhow!("this is not a side thread"))?;
+        let main = t.under.clone().filter(|u| self.peek(u).is_some()).or_else(|| t.side_of.clone()).ok_or_else(|| anyhow!("this is not a side thread"))?;
         // What it was started with is copied from its stream, ids and all: leave that out.
         let known: std::collections::HashSet<String> = self.peek(&main).map(|m| m.messages.into_iter().map(|m| m.id).collect()).unwrap_or_default();
         let text = send_back_text(&t, &known).ok_or_else(|| anyhow!("this side thread has no finished reply to send back yet"))?;
@@ -2119,6 +2159,12 @@ impl Chats {
 
     /// A letter as the tile's next turn: posted under the sender's name, then answered.
     fn start_letter(self: &Arc<Self>, to: &str, inb: Inbound, ctx: Ctx) -> Result<()> {
+        // A helper counts as back once its answer is read, not while it waits for a busy stream.
+        if !inb.reply {
+            if let Some(h) = self.helpers.lock().unwrap().get_mut(to) {
+                h.remove(&inb.from);
+            }
+        }
         let mut m = Msg::new(Role::User, inb.text.clone(), Status::Done);
         // A letter to itself is the user's own message, held until the turn ended (`steer`).
         if inb.from != to {
@@ -2169,8 +2215,17 @@ impl Chats {
         }
         // Still answering until the answer is on its way: the asker's turn
         // starts (or its letter waits) before this tile lets go.
-        let inb = self.answering.lock().unwrap().get(tid).cloned();
-        if let Some(inb) = inb.filter(|i| i.reply) {
+        let mut inb = self.answering.lock().unwrap().get(tid).cloned().filter(|i| i.reply);
+        // A side stream with helpers out answers once, when the last one is back: what it says
+        // before that is not its report.
+        if self.helpers.lock().unwrap().get(tid).is_some_and(|h| !h.is_empty()) {
+            if let Some(i) = inb.take() {
+                self.owes.lock().unwrap().insert(tid.to_string(), i);
+            }
+        } else if inb.is_none() {
+            inb = self.owes.lock().unwrap().remove(tid);
+        }
+        if let Some(inb) = inb {
             let label = self.tile_label(tid);
             let m = self.peek(tid).and_then(|t| t.messages.into_iter().find(|m| m.id == mid));
             let body = match m {
@@ -2232,6 +2287,7 @@ impl Chats {
             cli_session: None,
             branched_from: None,
             side_of: None,
+            under: None,
             project: None,
             folder: None,
             app: None,
@@ -3039,19 +3095,19 @@ Ask the reader for input with the real form parts: `f = FormControl(\"Name\", In
             env.insert(crate::relay::ENV_TILE.into(), id.into());
             req.env.push((crate::relay::ENV_TILE.into(), id.into()));
         }
-        // A main stream may start side streams (`delegate`); spawn_sub picks their model.
+        // A main stream may start side streams (`delegate`), and those may start helpers;
+        // spawn_sub picks their model.
         // A familiar (an agent that leads a crew) coordinates too: it hands its crew work.
         let leads = call.agent.as_ref().is_some_and(|a| a.lead.is_some());
-        // A side stream never delegates (Charles, 24 Nov): only a main stream, or a familiar's
-        // own threads, which are the captain itself.
-        let main_stream = leads || self.peek(id).is_some_and(|t| t.side_of.is_none());
-        let can_delegate = main_stream && (call.agent.is_none() || leads) && matches!(route.provider.as_str(), "claude" | "codex") && route.kind == RouteKind::Cli;
+        let depth = if leads { 0 } else { self.peek(id).map_or(DEEPEST, |t| level(&t)) };
+        let can_delegate = depth < DEEPEST && (call.agent.is_none() || leads) && matches!(route.provider.as_str(), "claude" | "codex") && route.kind == RouteKind::Cli;
         if can_delegate {
             env.insert(crate::relay::ENV_STREAM.into(), id.into());
             // A coordinator keeps its plan where the user sees it and can steer it.
             req.system = Some(format!("{}{TODO_BRIEF}", req.system.take().map(|s| s + "\n\n").unwrap_or_default()));
             if !ctx.ask && !plan {
-                req.system = Some(format!("{}{SIDE_BRIEF}", req.system.take().map(|s| s + "\n\n").unwrap_or_default()));
+                let brief = if depth == 0 { SIDE_BRIEF } else { HELPER_BRIEF };
+                req.system = Some(format!("{}{brief}", req.system.take().map(|s| s + "\n\n").unwrap_or_default()));
             }
         }
         // A bot's rules, however it is called (its thread or a group): the
@@ -3867,7 +3923,7 @@ mod tests {
         assert!(c.side(&main, "q", SideCtx::None).unwrap().messages.is_empty());
         assert_eq!(c.side(&main, "q", SideCtx::Whole).unwrap().messages.len(), 2);
         let nested = c.side(&s.id, "deeper", SideCtx::None).unwrap();
-        assert_eq!(nested.side_of.as_deref(), Some(main.as_str()), "a side of a side sits beside the same main");
+        assert_eq!((nested.side_of.as_deref(), nested.under.as_deref()), (Some(main.as_str()), Some(s.id.as_str())), "in the main's group, under the side it came from");
         assert_eq!(c.list().iter().filter(|t| t.side_of.as_deref() == Some(main.as_str())).count(), 4);
     }
 
@@ -3937,18 +3993,57 @@ mod tests {
         assert_eq!(smaller_model(&on("opencode", "anthropic/small"), &cat), None, "nothing cheaper from that maker");
     }
 
-    /// Charles, 24 Nov: a side stream reports back but never starts streams of its own.
+    /// Threads open threads, two levels under the main (Charles, 28 Dec). Without the stop a helper's
+    /// helper would start its own, each on your account.
     #[test]
-    fn a_side_stream_cannot_start_side_streams() {
-        let dir = tmp("nospawn");
+    fn a_side_stream_starts_helpers_and_a_helper_starts_nothing() {
+        let dir = tmp("nest");
         let (c, _rt) = chats(&dir);
         let main = c.create_in(route(), Scope { project: Some("/work/app".into()), ..Scope::default() }).id;
         let job = |from: &str| crate::relay::Spawn { from: from.into(), provider: String::new(), model: None, title: None, task: "x".into(), context: None, crew: None };
         let side = c.spawn_sub(&job(&main), dead_ctx()).unwrap();
         settle(&c, &[&main, &side]);
+        let helper = c.spawn_sub(&job(&side), dead_ctx()).unwrap();
+        settle(&c, &[&main, &side, &helper]);
+        let h = c.thread(&helper).unwrap();
+        assert_eq!((h.side_of.as_deref(), h.under.as_deref()), (Some(main.as_str()), Some(side.as_str())));
         let before = c.list().len();
-        assert!(c.spawn_sub(&job(&side), dead_ctx()).is_err());
+        assert!(c.spawn_sub(&job(&helper), dead_ctx()).is_err());
         assert_eq!(c.list().len(), before, "no stream was made");
+        // The cap is for the whole tree: two are used, by two different streams.
+        for _ in 2..MAX_SIDES {
+            let s = c.spawn_sub(&job(&side), dead_ctx()).unwrap();
+            settle(&c, &[&main, &side, &s]);
+        }
+        assert!(c.spawn_sub(&job(&main), dead_ctx()).is_err(), "helpers count against the main's cap");
+    }
+
+    /// A side stream ends its turn to wait for its helper. Sent back then, the main would get "I
+    /// asked a helper" as the result, and the real one would never arrive.
+    #[test]
+    fn a_side_stream_reports_once_its_helpers_are_back() {
+        let dir = tmp("owes");
+        let (c, _rt) = chats(&dir);
+        let mk = || c.create_in(route(), Scope { project: Some("/work/app".into()), ..Scope::default() }).id;
+        let (main, side, helper) = (mk(), mk(), mk());
+        let letter = |from: &str| Inbound { from: from.into(), text: "do it".into(), reply: true, as_note: false, hops: 1, origin: None };
+        let said = |id: &str, text: &str| {
+            let m = Msg::new(Role::Assistant, text.into(), Status::Done);
+            let mid = m.id.clone();
+            c.edit_thread(id, |t| t.messages.push(m)).unwrap();
+            mid
+        };
+        c.answering.lock().unwrap().insert(side.clone(), letter(&main));
+        c.answering.lock().unwrap().insert(helper.clone(), letter(&side));
+        c.helpers.lock().unwrap().insert(side.clone(), [helper.clone()].into());
+        let mid = said(&side, "I asked a helper.");
+        c.after_turn(&side, &mid, &dead_ctx());
+        assert!(c.thread(&main).unwrap().messages.is_empty(), "nothing to report yet");
+        let mid = said(&helper, "Helper result.");
+        c.after_turn(&helper, &mid, &dead_ctx());
+        settle(&c, &[&main, &side, &helper]);
+        // The side stream's turn on that result (here a failure) is its report.
+        assert_eq!(c.thread(&main).unwrap().messages.iter().filter(|m| m.author.is_some()).count(), 1);
     }
 
     /// Replies coming back used to spend the main's hop budget, so its third side stream for one
