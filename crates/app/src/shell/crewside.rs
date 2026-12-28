@@ -1,6 +1,5 @@
-//! What stands round the cards in the Crew's sidebar, for work spread over many folders (Charles, 27
-//! Dec): every bunny in one pill over the list, Now (what waits on you, then what is working,
-//! whoever has it), and under the list the bunnies at rest and the archive.
+//! What stands round the threads in the Crew's sidebar: one line for what waits on you with the other
+//! bunnies, and the archive.
 
 use super::crew::{ago, art, leaf, Bunny, CHIEF, PIXEL};
 use super::*;
@@ -10,10 +9,6 @@ use std::time::Instant;
 const HOUR: u64 = 3_600_000;
 /// How long a question or a failure you have seen stays in Now.
 const WAITS: u64 = 72 * HOUR;
-/// Faces in the pill and in the resting row.
-const FACE: f32 = 25.0;
-const REST: f32 = 26.0;
-
 pub(super) const AMBER: u32 = 0xffb347;
 pub(super) const RED: u32 = 0xff6b6b;
 pub(super) const BLUE: u32 = 0x7aa5ff;
@@ -61,7 +56,7 @@ impl Now {
     }
 }
 
-/// Nothing going on there and a day since the last word: it rests under the list. The chief never does.
+/// Nothing going on there and a day since the last word: it rests at the end of the rail, faded. The chief never does.
 pub(super) fn resting(k: &Bunny, on: bool, now: u64) -> bool {
     !on && k.key != CHIEF && k.chats.iter().all(|t| Now::of(t, now).is_none() && now.saturating_sub(t.updated) > 24 * HOUR)
 }
@@ -108,49 +103,13 @@ impl Cauldron {
             .collect();
     }
 
-    /// A bunny's face alone: a rest on it shows its chats, a click opens its newest.
-    fn crew_dot_face(&self, group: &'static str, i: usize, k: &Bunny, size: f32, on: bool, now: u64, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
-        let (face, _) = self.crew_mood(i, k, on, 8., now);
-        let state = k.chats.iter().filter_map(|t| Now::of(t, now)).min();
-        let spot = format!("{group}:{}", k.key);
-        let shown = self.crew.peek.as_deref() == Some(spot.as_str());
-        let (over, go) = (spot.clone(), (k.key.clone(), k.chats.first().map(|t| t.id.clone()), k.folder.clone()));
-        div()
-            .id((group, i))
-            .relative()
-            .size(px(size))
-            .flex_none()
-            .cursor_pointer()
-            .aria_label(k.name.clone())
-            .aria_selected(on)
-            .child(
-                div()
-                    .size_full()
-                    .overflow_hidden()
-                    .rounded_full()
-                    .bg(ca(pal.fg, if on { 0.16 } else { 0.05 }))
-                    .hover(|d| d.bg(ca(pal.fg, 0.2)))
-                    .child(img(art(k.coat, face, true)).size(px(size)).rounded_full()),
-            )
-            .when(on, |d| d.child(div().absolute().inset(px(-2.)).rounded_full().border_1().border_color(ca(pal.fg, 0.7))))
-            .children(state.map(|s| div().absolute().right(px(-2.)).bottom(px(-2.)).size(px(10.)).rounded_full().border_2().border_color(c(pal.frame)).bg(s.tone())))
-            .on_hover(cx.listener(move |this, h: &bool, _, cx| this.crew_peek(h.then(|| over.clone()), cx)))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                let (key, first, folder) = go.clone();
-                this.crew_go(key, first, folder, window, cx);
-            }))
-            .when(shown, |d| d.child(self.crew_card(k, spot, now, pal, cx)))
-            .test_support()
-            .into_any_element()
-    }
-
     /// Opens a bunny's newest chat, or a new one with it.
     pub(super) fn crew_go(&mut self, key: String, first: Option<String>, folder: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.section = 0;
         self.settings = None;
         self.usage_page = false;
         self.section_page = false;
-        self.crew.peek = None;
+        (self.crew.peek, self.crew.peek_wait) = (None, None);
         if let Some(id) = first {
             self.crew.folded.remove(&key);
             self.open_thread(id);
@@ -162,67 +121,36 @@ impl Cauldron {
         cx.notify();
     }
 
-    /// Every bunny side by side in a pill, `w` wide at most.
+    /// What waits on you with the bunnies you are not with (`here`), in one line that opens. Nothing at
+    /// all when nobody waits; those at work are on the rail.
     #[inline(never)]
-    pub(super) fn crew_pill(&self, w: f32, here: Option<&str>, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn crew_now(&self, here: &str, pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let now = backspace_core::chat::now_ms();
         let bunnies = self.bunnies();
-        let step = FACE + 8.0;
-        let fits = (((w - 14.0) / step).floor().max(2.0)) as usize;
-        // The last place counts those that do not fit; the list under has them all.
-        let room = if bunnies.len() > fits { fits - 1 } else { fits };
-        let more = bunnies.len().saturating_sub(room);
-        let mut row = div().id("crew-pill").h(px(FACE + 11.0)).px(px(7.)).flex().items_center().gap(px(8.)).rounded_full().bg(ca(pal.fg, 0.05)).border_1().border_color(ca(pal.fg, 0.05));
-        for (i, k) in bunnies.iter().take(room).enumerate() {
-            let asks = k.chats.iter().any(|t| Now::of(t, now) == Some(Now::Asks));
-            row = row.child(self.hop(("pill", i), asks, div().flex_none().child(self.crew_dot_face("pill", i, k, FACE, here == Some(k.key.as_str()), now, pal, cx)), cx));
-        }
-        if more > 0 {
-            row = row.child(div().min_w(px(FACE)).flex_none().whitespace_nowrap().text_center().font_family(PIXEL).text_size(px(12.)).text_color(c(pal.fg3)).child(format!("+{more}")));
-        }
-        div().flex().flex_none().pb(px(8.)).child(row.test_support()).into_any_element()
-    }
-
-    /// Now: the chats that wait on you, then the ones working, from every bunny. `room` rows until
-    /// "more" is pressed. Nothing at all when all is quiet.
-    #[inline(never)]
-    pub(super) fn crew_now(&self, room: usize, pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let now = backspace_core::chat::now_ms();
-        let bunnies = self.bunnies();
-        // The chat in front of you is no news once it has stopped.
         let mut rows: Vec<(Now, &ThreadInfo, usize)> = bunnies
             .iter()
             .enumerate()
+            .filter(|(_, k)| k.key != here)
             .flat_map(|(i, k)| k.chats.iter().filter_map(move |t| Some((Now::of(t, now)?, *t, i))))
-            .filter(|(s, t, _)| *s != Now::Finished || self.open.as_deref() != Some(t.id.as_str()))
+            .filter(|(s, _, _)| matches!(s, Now::Asks | Now::Failed))
             .collect();
         if rows.is_empty() {
-            // Said once there is something it could have been about.
-            return bunnies.iter().any(|k| !k.chats.is_empty()).then(|| {
-                div().id("now-none").h(px(32.)).flex_none().px(px(14.)).flex().items_center().gap(px(8.)).text_size(px(12.5)).text_color(c(pal.fg3)).aria_label("All caught up").child(glyph("check", 13., c(pal.ok))).child("All caught up").test_support().into_any_element()
-            });
+            return None;
         }
-        // Working ones by age, which does not change as they write, so no row jumps under the pointer.
-        rows.sort_by_key(|(s, t, _)| (*s, if *s == Now::Working { t.created } else { u64::MAX - t.updated }));
-        let (total, waits) = (rows.len(), rows.iter().filter(|r| r.0 != Now::Working).count());
+        rows.sort_by_key(|(s, t, _)| (*s, u64::MAX - t.updated));
+        let (total, worst) = (rows.len(), rows[0].0);
         let all = self.crew.now_all;
-        let mut list = div().id("crew-now-list").flex().flex_col().when(all, |d| d.max_h(px(31.0 * 9.5)).overflow_y_scroll());
-        for (n, (s, t, i)) in rows.into_iter().take(if all { usize::MAX } else if total > room { room.saturating_sub(1).max(1) } else { room }).enumerate() {
+        let mut list = div().id("crew-now-list").flex().flex_col().max_h(px(31.0 * 7.5)).overflow_y_scroll();
+        for (n, (s, t, i)) in rows.into_iter().filter(|_| all).enumerate() {
             let k = &bunnies[i];
             let open = self.open.as_deref() == Some(t.id.as_str());
             let says = match s {
                 Now::Asks => self.news_line(t),
                 Now::Failed => t.failed.as_deref().filter(|f| !f.trim().is_empty()).map_or_else(|| "Failed".into(), |f| super::thread::failure(f).reason),
-                Now::Finished => "Finished".into(),
-                Now::Working => self.crew.doing.get(&t.id).cloned().unwrap_or_else(|| "Working".into()),
+                _ => String::new(),
             };
             let (id, menu, over) = (t.id.clone(), t.id.clone(), t.id.clone());
-            let tone = match s { Now::Asks => said(AMBER, pal), Now::Failed => said(RED, pal), Now::Working => said(BLUE, pal), Now::Finished => s.tone() };
-            let sign = if s == Now::Working {
-                glyph("loader-circle", 13., tone).with_animation(("now-spin", n), Animation::new(Duration::from_millis(1100)).repeat(), |g, p| g.with_transformation(gpui::Transformation::rotate(gpui::percentage(p)))).into_any_element()
-            } else {
-                div().size(px(8.)).rounded_full().bg(tone).into_any_element()
-            };
+            let tone = said(if s == Now::Asks { AMBER } else { RED }, pal);
             list = list.child(
                 div()
                     .id(("now", n))
@@ -239,15 +167,11 @@ impl Cauldron {
                     .text_size(px(12.5))
                     .aria_label(format!("{}, {}, {says}", t.title, k.name))
                     .aria_selected(open)
-                    .child(div().w(px(13.)).flex_none().flex().justify_center().child(sign))
+                    .child(div().size(px(7.)).flex_none().rounded_full().bg(tone))
                     .child(div().flex_1().min_w_0().truncate().text_color(c(pal.fg)).child(t.title.clone()))
-                    .child(div().flex_none().max_w(px(132.)).truncate().text_size(px(12.)).text_color(if matches!(s, Now::Asks | Now::Failed) { tone } else { c(pal.fg3) }).child(says))
+                    .child(div().flex_none().max_w(px(104.)).truncate().text_size(px(12.)).text_color(tone).child(says))
                     .child(self.hop(("now", n), s == Now::Asks, div().flex_none().child(img(art(k.coat, self.crew_mood(i, k, false, 8., now).0, true)).size(px(20.)).rounded(px(6.))), cx))
-                    .on_hover(cx.listener(move |this, h: &bool, window, cx| {
-                        if s != Now::Working {
-                            this.ask_hover(over.clone(), *h, window, cx);
-                        }
-                    }))
+                    .on_hover(cx.listener(move |this, h: &bool, window, cx| this.ask_hover(over.clone(), *h, window, cx)))
                     .on_drag(super::sidechat::ChatDrag::new(t), super::sidechat::drag_chip(k.coat, pal, cx))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_stream_menu(menu.clone(), ev.position, cx)))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -260,83 +184,43 @@ impl Cauldron {
             );
         }
         let head = div()
-            .h(px(28.))
+            .id("crew-now-head")
+            .h(px(31.))
+            .flex_none()
             .flex()
             .items_center()
             .gap(px(8.))
-            .px(px(8.))
-            .font_family(PIXEL)
-            .text_size(px(13.))
+            .px(px(7.))
+            .rounded(px(9.))
+            .cursor_pointer()
+            .hover(|d| d.bg(ca(pal.fg, 0.05)))
+            .text_size(px(12.5))
             .text_color(c(pal.fg2))
-            .child("NOW")
-            .child(div().text_color(c(pal.fg3)).child(total.to_string()))
-            .child(div().flex_1())
-            .when(waits > 0, |d| d.child(div().font_family(SANS).text_size(px(12.)).text_color(c(pal.fg3)).child(format!("{waits} for you"))));
-        let toggle = (total > room).then(|| {
-            div()
-                .id("now-more")
-                .h(px(27.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap(px(6.))
-                .rounded(px(9.))
-                .cursor_pointer()
-                .hover(|d| d.bg(ca(pal.fg, 0.05)))
-                .text_size(px(12.))
-                .text_color(c(pal.fg3))
-                .child(glyph(if all { "chevron-up" } else { "chevron-down" }, 13., c(pal.fg3)))
-                .child(if all { "Show fewer".to_string() } else { format!("{} more", total - room.saturating_sub(1).max(1)) })
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.crew.now_all = !this.crew.now_all;
-                    cx.notify();
-                }))
-                .test_support()
-        });
-        Some(
-            div()
-                .id("crew-now")
-                .flex_none()
-                .flex()
-                .flex_col()
-                .mb(px(8.))
-                .px(px(4.))
-                .pb(px(4.))
-                .rounded(px(14.))
-                .border_1()
-                .border_color(ca(pal.fg, 0.09))
-                .bg(linear_gradient(180., linear_color_stop(ca(pal.fg, 0.05), 0.), linear_color_stop(ca(pal.fg, 0.02), 1.)))
-                .child(head)
-                .child(list)
-                .children(toggle)
-                .test_support()
-                .into_any_element(),
-        )
+            .aria_expanded(all)
+            .child(div().size(px(7.)).flex_none().rounded_full().bg(said(if worst == Now::Asks { AMBER } else { RED }, pal)))
+            .child(div().flex_1().min_w_0().truncate().child(if total == 1 { "1 waits for you elsewhere".to_string() } else { format!("{total} wait for you elsewhere") }))
+            .child(glyph(if all { "chevron-up" } else { "chevron-down" }, 12., c(pal.fg3)))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.crew.now_all = !this.crew.now_all;
+                cx.notify();
+            }))
+            .test_support();
+        Some(div().id("crew-now").flex_none().flex().flex_col().mb(px(6.)).rounded(px(11.)).bg(ca(pal.fg, 0.04)).child(head).when(all, |d| d.child(list.test_support())).test_support().into_any_element())
     }
 
-    /// Under the list: the bunnies at rest, then the archive, which opens upward in place.
+    /// The archive, over the foot of the list while it is open.
     #[inline(never)]
-    pub(super) fn crew_rest(&self, tall: bool, here: Option<&str>, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn crew_away(&self, tall: bool, pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.archive_open {
+            return None;
+        }
         let (fg2, fg3) = (c(pal.fg2), c(pal.fg3));
         let now = backspace_core::chat::now_ms();
-        let bunnies = self.bunnies();
-        let rest: Vec<(usize, &Bunny)> = bunnies.iter().enumerate().filter(|(_, k)| resting(k, here == Some(k.key.as_str()), now)).collect();
         let mut away: Vec<&ThreadInfo> = match &self.threads {
             Threads::Ready(v) => v.iter().filter(|t| t.archived).collect(),
             _ => Vec::new(),
         };
         away.sort_by_key(|t| std::cmp::Reverse(t.updated));
-        let label = |s: &'static str, n: usize| div().flex().items_center().gap(px(8.)).font_family(PIXEL).text_size(px(12.)).text_color(fg2).child(s).child(div().text_color(fg3).child(n.to_string()));
-        let mut foot = div().flex_none().flex().flex_col();
-        if !rest.is_empty() {
-            let mut faces = div().id("crew-resting").flex_1().min_w_0().flex().gap(px(6.)).when(tall, |d| d.flex_wrap());
-            for (i, k) in &rest {
-                faces = faces.child(div().opacity(0.6).hover(|d| d.opacity(1.)).child(self.crew_dot_face("rest", *i, k, REST, false, now, pal, cx)));
-            }
-            foot = foot.child(div().flex().items_center().gap(px(12.)).px(px(6.)).pt(px(7.)).pb(px(7.)).border_t_1().border_color(ca(pal.fg, 0.06)).child(label("RESTING", rest.len())).child(faces.test_support()));
-        }
-        let open = self.archive_open && !away.is_empty();
-        if open {
             let mut list = div().id("crew-archive-list").max_h(px(if tall { 236. } else { 118. })).overflow_y_scroll().flex().flex_col().pb(px(4.));
             for (n, t) in away.iter().enumerate() {
                 let on = self.open.as_deref() == Some(t.id.as_str());
@@ -393,34 +277,15 @@ impl Cauldron {
                         .test_support(),
                 );
             }
-            foot = foot.child(div().border_t_1().border_color(ca(pal.fg, 0.06)).pt(px(4.)).child(list.test_support()));
-        }
-        foot.child(
-            div()
-                .id("crew-archive")
-                .h(px(34.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .px(px(6.))
-                .border_t_1()
-                .border_color(ca(pal.fg, 0.06))
-                .cursor_pointer()
-                .when(away.is_empty(), |d| d.opacity(0.5).cursor_default())
-                .hover(|d| d.bg(ca(pal.fg, 0.03)))
-                .aria_label("Archived")
-                .aria_expanded(open)
-                .child(glyph("archive", 14., fg3))
-                .child(label("ARCHIVED", away.len()))
-                .child(div().flex_1())
-                .child(glyph(if open { "chevron-down" } else { "chevron-right" }, 13., fg3))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.archive_open = !this.archive_open;
-                    cx.notify();
-                }))
-                .test_support(),
-        )
-        .into_any_element()
+            Some(
+                div()
+                    .flex_none()
+                    .border_t_1()
+                    .border_color(ca(pal.fg, 0.06))
+                    .child(div().px(px(9.)).pt(px(10.)).pb(px(6.)).flex().gap(px(8.)).font_family(PIXEL).text_size(px(12.5)).text_color(fg3).child("ARCHIVED").child(away.len().to_string()))
+                    .child(list.test_support())
+                    .into_any_element(),
+            )
     }
 }
 

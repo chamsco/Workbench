@@ -4,6 +4,7 @@
 //! card beside the rail.
 
 use super::crew::{ago, art, leaf, nav_mark, round, Bunny, CHIEF, NAV, PIXEL, RAIL};
+use super::crewside::{resting, Now};
 use super::*;
 use gpui_kit::prelude::FluentBuilder;
 use std::time::Instant;
@@ -36,7 +37,7 @@ impl Cauldron {
                 this.new_thread(window, cx);
             })).test_support())
             .child(rule())
-            .child(self.crew_rail_list(pal, cx))
+            .child(self.crew_rail_list(false, pal, cx))
             .children(self.update_mark(pal, cx))
             .child(self.usage_button(pal, cx).test_support())
             .child(self.tipped("rail-settings", btn("rail-settings", "settings", "Settings"), "Settings", Side::Right, pal, cx).on_click(cx.listener(|this, _, _, cx| {
@@ -97,18 +98,30 @@ impl Cauldron {
         nav.into_any_element()
     }
 
-    fn crew_rail_list(&self, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+    /// The bunnies' faces, the chief first and those at rest last. `full` has the open one's threads
+    /// beside it; folded, they are dots under its face.
+    #[inline(never)]
+    pub(super) fn crew_rail_list(&self, full: bool, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let now = backspace_core::chat::now_ms();
         let hiring = self.crew_hiring();
         let here = self.bunny_now().map(|k| k.key).filter(|_| !hiring);
         let mut list = div().id("crew-rail-list").w_full().flex_1().min_h_0().overflow_y_scroll().flex().flex_col().items_center().gap(px(7.)).pt(px(2.)).pb(px(8.));
-        for (i, k) in self.bunnies().into_iter().enumerate() {
+        let mut all: Vec<_> = self.bunnies().into_iter().enumerate().collect();
+        let rests = |k: &Bunny| resting(k, here.as_deref() == Some(k.key.as_str()), now);
+        all.sort_by_key(|(_, k)| rests(k));
+        for (i, k) in all {
+            let rest = rests(&k);
             let on = here.as_deref() == Some(k.key.as_str());
-            let (face, state) = self.crew_mood(i, &k, on, 14., now);
-            let (key, over, first, folder) = (k.key.clone(), format!("rail:{}", k.key), k.chats.first().map(|t| t.id.clone()), k.folder.clone());
+            let (face, _) = self.crew_mood(i, &k, on, 8., now);
+            // The most pressing of its chats, as a plain dot: marks on every face were noise.
+            let state = k.chats.iter().filter_map(|t| Now::of(t, now)).min();
+            let asks = k.chats.iter().find(|t| Now::of(t, now) == Some(Now::Asks)).map(|t| t.id.clone());
+            // It opens where you are waited for, else on its main thread.
+            let first = asks.clone().or_else(|| Self::main_first(&k.chats).first().map(|t| t.id.clone()));
+            let (key, over, folder, waits) = (k.key.clone(), format!("rail:{}", k.key), k.folder.clone(), asks.is_some());
+            let asks = asks.filter(|_| full && !on);
             let shown = self.crew.peek.as_deref() == Some(over.as_str());
-            list = list.child(
-                div()
+            let face = div()
                     .id(("rail-bunny", i))
                     .relative()
                     .size(px(FACE))
@@ -116,27 +129,44 @@ impl Cauldron {
                     .cursor_pointer()
                     .aria_label(k.name.clone())
                     .aria_selected(on)
-                    .child(
+                    // Only the picture hops, so the pointer stays on the button.
+                    .child(self.hop(
+                        ("rail", i),
+                        waits,
                         div()
+                            .relative()
                             .size_full()
-                            .overflow_hidden()
-                            .rounded(px(12.))
-                            .border_1()
-                            .border_color(ca(pal.fg, if on { 0.34 } else { 0.07 }))
-                            .bg(ca(pal.fg, if on { 0.1 } else { 0.03 }))
-                            .hover(|d| d.border_color(ca(pal.fg, 0.24)))
-                            .child(img(art(k.coat, face, true)).size(px(FACE - 2.0))),
-                    )
-                    // Its ring is the frame's colour, so the disc is cut out of the face.
-                    .children(state.map(|s| div().absolute().right(px(-5.)).bottom(px(-4.)).rounded_full().border_2().border_color(c(pal.frame)).bg(c(pal.frame)).child(s)))
-                    .on_hover(cx.listener(move |this, h: &bool, _, cx| this.crew_peek(h.then(|| over.clone()), cx)))
+                            .child(
+                                div()
+                                    .size_full()
+                                    .overflow_hidden()
+                                    .rounded(px(12.))
+                                    .border_1()
+                                    .border_color(ca(pal.fg, if on { 0.6 } else { 0.07 }))
+                                    .bg(ca(pal.fg, if on { 0.1 } else { 0.03 }))
+                                    .hover(|d| d.border_color(ca(pal.fg, 0.24)))
+                                    .child(img(art(k.coat, face, true)).size(px(FACE - 2.0))),
+                            )
+                            // Its ring is the frame's colour, so the dot is cut out of the face.
+                            .children(state.map(|s| div().absolute().right(px(-4.)).top(px(-4.)).size(px(14.)).rounded_full().border_2().border_color(c(pal.frame)).bg(s.tone()))),
+                        cx,
+                    ))
+                    .on_hover(cx.listener(move |this, h: &bool, window, cx| match &asks {
+                        // A question is answered right there.
+                        Some(id) => this.ask_hover(id.clone(), *h, window, cx),
+                        // Its threads are beside it already.
+                        None => this.crew_peek((*h && !(full && on)).then(|| over.clone()), cx),
+                    }))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.crew_go(key.clone(), first.clone(), folder.clone(), window, cx);
                     }))
                     .when(shown, |d| d.child(self.crew_card(&k, format!("rail:{}", k.key), now, pal, cx)))
-                    .test_support(),
-            );
-            if !on || k.chats.len() < 2 {
+                    .test_support();
+            list = list.child(div().flex_none().when(rest, |d| d.opacity(0.4).hover(|d| d.opacity(1.))).child(face));
+            if k.key == CHIEF {
+                list = list.child(div().w(px(22.)).h(px(1.)).flex_none().my(px(3.)).bg(ca(pal.fg, 0.1)));
+            }
+            if full || !on || k.chats.len() < 2 {
                 continue;
             }
             // The open bunny's chats, the main one first. More than fit are in its card.
@@ -191,8 +221,7 @@ impl Cauldron {
         .into_any_element()
     }
 
-    /// A bunny's name and chats, while the pointer rests on its face or on this. `spot` is which face:
-    /// `rail:`, beside it; `pill:`, under it; `rest:`, over it.
+    /// A bunny's name and chats, while the pointer rests on its face or on this. `spot` is which face.
     pub(super) fn crew_card(&self, k: &Bunny, spot: String, now: u64, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let (fg, fg2, fg3) = (c(pal.fg), c(pal.fg2), c(pal.fg3));
         let place = k.folder.as_deref().map_or_else(|| if k.key == CHIEF { "Workspace".into() } else { String::new() }, leaf);
@@ -266,12 +295,7 @@ impl Cauldron {
         } else if k.chats.len() > DOTS {
             card = card.child(div().px(px(8.)).pb(px(5.)).pt(px(2.)).text_size(px(12.)).text_color(fg3).child(format!("{} more", k.chats.len() - DOTS)));
         }
-        let at = div().absolute();
-        let (at, corner) = match spot.split_once(':').map_or("", |s| s.0) {
-            "pill" => (at.left(px(-8.)).top(px(33.)), gpui::Anchor::TopLeft),
-            "rest" => (at.left(px(-6.)).top(px(-8.)), gpui::Anchor::BottomLeft),
-            _ => (at.left(px(FACE + 10.0)).top(px(-6.)), gpui::Anchor::TopLeft),
-        };
-        at.child(deferred(gpui::anchored().anchor(corner).snap_to_window_with_margin(px(8.)).child(card.test_support())).with_priority(4)).into_any_element()
+        let at = div().absolute().left(px(FACE + 10.0)).top(px(-6.));
+        at.child(deferred(gpui::anchored().anchor(gpui::Anchor::TopLeft).snap_to_window_with_margin(px(8.)).child(card.test_support())).with_priority(4)).into_any_element()
     }
 }
