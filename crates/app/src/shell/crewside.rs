@@ -1,5 +1,5 @@
 //! What stands round the threads in the Crew's sidebar: one line for what waits on you with the other
-//! bunnies, and the archive.
+//! bunnies, those at rest, and the archive.
 
 use super::crew::{ago, art, leaf, Bunny, CHIEF, PIXEL};
 use super::*;
@@ -9,6 +9,9 @@ use std::time::Instant;
 const HOUR: u64 = 3_600_000;
 /// How long a question or a failure you have seen stays in Now.
 const WAITS: u64 = 72 * HOUR;
+/// Faces in the resting row.
+const REST: f32 = 26.0;
+
 pub(super) const AMBER: u32 = 0xffb347;
 pub(super) const RED: u32 = 0xff6b6b;
 pub(super) const BLUE: u32 = 0x7aa5ff;
@@ -56,7 +59,7 @@ impl Now {
     }
 }
 
-/// Nothing going on there and a day since the last word: it rests at the end of the rail, faded. The chief never does.
+/// Nothing going on there and a day since the last word: it rests under the list. The chief never does.
 pub(super) fn resting(k: &Bunny, on: bool, now: u64) -> bool {
     !on && k.key != CHIEF && k.chats.iter().all(|t| Now::of(t, now).is_none() && now.saturating_sub(t.updated) > 24 * HOUR)
 }
@@ -101,6 +104,42 @@ impl Cauldron {
                 Some((t.id.clone(), live.unwrap_or_else(|| if m.text.is_empty() { "Thinking".into() } else { "Writing".into() })))
             })
             .collect();
+    }
+
+    /// A bunny's face alone: a rest on it shows its chats, a click opens its newest.
+    fn crew_dot_face(&self, group: &'static str, i: usize, k: &Bunny, size: f32, on: bool, now: u64, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+        let (face, _) = self.crew_mood(i, k, on, 8., now);
+        let state = k.chats.iter().filter_map(|t| Now::of(t, now)).min();
+        let spot = format!("{group}:{}", k.key);
+        let shown = self.crew.peek.as_deref() == Some(spot.as_str());
+        let (over, go) = (spot.clone(), (k.key.clone(), k.chats.first().map(|t| t.id.clone()), k.folder.clone()));
+        div()
+            .id((group, i))
+            .relative()
+            .size(px(size))
+            .flex_none()
+            .cursor_pointer()
+            .aria_label(k.name.clone())
+            .aria_selected(on)
+            .child(
+                div()
+                    .size_full()
+                    .overflow_hidden()
+                    .rounded_full()
+                    .bg(ca(pal.fg, if on { 0.16 } else { 0.05 }))
+                    .hover(|d| d.bg(ca(pal.fg, 0.2)))
+                    .child(img(art(k.coat, face, true)).size(px(size)).rounded_full()),
+            )
+            .when(on, |d| d.child(div().absolute().inset(px(-2.)).rounded_full().border_1().border_color(ca(pal.fg, 0.7))))
+            .children(state.map(|s| div().absolute().right(px(-2.)).bottom(px(-2.)).size(px(10.)).rounded_full().border_2().border_color(c(pal.frame)).bg(s.tone())))
+            .on_hover(cx.listener(move |this, h: &bool, _, cx| this.crew_peek(h.then(|| over.clone()), cx)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                let (key, first, folder) = go.clone();
+                this.crew_go(key, first, folder, window, cx);
+            }))
+            .when(shown, |d| d.child(self.crew_card(k, spot, now, pal, cx)))
+            .test_support()
+            .into_any_element()
     }
 
     /// Opens a bunny's newest chat, or a new one with it.
@@ -182,19 +221,29 @@ impl Cauldron {
         Some(list.test_support().into_any_element())
     }
 
-    /// The archive, over the foot of the list while it is open.
+    /// Under the list: the bunnies at rest, then the archive, which opens upward in place.
     #[inline(never)]
-    pub(super) fn crew_away(&self, tall: bool, pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.archive_open {
-            return None;
-        }
+    pub(super) fn crew_rest(&self, tall: bool, here: Option<&str>, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let (fg2, fg3) = (c(pal.fg2), c(pal.fg3));
         let now = backspace_core::chat::now_ms();
+        let bunnies = self.bunnies();
+        let rest: Vec<(usize, &Bunny)> = bunnies.iter().enumerate().filter(|(_, k)| resting(k, here == Some(k.key.as_str()), now)).collect();
         let mut away: Vec<&ThreadInfo> = match &self.threads {
             Threads::Ready(v) => v.iter().filter(|t| t.archived).collect(),
             _ => Vec::new(),
         };
         away.sort_by_key(|t| std::cmp::Reverse(t.updated));
+        let label = |s: &'static str, n: usize| div().flex().items_center().gap(px(8.)).font_family(PIXEL).text_size(px(12.)).text_color(fg2).child(s).child(div().text_color(fg3).child(n.to_string()));
+        let mut foot = div().flex_none().flex().flex_col();
+        if !rest.is_empty() {
+            let mut faces = div().id("crew-resting").flex_1().min_w_0().flex().gap(px(6.)).when(tall, |d| d.flex_wrap());
+            for (i, k) in &rest {
+                faces = faces.child(div().opacity(0.6).hover(|d| d.opacity(1.)).child(self.crew_dot_face("rest", *i, k, REST, false, now, pal, cx)));
+            }
+            foot = foot.child(div().flex().items_center().gap(px(12.)).px(px(6.)).pt(px(7.)).pb(px(7.)).border_t_1().border_color(ca(pal.fg, 0.06)).child(label("RESTING", rest.len())).child(faces.test_support()));
+        }
+        let open = self.archive_open && !away.is_empty();
+        if open {
             let mut list = div().id("crew-archive-list").max_h(px(if tall { 236. } else { 118. })).overflow_y_scroll().flex().flex_col().pb(px(4.));
             for (n, t) in away.iter().enumerate() {
                 let on = self.open.as_deref() == Some(t.id.as_str());
@@ -251,15 +300,34 @@ impl Cauldron {
                         .test_support(),
                 );
             }
-            Some(
-                div()
-                    .flex_none()
-                    .border_t_1()
-                    .border_color(ca(pal.fg, 0.06))
-                    .child(div().px(px(9.)).pt(px(10.)).pb(px(6.)).flex().gap(px(8.)).font_family(PIXEL).text_size(px(12.5)).text_color(fg3).child("ARCHIVED").child(away.len().to_string()))
-                    .child(list.test_support())
-                    .into_any_element(),
-            )
+            foot = foot.child(div().border_t_1().border_color(ca(pal.fg, 0.06)).pt(px(4.)).child(list.test_support()));
+        }
+        foot.child(
+            div()
+                .id("crew-archive")
+                .h(px(34.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .px(px(6.))
+                .border_t_1()
+                .border_color(ca(pal.fg, 0.06))
+                .cursor_pointer()
+                .when(away.is_empty(), |d| d.opacity(0.5).cursor_default())
+                .hover(|d| d.bg(ca(pal.fg, 0.03)))
+                .aria_label("Archived")
+                .aria_expanded(open)
+                .child(glyph("archive", 14., fg3))
+                .child(label("ARCHIVED", away.len()))
+                .child(div().flex_1())
+                .child(glyph(if open { "chevron-down" } else { "chevron-right" }, 13., fg3))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.archive_open = !this.archive_open;
+                    cx.notify();
+                }))
+                .test_support(),
+        )
+        .into_any_element()
     }
 }
 

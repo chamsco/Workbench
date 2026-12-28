@@ -37,7 +37,7 @@ impl Cauldron {
                 this.new_thread(window, cx);
             })).test_support())
             .child(rule())
-            .child(self.crew_rail_list(false, pal, cx))
+            .child(self.crew_rail_list(pal, cx))
             .children(self.update_mark(pal, cx))
             .child(self.usage_button(pal, cx).test_support())
             .child(self.tipped("rail-settings", btn("rail-settings", "settings", "Settings"), "Settings", Side::Right, pal, cx).on_click(cx.listener(|this, _, _, cx| {
@@ -98,10 +98,10 @@ impl Cauldron {
         nav.into_any_element()
     }
 
-    /// The bunnies' faces, the chief first and those at rest last. `full` has the open one's threads
-    /// beside it; folded, they are dots under its face.
+    /// The bunnies' faces, the chief first and those at rest last. The open
+    /// one's threads are dots under its face.
     #[inline(never)]
-    pub(super) fn crew_rail_list(&self, full: bool, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn crew_rail_list(&self, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let now = backspace_core::chat::now_ms();
         let hiring = self.crew_hiring();
         let here = self.bunny_now().map(|k| k.key).filter(|_| !hiring);
@@ -119,7 +119,7 @@ impl Cauldron {
             // It opens where you are waited for, else on its main thread.
             let first = asks.clone().or_else(|| Self::main_first(&k.chats).first().map(|t| t.id.clone()));
             let (key, over, folder, waits) = (k.key.clone(), format!("rail:{}", k.key), k.folder.clone(), asks.is_some());
-            let asks = asks.filter(|_| full && !on);
+            let asks = asks.filter(|_| !on);
             let shown = self.crew.peek.as_deref() == Some(over.as_str());
             let face = div()
                     .id(("rail-bunny", i))
@@ -154,8 +154,7 @@ impl Cauldron {
                     .on_hover(cx.listener(move |this, h: &bool, window, cx| match &asks {
                         // A question is answered right there.
                         Some(id) => this.ask_hover(id.clone(), *h, window, cx),
-                        // Its threads are beside it already.
-                        None => this.crew_peek((*h && !(full && on)).then(|| over.clone()), cx),
+                        None => this.crew_peek(h.then(|| over.clone()), cx),
                     }))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.crew_go(key.clone(), first.clone(), folder.clone(), window, cx);
@@ -166,7 +165,7 @@ impl Cauldron {
             if k.key == CHIEF {
                 list = list.child(div().w(px(22.)).h(px(1.)).flex_none().my(px(3.)).bg(ca(pal.fg, 0.1)));
             }
-            if full || !on || k.chats.len() < 2 {
+            if !on || k.chats.len() < 2 {
                 continue;
             }
             // The open bunny's chats, the main one first. More than fit are in its card.
@@ -295,7 +294,8 @@ impl Cauldron {
         } else if k.chats.len() > DOTS {
             card = card.child(div().px(px(8.)).pb(px(5.)).pt(px(2.)).text_size(px(12.)).text_color(fg3).child(format!("{} more", k.chats.len() - DOTS)));
         }
-        let at = div().absolute().left(px(FACE + 10.0)).top(px(-6.));
-        at.child(deferred(gpui::anchored().anchor(gpui::Anchor::TopLeft).snap_to_window_with_margin(px(8.)).child(card.test_support())).with_priority(4)).into_any_element()
+        // Beside a face on the rail, over one at rest.
+        let (at, corner) = if spot.starts_with("rest:") { (div().absolute().left(px(-6.)).top(px(-8.)), gpui::Anchor::BottomLeft) } else { (div().absolute().left(px(FACE + 10.0)).top(px(-6.)), gpui::Anchor::TopLeft) };
+        at.child(deferred(gpui::anchored().anchor(corner).snap_to_window_with_margin(px(8.)).child(card.test_support())).with_priority(4)).into_any_element()
     }
 }

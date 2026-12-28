@@ -19,7 +19,7 @@ pub(crate) const PIXEL: &str = "Silkscreen";
 pub(super) const TOP: f32 = 40.0;
 /// The sidebar's width in this look, and the least that holds its toolbar.
 pub(super) const SIDE_W: f32 = 324.0;
-pub(super) const SIDE_MIN: f32 = 300.0;
+pub(super) const SIDE_MIN: f32 = 316.0;
 /// The big bunny's square, and the room under it the transcript's last reply keeps.
 /// The frame showing right of the card and under it, and the card's corners.
 const INSET: f32 = 8.0;
@@ -212,8 +212,6 @@ pub(crate) struct Crew {
     /// What each working chat is doing, and when that was read.
     pub(super) doing: HashMap<String, String>,
     pub(super) read_at: Option<Instant>,
-    /// Now shows every row.
-    pub(super) now_all: bool,
     /// The page menu that is open (pagekit.rs).
     pub(super) pop: Option<&'static str>,
     /// The Usage page (spend.rs).
@@ -636,7 +634,11 @@ impl Cauldron {
     pub(super) fn crew_bar(&mut self, side: Rect, lights: bool, now: Instant, still: bool, pal: &'static Palette, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let nav = self.crew_nav(if lights { 88.0 } else { 8.0 }, now, still, pal, window, cx);
         let mut v = vec![nav];
-        // Beside the Mac's lights there is no room for them.
+        // Search is a circle at the left of the arrows (Charles, 28 Dec), or in their place beside the
+        // Mac's lights, where there is no room for them.
+        let find = round("crew-search", "search", "Search chats", pal).size(px(28.)).bg(ca(pal.fg, 0.05)).border_1().border_color(ca(pal.fg, 0.07));
+        let find = self.tipped("crew-search", find, "Search chats", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| this.open_spotlight(window, cx))).test_support();
+        v.push(div().absolute().top(px(6.)).left(px(side.right() - if lights { 66.0 } else { 126.0 })).child(find).into_any_element());
         if !lights {
             v.push(self.crew_steps(side.right(), pal, cx));
         }

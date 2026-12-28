@@ -1,21 +1,22 @@
-//! The Crew's sidebar (Charles, 28 Dec: "a perfect mix of our work and having less information"): one
-//! list of names. A thing is said once and in one line; only what waits on you, or is at work, has a
-//! mark; and only the project you are in shows its threads, nested as they were started.
+//! The Crew's sidebar (Charles, 28 Dec: "a perfect mix of our work and having less information"):
+//! what waits on you, the projects as cards, the open one with its threads nested as they were
+//! started, the single threads, and at the bottom those at rest and the archive.
 
-use super::crew::{art, dress_past, round, Bunny, CHIEF, PIXEL};
+use super::crew::{ago, art, dress_past, round, Bunny, CHIEF, PIXEL};
 use super::crewside::{resting, said, Now, AMBER, BLUE, RED};
 use super::*;
 use gpui_kit::prelude::FluentBuilder;
 use std::collections::HashSet;
 
+/// How far each card under a closed bunny shows.
+const PEEK: f32 = 5.0;
 /// Rows a tree shows before "Show all", not counting those that need no hiding.
 const ROWS: usize = 6;
-/// Projects and single threads shown before "n more".
-const PROJECTS: usize = 5;
-const SINGLE: usize = 3;
+/// The same, of the single threads.
+const SINGLE: usize = 4;
 /// One level in.
 const STEP: f32 = 18.0;
-const ROW_H: f32 = 31.0;
+const ROW_H: f32 = 29.0;
 
 /// `chats` as they were started: each with its depth, right under the one that opened it. `first`
 /// leads, then the newest; what a thread opened keeps its order. One whose parent is gone stands on
@@ -43,16 +44,10 @@ pub(super) fn tree<'a>(chats: &[&'a ThreadInfo], first: Option<&str>) -> Vec<(us
     out
 }
 
-/// A tree without its first thread, whose row is the bunny's own: what that opened moves up a level.
-fn under<'a>(rows: &[(usize, &'a ThreadInfo)]) -> Vec<(usize, &'a ThreadInfo)> {
-    let own = rows.iter().skip(1).position(|r| r.0 == 0).map_or(rows.len(), |n| n + 1);
-    rows.iter().enumerate().skip(1).map(|(i, r)| (if i < own { r.0 - 1 } else { r.0 }, r.1)).collect()
-}
-
 /// The rows of a long tree worth keeping: what is open or going on, then the newest, each with
 /// what it hangs from.
-fn brief<'a>(rows: &[(usize, &'a ThreadInfo)], open: Option<&str>, now: u64) -> Vec<(usize, &'a ThreadInfo)> {
-    if rows.len() <= ROWS + 1 {
+fn brief<'a>(rows: &[(usize, &'a ThreadInfo)], most: usize, open: Option<&str>, now: u64) -> Vec<(usize, &'a ThreadInfo)> {
+    if rows.len() <= most + 1 {
         return rows.to_vec();
     }
     let mut keep = vec![false; rows.len()];
@@ -74,7 +69,7 @@ fn brief<'a>(rows: &[(usize, &'a ThreadInfo)], open: Option<&str>, now: u64) -> 
     let mut newest: Vec<usize> = (0..rows.len()).collect();
     newest.sort_by_key(|&i| std::cmp::Reverse(rows[i].1.updated));
     for i in newest {
-        if keep.iter().filter(|k| **k).count() >= ROWS {
+        if keep.iter().filter(|k| **k).count() >= most {
             break;
         }
         mark(i, &mut keep);
@@ -122,46 +117,44 @@ impl Cauldron {
         }
         list = list.children(self.crew_now(here.as_deref().unwrap_or(""), pal, cx));
         let mut row = 0usize;
-        let branch = |rows: AnyElement| div().flex_none().pl(px(13.)).pb(px(4.)).child(rows);
 
-        // The chief: its main thread with what that opened. Its other chats are the single threads.
-        let mut single: Vec<&ThreadInfo> = Vec::new();
+        // The single threads are the chief's, the main chat always first, with what it opened.
+        let mut single: Vec<(usize, &ThreadInfo)> = Vec::new();
         if let Some(k) = bunnies.iter().find(|k| k.key == CHIEF) {
             let main = Self::main_first(&k.chats).first().map(|t| t.id.clone());
-            let all = tree(&k.chats, main.as_deref());
-            let cut = all.iter().skip(1).position(|r| r.0 == 0).map_or(all.len(), |n| n + 1);
-            let (own, rest) = all.split_at(cut);
-            single = rest.iter().map(|r| r.1).collect();
-            let lit = own.iter().any(|r| self.open.as_deref() == Some(r.1.id.as_str()));
-            list = list.child(self.bunny_row(0, k, lit, now, pal, cx));
-            if lit && own.len() > 1 {
-                list = list.child(branch(self.tree_rows(&under(own), &k.key, k.coat, &mut row, now, pal, cx)));
-            }
+            single = tree(&k.chats, main.as_deref());
         }
 
         let add = self.tipped("crew-hire", round("crew-hire", "plus", "New project", pal), "New project", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| this.crew_hire(window, cx)));
         list = list.child(self.shelf("PROJECTS", add, pal));
-        let mut projects: Vec<(usize, &Bunny)> = bunnies.iter().enumerate().filter(|(_, k)| k.key.starts_with("dir:")).collect();
-        projects.sort_by_key(|(_, k)| resting(k, on(k), now));
+        let projects: Vec<(usize, &Bunny)> = bunnies.iter().enumerate().filter(|(_, k)| k.key.starts_with("dir:")).collect();
         if projects.is_empty() && matches!(self.threads, Threads::Ready(_)) {
             list = list.child(hint("Work that takes several threads. It gets a folder and a bunny.".into()));
         }
         let whole = self.crew.all.contains("projects");
-        let n = projects.len();
-        let mut hidden = 0;
-        for (at, (i, k)) in projects.into_iter().enumerate() {
-            // Those at rest wait under "more", as do the oldest of many. The open one never does.
-            if !whole && !on(k) && (at >= PROJECTS || resting(k, false, now)) {
+        // As many closed ones as leave the single threads in view: the window less all that is fixed,
+        // what waits on you, and the open project.
+        let open_h = projects.iter().find(|(_, k)| on(k)).map_or(0.0, |(_, k)| if self.crew.folded.contains(&k.key) { 60.0 } else { 64.0 + ROW_H * k.chats.len().min(ROWS + 1) as f32 });
+        let waits_h = bunnies.iter().filter(|k| !on(k)).flat_map(|k| &k.chats).filter(|t| matches!(Now::of(t, now), Some(Now::Asks | Now::Failed))).count().min(4) as f32 * 34.0;
+        let room = (((h - 430.0 - open_h - waits_h) / 62.0).floor().clamp(2.0, 7.0)) as usize;
+        let (mut hidden, mut closed) = (0, 0);
+        for (i, k) in projects {
+            // Those at rest are at the bottom, unless one is the open one.
+            if resting(k, on(k), now) {
+                continue;
+            }
+            closed += !on(k) as usize;
+            if !whole && !on(k) && closed > room {
                 hidden += 1;
                 continue;
             }
-            list = list.child(self.bunny_row(i, k, on(k), now, pal, cx));
-            if on(k) && k.chats.len() > 1 {
+            list = list.child(div().flex_none().pb(px(4.)).child(self.bunny_card(i, k, on(k), now, pal, cx)));
+            if on(k) && !self.crew.folded.contains(&k.key) && !k.chats.is_empty() {
                 let main = Self::main_first(&k.chats).first().map(|t| t.id.clone());
-                list = list.child(branch(self.tree_rows(&under(&tree(&k.chats, main.as_deref())), &k.key, k.coat, &mut row, now, pal, cx)));
+                list = list.child(self.tree_rows(&tree(&k.chats, main.as_deref()), &k.key, ROWS, k.coat, &mut row, now, pal, cx));
             }
         }
-        if hidden > 0 || whole && n > PROJECTS {
+        if hidden > 0 || whole && closed > room {
             list = list.child(self.more_row("projects-more", if whole { "Show fewer".into() } else { format!("{hidden} more") }, whole, "projects", pal, cx));
         }
 
@@ -170,62 +163,13 @@ impl Cauldron {
             this.new_thread(window, cx);
         }));
         list = list.child(self.shelf("THREADS", add, pal));
-        single.sort_by_key(|t| std::cmp::Reverse(t.updated));
-        let whole = self.crew.all.contains("single");
-        let open = single.iter().position(|t| self.open.as_deref() == Some(t.id.as_str()));
-        let shown: Vec<(usize, &ThreadInfo)> = single.iter().enumerate().filter(|(i, _)| whole || *i < SINGLE || open == Some(*i)).map(|(_, t)| (0, *t)).collect();
         if single.is_empty() && matches!(self.threads, Threads::Ready(_)) {
             list = list.child(hint("One question or one job, with no project.".into()));
         } else {
-            list = list.child(self.tree_rows(&shown, "single-rows", 0, &mut row, now, pal, cx));
-        }
-        if shown.len() < single.len() || whole && single.len() > SINGLE {
-            list = list.child(self.more_row("single-more", if whole { "Show fewer".into() } else { format!("{} more", single.len() - shown.len()) }, whole, "single", pal, cx));
+            list = list.child(self.tree_rows(&single, "single", SINGLE, 0, &mut row, now, pal, cx));
         }
 
-        let find = div()
-            .id("crew-search")
-            .h(px(32.))
-            .mt(px(4.))
-            .mb(px(8.))
-            .flex_none()
-            .px(px(11.))
-            .flex()
-            .items_center()
-            .gap(px(9.))
-            .rounded(px(10.))
-            .bg(ca(pal.fg, 0.04))
-            .hover(|d| d.bg(ca(pal.fg, 0.07)))
-            .cursor_pointer()
-            .text_size(px(13.))
-            .text_color(fg3)
-            .aria_label("Search chats")
-            .child(glyph("search", 13., fg3))
-            .child("Search")
-            .on_click(cx.listener(|this, _, window, cx| this.open_spotlight(window, cx)))
-            .test_support();
-        let away = div()
-            .id("crew-archive")
-            .h(px(32.))
-            .flex_none()
-            .px(px(10.))
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .rounded(px(9.))
-            .cursor_pointer()
-            .hover(|d| d.bg(ca(pal.fg, 0.04)))
-            .text_size(px(12.5))
-            .text_color(fg3)
-            .aria_expanded(self.archive_open)
-            .child(glyph("archive", 13., fg3))
-            .child("Archived")
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.archive_open = !this.archive_open;
-                cx.notify();
-            }))
-            .test_support();
-        div().flex_1().min_h_0().flex().flex_col().child(find).child(list.test_support()).children(self.crew_away(h >= 700.0, pal, cx)).child(away).into_any_element()
+        div().flex_1().min_h_0().flex().flex_col().pt(px(4.)).child(list.test_support()).child(self.crew_rest(h >= 700.0, here.as_deref(), pal, cx)).into_any_element()
     }
 
     /// A shelf's name and its +.
@@ -233,57 +177,115 @@ impl Cauldron {
         div().h(px(30.)).mt(px(14.)).flex_none().flex().items_center().pl(px(9.)).pr(px(2.)).font_family(PIXEL).text_size(px(12.5)).text_color(c(pal.fg3)).child(div().flex_1().child(name)).child(add.test_support()).into_any_element()
     }
 
-    /// A bunny in one line, which is its main thread's too: its face, its name, and a dot while
-    /// something there is at work. What waits on you is said above the list, or, in the open one, here
-    /// and among its threads.
-    fn bunny_row(&self, i: usize, k: &Bunny, on: bool, now: u64, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
-        let (face, _) = self.crew_mood(i, k, on, 8., now);
-        let main = Self::main_first(&k.chats).first().copied();
-        let open = on && main.is_some_and(|t| self.open.as_deref() == Some(t.id.as_str()));
-        let word = main.filter(|_| on).and_then(|t| match Now::of(t, now)? {
-            Now::Asks => Some(("asks", said(AMBER, pal))),
-            Now::Failed => Some(("failed", said(RED, pal))),
-            Now::Working => Some(("working", said(BLUE, pal))),
-            Now::Finished => None,
-        });
-        let works = !on && k.chats.iter().any(|t| Now::of(t, now) == Some(Now::Working));
-        let first = main.map(|t| t.id.clone());
-        let (key, folder, newest) = (k.key.clone(), k.folder.clone(), k.chats.first().copied());
-        div()
+    /// One bunny's card. Closed with more threads than one, it is the top of a stack: their cards'
+    /// edges peek out under it, each fainter than the last (Charles, 27 Dec).
+    #[inline(never)]
+    fn bunny_card(&self, i: usize, k: &Bunny, on: bool, now: u64, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+        let (fg, fg3) = (c(pal.fg), c(pal.fg3));
+        let (face, state) = self.crew_mood(i, k, on, 16., now);
+        let unread = k.chats.iter().any(|t| t.unread);
+        let newest = k.chats.first().copied();
+        let find = |s: Now| k.chats.iter().filter(move |t| Now::of(t, now) == Some(s)).copied().collect::<Vec<_>>();
+        let (asks, works) = (find(Now::Asks), find(Now::Working));
+        let folded = self.crew.folded.contains(&k.key);
+        let says = match (&asks[..], &works[..]) {
+            ([t, ..], _) => format!("{} asks you", t.title),
+            (_, [t]) if !on || k.chats.len() == 1 => format!("{} is working", t.title),
+            (_, [_, ..]) => format!("{} threads, {} working", k.chats.len(), works.len()),
+            _ if on && k.chats.len() > 1 => format!("{} threads", k.chats.len()),
+            _ => newest.map_or_else(|| "Nothing yet. Say hello.".to_string(), |t| if t.preview.trim().is_empty() { t.title.clone() } else { t.preview.lines().find(|l| !l.trim().is_empty()).unwrap_or("").to_string() }),
+        };
+        let asks = asks.first().map(|t| t.id.clone());
+        let (key, folder) = (k.key.clone(), k.folder.clone());
+        // It opens where you are waited for, else on its main thread.
+        let first = asks.clone().or_else(|| Self::main_first(&k.chats).first().map(|t| t.id.clone()));
+        let under = if on && !folded { 0 } else { k.chats.len().saturating_sub(1).min(2) };
+        let tone = |a: f32| super::thread::mix(pal.frame, pal.fg, a);
+        // Closed ones are lower, so more of them and of the threads under them fit.
+        let tall = if on || k.key == CHIEF { 56.0 } else { 48.0 };
+        let edge = |n: usize| {
+            let (inset, rim, a) = [(9.0, 0.24, 0.15), (19.0, 0.15, 0.09)][n];
+            div()
+                .absolute()
+                .left(px(inset))
+                .right(px(inset))
+                .top(px(20.))
+                .h(px(tall - 20.0 + PEEK * (n + 1) as f32))
+                .rounded_b(px(12.))
+                .border_1()
+                .border_color(tone(rim))
+                .bg(linear_gradient(180., linear_color_stop(tone(a), 0.6), linear_color_stop(tone(a * 0.3), 1.)))
+        };
+        let card = div()
             .id(("bunny", i))
-            .h(px(36.))
+            .h(px(tall))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(10.))
-            .pl(px(7.))
-            .pr(px(11.))
-            .rounded(px(10.))
-            .hover(|d| d.bg(ca(pal.fg, 0.05)))
-            .when(open, |d| d.bg(ca(pal.fg, 0.1)))
+            .gap(px(11.))
+            .pr(px(12.))
+            .rounded(px(13.))
+            .border_1()
+            .border_color(if under > 0 { tone(0.12) } else if on { ca(pal.fg, 0.07) } else { gpui_kit::transparent_black() })
+            .when(under > 0, |d| d.bg(linear_gradient(180., linear_color_stop(tone(0.035), 0.), linear_color_stop(tone(0.07), 1.))))
+            .when(on, |d| d.bg(linear_gradient(90., linear_color_stop(ca(pal.fg, 0.02), 0.), linear_color_stop(ca(pal.fg, 0.05), 1.))))
+            .when(!on, |d| d.hover(|d| d.bg(if under > 0 { tone(0.09) } else { ca(pal.fg, 0.035) })))
+            .overflow_hidden()
             .cursor_pointer()
-            .text_size(px(14.))
-            .text_color(if on { c(pal.fg) } else { c(pal.fg2) })
-            .aria_label(if works { format!("{}, working", k.name) } else { k.name.clone() })
+            .aria_label(format!("{}, {says}", k.name))
             .aria_selected(on)
-            .child(img(art(k.coat, face, true)).size(px(26.)).flex_none().rounded(px(7.)))
-            .child(div().flex_1().min_w_0().truncate().when(on, |d| d.font_weight(FontWeight::MEDIUM)).child(k.name.clone()))
-            .children(word.map(|(w, tone)| div().flex_none().text_size(px(12.)).text_color(tone).child(w)))
-            .when(works, |d| d.child(div().size(px(7.)).flex_none().rounded_full().bg(said(BLUE, pal))))
+            .child(img(art(k.coat, face, true)).size(px(tall)).flex_none().rounded_tl(px(12.)).rounded_bl(px(12.)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(div().min_w_0().truncate().font_family(PIXEL).text_size(px(14.)).line_height(px(18.)).text_color(if on { fg } else { c(pal.fg2) }).child(k.name.to_uppercase()))
+                            .children(state)
+                            .child(div().ml_auto().flex_none().text_size(px(12.5)).text_color(fg3).child(newest.map_or_else(String::new, |t| ago(t.updated, now)))),
+                    )
+                    .child(div().truncate().text_size(px(13.)).line_height(px(18.)).text_color(if asks.is_some() { said(AMBER, pal) } else if on || unread { fg } else { fg3 }).child(says)),
+            )
+            .when_some(asks, |d, id| d.on_hover(cx.listener(move |this, h: &bool, window, cx| this.ask_hover(id.clone(), *h, window, cx))))
             .when_some(newest, |d, t| d.on_drag(super::sidechat::ChatDrag::new(t), super::sidechat::drag_chip(k.coat, pal, cx)))
-            .on_click(cx.listener(move |this, _, window, cx| this.crew_go(key.clone(), first.clone(), folder.clone(), window, cx)))
-            .test_support()
-            .into_any_element()
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.settings = None;
+                let paged = this.paged();
+                this.usage_page = false;
+                this.section = 0;
+                if on && this.open.is_some() && !paged {
+                    if !this.crew.folded.remove(&key) {
+                        this.crew.folded.insert(key.clone());
+                    }
+                } else if let Some(id) = first.clone() {
+                    this.crew.folded.remove(&key);
+                    this.open_thread(id);
+                } else {
+                    this.crew.cur = Some(key.clone());
+                    this.start.folder = folder.clone();
+                    this.crew_new_chat(window, cx);
+                }
+                cx.notify();
+            }))
+            .test_support();
+        div().relative().flex_none().pb(px(PEEK * under as f32)).children((0..under).rev().map(edge)).child(card).into_any_element()
     }
 
     /// Threads under one another as they were started, joined by lines. `row` numbers them down the
     /// whole sidebar.
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
-    fn tree_rows(&self, all: &[(usize, &ThreadInfo)], key: &str, coat: usize, row: &mut usize, now: u64, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn tree_rows(&self, all: &[(usize, &ThreadInfo)], key: &str, most: usize, coat: usize, row: &mut usize, now: u64, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
         let (fg, fg3) = (c(pal.fg), c(pal.fg3));
         let whole = self.crew.all.contains(key);
-        let rows = if whole { all.to_vec() } else { brief(all, self.open.as_deref(), now) };
+        let rows = if whole { all.to_vec() } else { brief(all, most, self.open.as_deref(), now) };
         let line = ca(pal.fg, 0.17);
         let mut col = div().flex().flex_col().flex_none().pb(px(3.));
         for (i, &(depth, t)) in rows.iter().enumerate() {
@@ -307,8 +309,7 @@ impl Cauldron {
                 Some(Now::Asks) => ("asks".to_string(), said(AMBER, pal)),
                 Some(Now::Failed) => ("failed".to_string(), said(RED, pal)),
                 Some(Now::Working) => ("working".to_string(), said(BLUE, pal)),
-                // A quiet one says nothing: its name is enough.
-                _ => (String::new(), fg3),
+                _ => (ago(t.updated, now), fg3),
             };
             let dot = state.map_or(ca(pal.fg, 0.22), Now::tone);
             col = col.child(
@@ -331,7 +332,7 @@ impl Cauldron {
                         .cursor_pointer()
                         .text_size(px(13.))
                         .text_color(if open || state.is_some() { fg } else { c(pal.fg2) })
-                        .aria_label(if word.is_empty() { t.title.clone() } else { format!("{}, {word}", t.title) })
+                        .aria_label(format!("{}, {word}", t.title))
                         .aria_selected(open)
                         .child(div().size(px(7.)).flex_none().rounded_full().bg(dot))
                         .child(div().flex_1().min_w_0().truncate().child(t.title.clone()))
@@ -350,7 +351,7 @@ impl Cauldron {
             );
             *row += 1;
         }
-        if whole && all.len() > ROWS + 1 || rows.len() < all.len() {
+        if whole && all.len() > most + 1 || rows.len() < all.len() {
             col = col.child(self.more_row(("bunny-all", *row), if whole { "Show fewer".into() } else { format!("Show all {}", all.len()) }, whole, key, pal, cx));
         }
         col.into_any_element()
