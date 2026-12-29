@@ -93,7 +93,7 @@ export function bunny(name,mood,close){const k={...COATS[name]};k.lid=mix(k.fur[
   if(k.ears==='lop'){for(const q of[g,gi])bend(q,.3,2.25,.62)}
   else if(k.ears==='bent'&&s>0||mood==='curious'&&s>0){for(const q of[g,gi])bend(q,.72,1.75,.3)}
   const o=mesh(planar(g),paint(earTop,mix(k.fur[0],k.fur[1],.35)));const i=mesh(planar(gi),paint(k.ear,mix(k.ear,k.fur[1],.35)));i.position.set(0,.1,.075);i.castShadow=false;
-  E.add(o,i);E.scale.x=s;E.position.set(s*(k.ears==='lop'?.6:.44),k.ears==='lop'?.52:.62,k.ears==='lop'?.08:-.06);if(close&&k.ears!=='lop')E.scale.y=.82;E.rotation.z=-s*(k.ears==='lop'?.85-(mood==='curious'?.25:0)+lean*.3:.13+lean);E.rotation.x=-.05-lean*.25;head.add(E)}
+  E.add(o,i);E.scale.x=s;E.position.set(s*(k.ears==='lop'?.6:.44),k.ears==='lop'?.52:.62,k.ears==='lop'?.08:-.06);if(close)E.scale.set(s*(k.ears==='lop'?.84:1),k.ears==='lop'?.84:.86,1);E.rotation.z=-s*(k.ears==='lop'?.85-(mood==='curious'?.25:0)+lean*.3:.13+lean);E.rotation.x=-.05-lean*.25;head.add(E)}
  // ---- body
  const body=new T.Group();const legs=paint(k.fur[1],mix(k.fur[1],k.ink,.12));
  const torso=mesh(planar(lathe([[0,.72],[.2,.7],[.3,.5],[.38,.2],[.36,.02],[.2,-.06],[0,-.06]])),plain);body.add(torso);
@@ -130,6 +130,6 @@ window.shot=(name,mood,kind,size,o={})=>{const S=new T.Scene();const close=kind=
  if(!close&&o.ground!==false){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');const q=g.createRadialGradient(64,64,10,64,64,62);q.addColorStop(0,'rgba(20,16,40,.5)');q.addColorStop(.7,'rgba(20,16,40,.36)');q.addColorStop(1,'rgba(20,16,40,0)');g.fillStyle=q;g.fillRect(0,0,128,128);const d=new T.Mesh(new T.PlaneGeometry(1.9,1.2),new T.MeshBasicMaterial({map:new T.CanvasTexture(c),transparent:true,depthWrite:false}));d.rotation.x=-Math.PI/2;d.position.y=.005;S.add(d)}
  const C=new T.PerspectiveCamera(20,1,.1,50);
  const low=COATS[name].ears==='lop';
- if(close){const y=low?1.52:1.83,h=low?2.92:2.86;C.position.set(0,y+.5,h/2/Math.tan(Math.PI/18));C.lookAt(0,y,0)}else{const h=3.84;C.position.set(0,2.6,h/2/Math.tan(Math.PI/18));C.lookAt(0,1.79,0)}
+ if(close){const y=low?1.6:2,h=low?2.92:2.78;C.position.set(0,y+.5,h/2/Math.tan(Math.PI/18));C.lookAt(0,y,0)}else{const h=3.84;C.position.set(0,2.6,h/2/Math.tan(Math.PI/18));C.lookAt(0,1.79,0)}
  R.setPixelRatio(1);R.setSize(size,size);R.setClearColor(0,0);R.render(S,C);return R.domElement.toDataURL('image/png')};
 window.ready=true;

@@ -4,7 +4,7 @@
 //! box and its face says what it is doing. Dark, flat, pixel lettering for names.
 //!
 //! It is a look (Settings > Appearance > Look), not a second app: streams, panels, the terminal
-//! and the pages are the same ones. The bunnies are ours (`tools/crew/build.py`).
+//! and the pages are the same ones. The bunnies are ours (`tools/crew/model`).
 
 use super::*;
 use gpui_kit::prelude::FluentBuilder;
