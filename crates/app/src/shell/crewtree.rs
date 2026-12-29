@@ -1,6 +1,6 @@
 //! The Crew's sidebar (Charles, 28 Dec: "a perfect mix of our work and having less information"):
-//! the threads at work, what waits on you, the projects as a grid of bunnies, the threads of the open
-//! one nested as they were started, those at rest, the single threads, and at the foot the archive.
+//! what waits on you, the projects as a grid of bunnies (a project's threads are the tabs over the
+//! chat), those at rest, the single threads, the threads at work as cards, and at the foot the archive.
 
 use super::crew::{ago, art, dress_past, round, Bunny, CHIEF, PIXEL};
 use super::crewside::{resting, said, Now, AMBER, BLUE, RED};
@@ -130,7 +130,6 @@ impl Cauldron {
             Threads::Error(e) => list = list.child(hint(format!("Chats could not load: {e}")).text_color(c(pal.bad))),
             Threads::Ready(_) => {}
         }
-        list = list.children(self.crew_works(pal, cx));
         list = list.children(self.crew_now(here.as_deref().unwrap_or(""), pal, cx));
         let mut row = 0usize;
 
@@ -168,12 +167,6 @@ impl Cauldron {
             list = list.child(self.more_row("projects-more", if whole { "Show fewer".into() } else { format!("{hidden} more") }, whole, "projects", pal, cx));
         }
 
-        if let Some(k) = bunnies.iter().find(|k| on(k) && k.key != CHIEF) {
-            let main = Self::main_first(&k.chats).first().map(|t| t.id.clone());
-            let rows = quiet(&tree(&k.chats, main.as_deref()), now);
-            list = list.child(rule(k.name.to_uppercase(), c(pal.fg3), pal)).child(self.tree_rows(&rows, &k.key, ROWS, k.coat, &mut row, now, pal, cx));
-        }
-
         let add = self.tipped("crew-thread", round("crew-thread", "plus", "New thread", pal), "New thread", Side::Below, pal, cx).on_click(cx.listener(|this, _, window, cx| {
             this.settings = None;
             this.new_thread(window, cx);
@@ -185,6 +178,8 @@ impl Cauldron {
         } else {
             list = list.child(self.tree_rows(&single, "single", SINGLE, 0, &mut row, now, pal, cx));
         }
+
+        list = list.children(self.crew_works(pal, cx));
 
         div().flex_1().min_h_0().flex().flex_col().pt(px(4.)).child(list.test_support()).child(self.crew_rest(h >= 700.0, pal, cx)).into_any_element()
     }

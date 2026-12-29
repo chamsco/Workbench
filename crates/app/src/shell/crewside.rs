@@ -160,7 +160,7 @@ impl Cauldron {
         cx.notify();
     }
 
-    /// The threads at work, whoever has them.
+    /// The threads at work, whoever has them, a card each.
     #[inline(never)]
     pub(super) fn crew_works(&self, pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let now = backspace_core::chat::now_ms();
@@ -169,13 +169,77 @@ impl Cauldron {
         if rows.is_empty() {
             return None;
         }
-        // By age, which does not change as they write, so no row jumps under the pointer.
+        // By age, which does not change as they write, so no card jumps under the pointer.
         rows.sort_by_key(|(t, _)| t.created);
-        let mut list = div().id("crew-works").flex_none().flex().flex_col().child(super::crewtree::rule("WORKING".into(), said(BLUE, pal), pal));
+        let mut list = div().id("crew-works").flex_none().flex().flex_col().gap(px(6.)).child(super::crewtree::rule("WORKING".into(), said(BLUE, pal), pal));
         for (n, (t, k)) in rows.into_iter().enumerate() {
-            list = list.child(self.crew_line(("work", n), t, k, super::crew::Face::Work, (k.name.clone(), c(pal.fg3)), false, pal, cx));
+            let helpers = k.chats.iter().filter(|x| [&x.under, &x.side_of].into_iter().any(|p| p.as_deref() == Some(t.id.as_str()))).count();
+            list = list.child(self.work_card(n, t, k, helpers, now, pal, cx));
         }
         Some(list.test_support().into_any_element())
+    }
+
+    /// One thread at work: its bunny, whose it is and its title. One that opened others is the top of a
+    /// stack: their cards' edges peek out under it, each fainter than the last (Charles, 27 Dec).
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn work_card(&self, n: usize, t: &ThreadInfo, k: &Bunny, helpers: usize, now: u64, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+        const TALL: f32 = 48.0;
+        const PEEK: f32 = 5.0;
+        let on = self.open.as_deref() == Some(t.id.as_str());
+        let under = helpers.min(2);
+        let tone = |a: f32| super::thread::mix(pal.frame, pal.fg, a);
+        let (id, menu) = (t.id.clone(), t.id.clone());
+        let edge = |d: usize| {
+            let (inset, rim, a) = [(9.0, 0.24, 0.15), (19.0, 0.15, 0.09)][d];
+            div().absolute().left(px(inset)).right(px(inset)).top(px(20.)).h(px(TALL - 20.0 + PEEK * (d + 1) as f32)).rounded_b(px(12.)).border_1().border_color(tone(rim)).bg(tone(a * 0.6))
+        };
+        let card = div()
+            .id(("work", n))
+            .h(px(TALL))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(11.))
+            .pr(px(12.))
+            .rounded(px(13.))
+            .border_1()
+            .border_color(tone(if on { 0.22 } else { 0.12 }))
+            .bg(tone(if on { 0.1 } else { 0.045 }))
+            .when(!on, |d| d.hover(|d| d.bg(tone(0.08))))
+            .overflow_hidden()
+            .cursor_pointer()
+            .aria_label(format!("{}, {}, working", t.title, k.name))
+            .aria_selected(on)
+            .child(img(art(k.coat, super::crew::Face::Work, true)).size(px(TALL)).flex_none().rounded_tl(px(12.)).rounded_bl(px(12.)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(div().min_w_0().truncate().font_family(super::crew::PIXEL).text_size(px(13.)).line_height(px(18.)).text_color(c(pal.fg2)).child(k.name.to_uppercase()))
+                            .child(div().size(px(7.)).flex_none().rounded_full().bg(Now::Working.tone()))
+                            .child(div().ml_auto().flex_none().text_size(px(12.)).text_color(c(pal.fg3)).child(super::crew::ago(t.updated, now))),
+                    )
+                    .child(div().truncate().text_size(px(13.)).line_height(px(18.)).text_color(c(pal.fg)).child(t.title.clone())),
+            )
+            .on_drag(super::sidechat::ChatDrag::new(t), super::sidechat::drag_chip(k.coat, pal, cx))
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_stream_menu(menu.clone(), ev.position, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.settings = None;
+                this.section = 0;
+                this.open_thread(id.clone());
+                cx.notify();
+            }))
+            .test_support();
+        div().relative().flex_none().pb(px(PEEK * under as f32)).children((0..under).rev().map(edge)).child(card).into_any_element()
     }
 
     /// One thread in one line: whose it is, its title, and a word. `asks`: resting on it shows what it said.

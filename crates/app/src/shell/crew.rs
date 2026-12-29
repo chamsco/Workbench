@@ -801,8 +801,12 @@ impl Cauldron {
         if let Some((_, rest)) = shown.split_first_mut() {
             rest.sort_by_key(|t| t.created);
         }
+        // The tabs are the one place a project lists its threads, so those with no tab are behind a
+        // last button that lists them all.
+        let more = chats.len() > shown.len();
+        let taken = if more { 34.0 + 64.0 } else { 34.0 };
         let n = (shown.len() + fresh as usize).max(1);
-        let w = ((r.w - 34.0) / n as f32 - GAP).clamp(60.0, 164.0);
+        let w = ((r.w - taken) / n as f32 - GAP).clamp(60.0, 164.0);
         let pill = |id: (&'static str, usize), on: bool| {
             div()
                 .id(id)
@@ -848,6 +852,16 @@ impl Cauldron {
         }
         if fresh {
             row = row.child(pill(("tab", 99), !self.plain()).aria_label("New chat").child(glyph(if self.crew_hiring() { "folder-plus" } else { "sparkles" }, 13., fg3)).child(if self.crew_hiring() { "New project" } else { "New chat" }).test_support());
+        }
+        if more {
+            let all: Vec<super::pagekit::Choice> = chats.iter().map(|t| (t.title.chars().take(44).collect(), if t.busy { "working".into() } else { String::new() }, self.open.as_deref() == Some(t.id.as_str()))).collect();
+            row = row.child(div().occlude().flex_none().child(self.drop_pill("tabs-all", "list", chats.len().to_string(), String::new(), all, |this, i, _| {
+                let id = this.bunny_now().and_then(|k| Self::main_first(&k.chats).get(i).map(|t| t.id.clone()));
+                if let Some(id) = id {
+                    this.section = 0;
+                    this.open_thread(id);
+                }
+            }, pal, cx)));
         }
         let mut add = round("tab-add", "plus", "New chat with this bunny", pal)
             .relative()
