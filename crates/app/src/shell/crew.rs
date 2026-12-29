@@ -77,15 +77,15 @@ macro_rules! coats {
     };
     (@ $name:literal $mood:literal) => {
         (
-            include_bytes!(concat!("../../assets/crew/", $name, "-", $mood, ".png")) as &[u8],
-            include_bytes!(concat!("../../assets/crew/", $name, "-", $mood, "-face.png")) as &[u8],
+            include_bytes!(concat!("../../assets/crew/", $name, "-", $mood, ".webp")) as &[u8],
+            include_bytes!(concat!("../../assets/crew/", $name, "-", $mood, "-face.webp")) as &[u8],
         )
     };
 }
-/// By coat, then mood (`Face`'s order): the bust and the close crop.
+/// By coat, then mood (`Face`'s order): the whole bunny and the close crop.
 static ART: [[(&[u8], &[u8]); 8]; COATS] = coats!("snow", "ink", "clay", "latte", "rose", "moss", "storm", "plum");
-/// Each coat's scarf, for its name in the reply strip.
-const SCARF: [u32; 8] = [0xff7a66, 0xe8a838, 0x5fb7ff, 0x8ee08a, 0x5fd0d4, 0xd98af0, 0xff9f5a, 0xe6cd45];
+/// A colour from each coat's outfit, for its name in the reply strip.
+const SCARF: [u32; 8] = [0xff7a66, 0xe8a838, 0x5fb7ff, 0x8ee08a, 0x5fd0d4, 0xd6a071, 0xff9f5a, 0xe6cd45];
 
 pub(super) fn art(coat: usize, face: Face, close: bool) -> Arc<Image> {
     static CACHE: OnceLock<Mutex<HashMap<(usize, usize, bool), Arc<Image>>>> = OnceLock::new();
@@ -93,7 +93,7 @@ pub(super) fn art(coat: usize, face: Face, close: bool) -> Arc<Image> {
     m.entry((coat, face as usize, close))
         .or_insert_with(|| {
             let (bust, crop) = ART[coat][face as usize];
-            Arc::new(Image::from_bytes(ImageFormat::Png, if close { crop } else { bust }.to_vec()))
+            Arc::new(Image::from_bytes(ImageFormat::Webp, if close { crop } else { bust }.to_vec()))
         })
         .clone()
 }
