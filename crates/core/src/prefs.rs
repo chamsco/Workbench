@@ -126,6 +126,8 @@ pub struct Prefs {
     pub look: Option<String>,
     /// Cauldron: the looks this file's `look` was picked from. An older one moves to the bunnies once.
     pub look_v: u8,
+    /// Cauldron: which drawings the bunnies use, "low", "soft" or "pixel". None: low.
+    pub bunnies: Option<String>,
     /// Cauldron: the bunnies' look keeps your picture off the open chat.
     pub stream_bg_hidden: bool,
     /// Cauldron: Routines shows its board instead of its list.
@@ -227,6 +229,7 @@ impl Default for Prefs {
             stream_bg: None,
             stream_dim: None,
             look_v: 0,
+            bunnies: None,
             stream_bg_hidden: false,
             frost: None,
             sidebar_shade: false,

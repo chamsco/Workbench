@@ -4,12 +4,12 @@
 //! box and its face says what it is doing. Dark, flat, pixel lettering for names.
 //!
 //! It is a look (Settings > Appearance > Look), not a second app: streams, panels, the terminal
-//! and the pages are the same ones. The bunnies are ours (`tools/crew/model`).
+//! and the pages are the same ones. The bunnies are ours (`tools/crew`), in three sets to pick from.
 
 use super::*;
 use gpui_kit::prelude::FluentBuilder;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -69,31 +69,53 @@ pub(crate) enum Face {
 }
 
 macro_rules! coats {
-    ($($name:literal),*) => {
+    ($set:literal: $($name:literal),*) => {
         [$([
-            coats!(@ $name "calm"), coats!(@ $name "blink"), coats!(@ $name "happy"), coats!(@ $name "work"),
-            coats!(@ $name "talk"), coats!(@ $name "sleepy"), coats!(@ $name "oops"), coats!(@ $name "curious"),
+            coats!(@ $set $name "calm"), coats!(@ $set $name "blink"), coats!(@ $set $name "happy"), coats!(@ $set $name "work"),
+            coats!(@ $set $name "talk"), coats!(@ $set $name "sleepy"), coats!(@ $set $name "oops"), coats!(@ $set $name "curious"),
         ]),*]
     };
-    (@ $name:literal $mood:literal) => {
+    (@ $set:literal $name:literal $mood:literal) => {
         (
-            include_bytes!(concat!("../../assets/crew/", $name, "-", $mood, ".webp")) as &[u8],
-            include_bytes!(concat!("../../assets/crew/", $name, "-", $mood, "-face.webp")) as &[u8],
+            include_bytes!(concat!("../../assets/crew/", $set, "/", $name, "-", $mood, ".webp")) as &[u8],
+            include_bytes!(concat!("../../assets/crew/", $set, "/", $name, "-", $mood, "-face.webp")) as &[u8],
         )
     };
 }
-/// By coat, then mood (`Face`'s order): the whole bunny and the close crop.
-static ART: [[(&[u8], &[u8]); 8]; COATS] = coats!("snow", "ink", "clay", "latte", "rose", "moss", "storm", "plum");
+/// The drawings to pick from in Settings: the name, and what `Prefs::bunnies` holds.
+pub(super) const SETS: [(&str, &str); 3] = [("Low poly", "low"), ("Soft", "soft"), ("Pixel", "pixel")];
+/// By set, coat, then mood (`Face`'s order): the whole bunny and the close crop.
+type Set = [[(&'static [u8], &'static [u8]); 8]; COATS];
+static ART: [Set; SETS.len()] = [
+    coats!("low": "snow", "ink", "clay", "latte", "rose", "moss", "storm", "plum"),
+    coats!("soft": "snow", "ink", "clay", "latte", "rose", "moss", "storm", "plum"),
+    coats!("pixel": "snow", "ink", "clay", "latte", "rose", "moss", "storm", "plum"),
+];
+static SET: AtomicUsize = AtomicUsize::new(0);
+
+/// Draws every bunny from the set that `Prefs::bunnies` names; the first one when it names none.
+pub(super) fn set_bunnies(key: Option<&str>) {
+    SET.store(SETS.iter().position(|(_, k)| Some(*k) == key).unwrap_or(0), Ordering::Relaxed);
+}
+
+pub(super) fn bunnies() -> usize {
+    SET.load(Ordering::Relaxed)
+}
+
 /// A colour from each coat's outfit, for its name in the reply strip.
 const SCARF: [u32; 8] = [0xff7a66, 0xe8a838, 0x5fb7ff, 0x8ee08a, 0x5fd0d4, 0xd6a071, 0xff9f5a, 0xe6cd45];
 
 pub(super) fn art(coat: usize, face: Face, close: bool) -> Arc<Image> {
-    static CACHE: OnceLock<Mutex<HashMap<(usize, usize, bool), Arc<Image>>>> = OnceLock::new();
+    art_of(bunnies(), coat, face, close)
+}
+
+pub(super) fn art_of(set: usize, coat: usize, face: Face, close: bool) -> Arc<Image> {
+    static CACHE: OnceLock<Mutex<HashMap<(usize, usize, usize, bool), Arc<Image>>>> = OnceLock::new();
     let mut m = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    m.entry((coat, face as usize, close))
+    m.entry((set, coat, face as usize, close))
         .or_insert_with(|| {
-            let (bust, crop) = ART[coat][face as usize];
-            Arc::new(Image::from_bytes(ImageFormat::Webp, if close { crop } else { bust }.to_vec()))
+            let (whole, crop) = ART[set][coat][face as usize];
+            Arc::new(Image::from_bytes(ImageFormat::Webp, if close { crop } else { whole }.to_vec()))
         })
         .clone()
 }

@@ -302,6 +302,9 @@ impl Cauldron {
             );
         }
         col = col.child(row(("appearance", 9), "Look".into(), "Bunnies gives each folder a bunny, with its chats under it. Classic 2 is the look before them. Floating splits its panels into cards over the stream; + sidebar lifts the sidebar too.".into(), look_seg.test_support().into_any_element()));
+        if self.crew.on {
+            col = col.child(row(("appearance", 15), "Bunnies".into(), "Which drawings they use, everywhere in the app.".into(), bunny_sets(pal, cx)));
+        }
         // The app's main area: the rounded surface (the default) or flat on the frame (Charles, 10 Dec:
         // "what we had before ... should be the second approach ... as a theme").
         let mut seg = div().id("set-shell-look").flex().gap(px(2.)).p(px(2.)).rounded(px(radius::CONTROL)).border_1().border_color(c(pal.line_strong));
@@ -834,6 +837,46 @@ impl Cauldron {
             .test_support();
         div().flex().items_center().gap(px(6.)).child(chip).child(self.route_chip("set-side-model", subs::PickFor::Side, p.side_route.as_ref(), pal, cx))
     }
+}
+
+/// One card per set of bunnies, each with three of its faces.
+fn bunny_sets(pal: &Palette, cx: &mut Context<Cauldron>) -> AnyElement {
+    use super::crew::{art_of, bunnies, set_bunnies, Face, SETS};
+    let mut wrap = div().id("set-bunnies").flex().gap(px(6.));
+    for (i, (name, key)) in SETS.into_iter().enumerate() {
+        let on = bunnies() == i;
+        let face = |coat, f| img(art_of(i, coat, f, true)).size(px(34.)).flex_none();
+        wrap = wrap.child(
+            div()
+                .id(("bunnies-opt", i))
+                .px(px(8.))
+                .pt(px(8.))
+                .pb(px(6.))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(5.))
+                .rounded(px(radius::CONTROL))
+                .border_1()
+                .border_color(ca(pal.fg, if on { 0.7 } else { 0.1 }))
+                .cursor_pointer()
+                .when_live(on, |d| d.bg(c(pal.selected)))
+                .when_live(!on, |d| d.hover(|d| d.bg(c(pal.hover))))
+                .aria_selected(on)
+                .aria_label(name)
+                .child(div().flex().child(face(0, Face::Calm)).child(face(6, Face::Curious)).child(face(4, Face::Happy)))
+                .child(div().text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(c(if on { pal.fg } else { pal.fg2 })).child(name))
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    let mut p = Prefs::load();
+                    p.bunnies = Some(key.to_string());
+                    p.save();
+                    set_bunnies(Some(key));
+                    cx.notify();
+                }))
+                .test_support(),
+        );
+    }
+    wrap.test_support().into_any_element()
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-// The crew as small 3D models: one low-poly bunny, eight coats with an outfit each, eight moods.
+// The soft crew: one rounded bunny, eight coats with an outfit each, eight moods.
 // Everything is built here in code; render.js opens it in a browser and saves the pictures.
 import * as T from 'three';
 const V=(x,y,z)=>new T.Vector3(x,y,z);

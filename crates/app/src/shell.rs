@@ -608,6 +608,7 @@ impl Cauldron {
         }
         c.crew.bg_off = prefs.stream_bg_hidden;
         c.crew.on = prefs.look.as_deref().is_none_or(|l| l == "crew");
+        crew::set_bunnies(prefs.bunnies.as_deref());
         crew::set_on(c.crew.on);
         // The Crew stands on plain black. The painting is what an unset backdrop means, so it is not
         // told apart from one that was picked; it can still be turned on until the app closes.
