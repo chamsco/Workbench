@@ -247,13 +247,27 @@ impl Cauldron {
         Some(list.test_support().into_any_element())
     }
 
-    /// Under the list: the bunnies at rest, then the archive, which opens upward in place.
-    #[inline(never)]
-    pub(super) fn crew_rest(&self, tall: bool, here: Option<&str>, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
-        let (fg2, fg3) = (c(pal.fg2), c(pal.fg3));
+    /// The bunnies at rest, side by side in one line.
+    pub(super) fn crew_resting(&self, here: Option<&str>, pal: &'static Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let now = backspace_core::chat::now_ms();
         let bunnies = self.bunnies();
         let rest: Vec<(usize, &Bunny)> = bunnies.iter().enumerate().filter(|(_, k)| resting(k, here == Some(k.key.as_str()), now)).collect();
+        if rest.is_empty() {
+            return None;
+        }
+        let mut faces = div().id("crew-resting").flex_1().min_w_0().flex().flex_wrap().gap(px(6.));
+        for (i, k) in &rest {
+            faces = faces.child(div().opacity(0.6).hover(|d| d.opacity(1.)).child(self.crew_dot_face("rest", *i, k, REST, false, now, pal, cx)));
+        }
+        let label = div().flex_none().flex().gap(px(8.)).font_family(PIXEL).text_size(px(12.5)).text_color(c(pal.fg3)).child("RESTING").child(rest.len().to_string());
+        Some(div().flex_none().flex().items_center().gap(px(12.)).pl(px(9.)).pr(px(11.)).mt(px(14.)).child(label).child(faces.test_support()).into_any_element())
+    }
+
+    /// The archive, at the foot of the sidebar; it opens upward in place.
+    #[inline(never)]
+    pub(super) fn crew_rest(&self, tall: bool, pal: &'static Palette, cx: &mut Context<Self>) -> AnyElement {
+        let (fg2, fg3) = (c(pal.fg2), c(pal.fg3));
+        let now = backspace_core::chat::now_ms();
         let mut away: Vec<&ThreadInfo> = match &self.threads {
             Threads::Ready(v) => v.iter().filter(|t| t.archived).collect(),
             _ => Vec::new(),
@@ -261,13 +275,6 @@ impl Cauldron {
         away.sort_by_key(|t| std::cmp::Reverse(t.updated));
         let label = |s: &'static str, n: usize| div().flex().items_center().gap(px(8.)).font_family(PIXEL).text_size(px(12.)).text_color(fg2).child(s).child(div().text_color(fg3).child(n.to_string()));
         let mut foot = div().flex_none().flex().flex_col();
-        if !rest.is_empty() {
-            let mut faces = div().id("crew-resting").flex_1().min_w_0().flex().gap(px(6.)).when(tall, |d| d.flex_wrap());
-            for (i, k) in &rest {
-                faces = faces.child(div().opacity(0.6).hover(|d| d.opacity(1.)).child(self.crew_dot_face("rest", *i, k, REST, false, now, pal, cx)));
-            }
-            foot = foot.child(div().flex().items_center().gap(px(12.)).px(px(6.)).pt(px(7.)).pb(px(7.)).border_t_1().border_color(ca(pal.fg, 0.06)).child(label("RESTING", rest.len())).child(faces.test_support()));
-        }
         let open = self.archive_open && !away.is_empty();
         if open {
             let mut list = div().id("crew-archive-list").max_h(px(if tall { 236. } else { 118. })).overflow_y_scroll().flex().flex_col().pb(px(4.));
