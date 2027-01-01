@@ -242,7 +242,7 @@ export function bunny(name, mood, small) {
     const n = way.length - 1; add(E, blade(way.map(([x, y, w, d, a], i) => [x - Math.sin(a) * (i === n ? .2 : 0), y - Math.cos(a) * (i === n ? .2 : 0), w * .5, d * .4 + .001, a])), k.ear, .05).position.z = .115;
     if (!flop && !bend && ['ink', 'plum'].includes(name)) { const [, , a, b] = way, c = a.map((v, i) => v + (b[i] - v) * .32); add(E, blade([c, b].map(([x, y, w, d, t], i) => [x, y + i * .012, w * 1.07 + .004, d * 1.2 + .004, t])), dark(k.fur, .62), .05); }
     if (name === 'latte' && !bend) for (const y of [.5, .68]) add(E, blade([[0, y, .385 - (y - .34) * .2, .24, 0], [0, y + .08, .37 - (y - .34) * .2, .23, 0]]), y < .6 ? '#c8483f' : '#3f68a8', 0);
-    if ((name === 'storm' && q > 0) || (name === 'ink' && q < 0)) for (const [y, x] of [[.5, .36], [.76, .31]]) { const o = new T.Mesh(new T.TorusGeometry(.1, .028, 5, 9), paper(name === 'storm' ? '#ffd84a' : '#d9d3c4')); o.position.set(x, y, .1); o.rotation.y = .5; o.castShadow = true; E.add(o); } // rings through one ear
+    if ((name === 'storm' && q > 0) || (name === 'ink' && q < 0)) for (const [y, x] of [[.5, .28], [.76, .23]]) { const o = new T.Mesh(new T.TorusGeometry(.1, .028, 5, 9), paper(name === 'storm' ? '#ffd84a' : '#d9d3c4')); o.position.set(x, y, .1); o.rotation.y = .5; o.castShadow = true; E.add(o); } // rings through one ear
     E.scale.x = q; E.position.set(q * .56, .7, -.04); if (small) E.scale.set(q * .95, flop ? .92 : .84, 1);
     E.rotation.z = -q * (flop ? lean * .3 - (mood === 'curious' ? .22 : 0) : .14 + lean); head.add(E);
   }
