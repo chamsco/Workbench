@@ -9,6 +9,10 @@ flowerpot, latte a parcel, rose a wind-up doll, moss a toadstool, storm a rainco
 a fortune teller. Same eight coats, eight moods and file names, so the app only changes in `SCARF`
 (crew.rs). It replaces the old Low poly set, so anyone on it gets the new one; Soft and Pixel stay.
 Shots: `docs/screenshots/paper-crew/`.
+Round 2 (Charles: "different eyes", "other accessories, one with glasses"): each coat has its own eye
+kind (`eyes` in `COATS`, drawn by `STYLE`): heavy lid, huge black, beads, half shut, glossy hearts,
+rings, sharp slant, pale almond. New: round glasses (latte), square white glasses (moss), a monocle
+(plum), a plaster (clay), ear rings (ink, storm).
 
 **Session, 9 Dec 2026: panels as tabs, no rail.** Charles: the right-hand plugin rail is gone; a panel
 comes from a + or when an agent opens one. `chrome` layout has no `rail` rect (TOOLS_W stays 146).

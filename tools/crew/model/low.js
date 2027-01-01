@@ -6,16 +6,16 @@ import * as T from 'three';
 const mix = (a, b, t) => '#' + new T.Color(a).lerp(new T.Color(b), t).getHexString();
 const dark = (c, t = .2) => mix(c, '#120c1c', t), pale = (c, t = .2) => mix(c, '#ffffff', t);
 
-// pupil: the shape cut into each eye. lash: how many spikes hang under it.
+// eyes: how they are drawn (see `eye`). pupil: the shape cut into the `lid` and `gem` ones. lash: how many spikes hang under it.
 export const COATS = {
-  snow: { fur: '#ebe4d3', ear: '#b9685c', ink: '#1b1620', eye: '#ff8b3d', pupil: 'ring', ears: 'nick', cheek: 2, lash: 2 },
-  ink: { fur: '#3b3650', ear: '#7d9b86', ink: '#100d18', eye: '#b9f27c', pupil: 'slit', ears: 'up', cheek: 3, lash: 3, mask: '#d9d3c4' },
-  clay: { fur: '#cf7145', ear: '#f0c79c', ink: '#2c120c', eye: '#8fd6a0', pupil: 'seed', ears: 'short', cheek: 1, lash: 1 },
-  latte: { fur: '#cfac7d', ear: '#f1e6cf', ink: '#2b1c14', eye: '#6fb1ea', pupil: 'box', ears: 'bent', cheek: 2, lash: 1 },
-  rose: { fur: '#e09aae', ear: '#fbe3dd', ink: '#3a1226', eye: '#d23a63', pupil: 'heart', ears: 'lop', cheek: 1, lash: 3 },
-  moss: { fur: '#8aa568', ear: '#d9b98b', ink: '#18240f', eye: '#f1d75e', pupil: 'dot', ears: 'lop', cheek: 2, lash: 0 },
-  storm: { fur: '#7c8ea3', ear: '#48566a', ink: '#131a24', eye: '#ffd84a', pupil: 'bolt', ears: 'swept', cheek: 3, lash: 2 },
-  plum: { fur: '#7a58a8', ear: '#d9a3cf', ink: '#1a0d2c', eye: '#9df0ff', pupil: 'star', ears: 'up', cheek: 2, lash: 3 },
+  snow: { fur: '#ebe4d3', ear: '#b9685c', ink: '#1b1620', eye: '#ff8b3d', eyes: 'lid', pupil: 'ring', ears: 'nick', cheek: 2, lash: 2 },
+  ink: { fur: '#3b3650', ear: '#7d9b86', ink: '#100d18', eye: '#b9f27c', eyes: 'void', pupil: 'slit', ears: 'up', cheek: 3, lash: 3, mask: '#d9d3c4' },
+  clay: { fur: '#cf7145', ear: '#f0c79c', ink: '#2c120c', eye: '#8fd6a0', eyes: 'bead', pupil: 'seed', ears: 'short', cheek: 1, lash: 1 },
+  latte: { fur: '#cfac7d', ear: '#f1e6cf', ink: '#2b1c14', eye: '#6fb1ea', eyes: 'half', pupil: 'box', ears: 'bent', cheek: 2, lash: 1 },
+  rose: { fur: '#e09aae', ear: '#fbe3dd', ink: '#3a1226', eye: '#d23a63', eyes: 'gem', pupil: 'heart', ears: 'lop', cheek: 1, lash: 3 },
+  moss: { fur: '#8aa568', ear: '#d9b98b', ink: '#18240f', eye: '#f1d75e', eyes: 'swirl', pupil: 'dot', ears: 'lop', cheek: 2, lash: 0 },
+  storm: { fur: '#7c8ea3', ear: '#48566a', ink: '#131a24', eye: '#ffd84a', eyes: 'sharp', pupil: 'bolt', ears: 'swept', cheek: 3, lash: 2 },
+  plum: { fur: '#7a58a8', ear: '#d9a3cf', ink: '#1a0d2c', eye: '#9df0ff', eyes: 'moon', pupil: 'star', ears: 'up', cheek: 2, lash: 3 },
 };
 
 // ---- shapes: straight sides between a few rings, shaded mostly flat
@@ -116,8 +116,71 @@ function headPaint(name, k, mood, small) {
     const line = (q, t, c, ...p) => { const o = []; for (let i = 0; i < p.length; i += 2) o.push(...P(q, p[i], p[i + 1])); ink(W * t, c, ...o); };
     const both = fn => [-1, 1].forEach(fn), brow = (q, y, a = 0) => line(q, .8, pen, -.1, y - a, .09, y + a);
     const star = (q, c, x, y, r) => shape(q, c, x, y + r, x + r * .3, y + r * .3, x + r, y, x + r * .3, y - r * .3, x, y - r, x - r * .3, y - r * .3, x - r, y, x - r * .3, y + r * .3);
-    // open: how far the eye is open, 0 to 1. lean: the lid's tilt, outer end up.
+    const oval = (q, c, x, y, rx, ry) => { const [a, b] = P(q, x, y); g.fillStyle = c; g.beginPath(); g.ellipse(HX(a), HY(b), Math.max(0, rx * z * U), Math.max(0, ry * z * U), 0, 0, 7); g.fill(); };
+    const glint = (q, x, y, rx, ry = rx) => oval(q, '#fffdf6', q * x, y, rx, ry); // `q * x`: both eyes catch the light on the same side
+    const white = mix('#fffaf0', f, .08);
+    // open: how far the eye is open, 0 to 1. lean: the lid's tilt, outer end up. Each coat has its own kind.
+    const STYLE = {
+      // huge, black, a pale rim and lower lashes
+      void: (q, open, lean) => {
+        const ry = .09 + open * .17, cy = -ry + .04;
+        oval(q, white, 0, cy, .26, ry + .028); oval(q, k.ink, 0, cy, .232, ry);
+        line(q, 2, k.ink, -.25, cy + ry * .72 - lean * .25, 0, cy + ry + .012, .24, cy + ry * .74 + lean * .25, .33, cy + ry * .95 + lean * .25);
+        glint(q, -.09, cy + ry * .28, .055, ry * .24); glint(q, .08, cy - ry * .5, .025, ry * .12);
+        oval(q, k.eye, 0, cy - ry * .72, .11, ry * .1);
+        for (const a of [.17, .05, -.08]) shape(q, k.ink, a - .022, cy - ry * .93, a + .022, cy - ry * .9, a + .02, cy - ry - .08);
+      },
+      // two small bright beads
+      bead: (q, open, lean) => {
+        const ry = .06 + open * .1;
+        oval(q, k.ink, 0, -.11, .12, ry); glint(q, -.04, -.11 + ry * .35, .034, ry * .24);
+        if (lean > .1) line(q, 1.5, k.ink, -.18, -.01 - lean * .3, .18, -.01 + lean * .3);
+        oval(q, mix(f, '#ff5a4a', .45), .17, -.3, .08, .035);
+      },
+      // half shut: a flat lid with a half moon of colour under it
+      half: (q, open, lean) => {
+        const ry = .1 + open * .18, t = x => lean * x * .8;
+        const under = (c, rx, h) => { const p = []; for (let i = 0; i <= 12; i++) { const a = i / 12 * Math.PI, x = -Math.cos(a) * rx; p.push(x, t(x) - Math.sin(a) * h); } shape(q, c, ...p); };
+        under(white, .23, ry + .025); under(k.ink, .15, ry); under(k.eye, .085, ry * .62); glint(q, -.06, -ry * .32, .03);
+        line(q, 1.9, k.ink, -.27, t(-.27), .27, t(.27), .33, t(.27) + .05);
+      },
+      // tall and glossy, a heart inside, long upper lashes
+      gem: (q, open, lean) => {
+        const ry = .11 + open * .16, cy = -ry + .04;
+        oval(q, white, 0, cy, .2, ry + .025); oval(q, k.ink, 0, cy, .17, ry); oval(q, k.eye, 0, cy - ry * .22, .13, ry * .7);
+        const y = cy - ry * .25, m = .07; shape(q, '#ffe6ea', 0, y + m * .4, m * .5, y + m, m, y + m * .4, 0, y - m, -m, y + m * .4, -m * .5, y + m);
+        glint(q, -.07, cy + ry * .45, .055, ry * .26); glint(q, .07, cy - ry * .62, .026, ry * .12);
+        shape(q, k.ink, -.22, .005 - lean * .2, -.1, .075, .14, .08 + lean * .2, .34, .15 + lean * .3, .22, .01 + lean * .2, .02, .03);
+        for (const a of [.16, .24]) shape(q, k.ink, a, .04, a + .06, .03, a + .14, .16 + (a - .16));
+      },
+      // wide open rings, a little dazed
+      swirl: (q, open, lean) => {
+        const ry = .08 + open * .16, cy = -ry * .75;
+        for (const [c, n] of [[k.ink, 1], [k.eye, .82], [k.ink, .56], [k.eye, .38], [k.ink, .17]]) oval(q, c, 0, cy, .21 * n, ry * n);
+        glint(q, -.08, cy + ry * .4, .035, ry * .18);
+        line(q, 1.4, k.ink, -.23, cy + ry + .05 - lean * .3, .23, cy + ry + .05 + lean * .3);
+      },
+      // narrow, slanted, out for trouble
+      sharp: (q, open, lean) => {
+        const h = .07 + open * .17, up = .07 + lean * .15;
+        shape(q, white, -.24, -.06, .32, up + .05, .18, -h, -.08, -h - .015);
+        shape(q, k.eye, -.11, -.04, .17, .025, .1, -h + .012, -.05, -h);
+        shape(q, k.ink, .025, .02, .065, -h * .5, .025, -h, -.015, -h * .5);
+        line(q, 2, k.ink, -.28, -.07, .02, -.005, .36, up + .075);
+        line(q, .8, k.ink, -.09, -h - .045, .16, -h - .025);
+        glint(q, -.05, -.05, .022);
+      },
+      // pale almonds lit from inside, no white at all
+      moon: (q, open, lean) => {
+        const h = .08 + open * .19, t = x => lean * x;
+        shape(q, k.ink, -.28, -.07, -.14, .065, .08, .095, .36, .12 + t(.3), .2, -h * .75, 0, -h - .05, -.17, -h * .8);
+        shape(q, k.eye, -.21, -.07, -.11, .02, .08, .048, .22, .055 + t(.2), .15, -h * .66, 0, -h - .005, -.13, -h * .7);
+        shape(q, k.ink, .01, .05, .055, -h * .45, .01, -h, -.035, -h * .45);
+        glint(q, -.08, -h * .25, .038, h * .16);
+      },
+    };
     const eye = (q, open, lean = 0) => {
+      if (STYLE[k.eyes]) return STYLE[k.eyes](q, open, lean);
       const h = .1 + open * .24, t = x => lean * x, paperWhite = mix('#fffaf0', f, .08);
       shape(q, paperWhite, -.25, t(-.25), .25, t(.25), .23, -h * .72, .13, -h - .015, -.13, -h - .015, -.23, -h * .72);
       shape(q, k.ink, -.17, t(-.17), .19, t(.19), .175, -h * .7, .1, -h, -.08, -h, -.155, -h * .7);
@@ -179,6 +242,7 @@ export function bunny(name, mood, small) {
     const n = way.length - 1; add(E, blade(way.map(([x, y, w, d, a], i) => [x - Math.sin(a) * (i === n ? .2 : 0), y - Math.cos(a) * (i === n ? .2 : 0), w * .5, d * .4 + .001, a])), k.ear, .05).position.z = .115;
     if (!flop && !bend && ['ink', 'plum'].includes(name)) { const [, , a, b] = way, c = a.map((v, i) => v + (b[i] - v) * .32); add(E, blade([c, b].map(([x, y, w, d, t], i) => [x, y + i * .012, w * 1.07 + .004, d * 1.2 + .004, t])), dark(k.fur, .62), .05); }
     if (name === 'latte' && !bend) for (const y of [.5, .68]) add(E, blade([[0, y, .385 - (y - .34) * .2, .24, 0], [0, y + .08, .37 - (y - .34) * .2, .23, 0]]), y < .6 ? '#c8483f' : '#3f68a8', 0);
+    if ((name === 'storm' && q > 0) || (name === 'ink' && q < 0)) for (const [y, x] of [[.5, .36], [.76, .31]]) { const o = new T.Mesh(new T.TorusGeometry(.1, .028, 5, 9), paper(name === 'storm' ? '#ffd84a' : '#d9d3c4')); o.position.set(x, y, .1); o.rotation.y = .5; o.castShadow = true; E.add(o); } // rings through one ear
     E.scale.x = q; E.position.set(q * .56, .7, -.04); if (small) E.scale.set(q * .95, flop ? .92 : .84, 1);
     E.rotation.z = -q * (flop ? lean * .3 - (mood === 'curious' ? .22 : 0) : .14 + lean); head.add(E);
   }
@@ -239,6 +303,22 @@ export function bunny(name, mood, small) {
     gown(cloth('#2c1d4a', (box, line, poly, stitch) => { for (const [x, y, q] of [[56, 196, 14], [184, 206, 15], [96, 150, 9], [160, 120, 9], [214, 156, 8], [30, 140, 8]]) poly('#f0cf63', x, y - q, x + q * .3, y - q * .3, x + q, y, x + q * .3, y + q * .3, x, y + q, x - q * .3, y + q * .3, x - q, y, x - q * .3, y - q * .3); stitch('#a77fd0', 128, 0, 128, 256); box('#f0cf63', 0, 240, 256, 8); }), .6, .12); arms('#2c1d4a', .38, .17, '#f0cf63'); ring(.92, .36, .08, '#a77fd0');
     const H = new T.Group(); add(H, loft([[-.03, 1.02, .84], [.05, .98, .8]], 10), '#2c1d4a'); add(H, loft([[.04, .58, .5], [.2, .56, .48]], 9), '#f0cf63', 0); add(H, loft([[.18, .56, .48], [.52, .42, .36, .02], [.78, .28, .24, .12], [.94, .16, .14, .36], [.9, .03, .03, .66]], 9), '#2c1d4a'); for (const [x, s] of [[-.8, .16], [-.62, .3], [.84, .24]]) { slab(H, .012, s, .012, '#f0cf63', x, -s, .34); slab(H, .07, .07, .03, '#f0cf63', x, -s * 2 - .06, .34, 0, 0, .78); } slab(H, .09, .09, .03, '#9df0ff', .66, .78, 0, 0, 0, .78);
     H.position.set(0, .7, .1); H.rotation.set(.1, 0, -.1); H.scale.setScalar(.96); head.add(H);
+  }
+  // ---- things worn on the face and ears
+  const EX = (small ? .6 : .58), EY = small ? -.3 : -.27;
+  const hoop = (to, r, tube, n, m, x, y, z, ry = 0, rz = 0) => { const o = new T.Mesh(new T.TorusGeometry(r, tube, 5, n), paper(m)); o.position.set(x, y, z); o.rotation.set(0, ry, rz); o.castShadow = true; to.add(o); return o; };
+  const lens = (r, n, q, z, rz) => { const o = new T.Mesh(new T.CircleGeometry(r, n, rz), new T.MeshBasicMaterial({ color: '#dcecff', transparent: true, opacity: .13, depthWrite: false })); o.position.set(q * EX, EY, z); o.rotation.y = q * .26; head.add(o); };
+  if (name === 'latte' || name === 'moss') { // round tortoiseshell for the parcel, square white ones for the toadstool
+    const round = name === 'latte', n = round ? 10 : 4, R = (round ? .33 : .42) * (small ? 1.06 : 1), c = round ? '#5a2f1d' : '#f4eedc', w = small ? .05 : .038, turn = round ? 0 : Math.PI / 4;
+    for (const q of [-1, 1]) { hoop(head, R, w, n, c, q * EX, EY, .9, q * .26, turn); lens(R, n, q, .895, turn); slab(head, .022, .022, .2, c, q * 1.01, EY + .04, .66, 0, q * .62); }
+    slab(head, .2, .024, .024, c, 0, EY + .07, .96);
+  }
+  if (name === 'plum') { // a monocle on a chain
+    hoop(head, .33, small ? .042 : .032, 12, '#f0cf63', EX, EY, .9, .26); lens(.33, 12, 1, .895, 0);
+    for (let i = 0; i < 7; i++) { const u = (i + 1) / 7; slab(head, .022, .034, .018, '#f0cf63', EX + .32 + u * .22, EY - .08 - u * .5 + u * u * .16, .82 - u * .14, 0, 0, .35 - u); }
+  }
+  if (name === 'clay') { // a plaster over one cheek
+    for (const a of [.5, -.5]) slab(head, .16, .05, .02, '#f3dcae', -.9, -.5, .72, 0, -.42, a);
   }
   body.scale.set(.96, .92, .96); head.position.y = 1.56; head.rotation.x = { sleepy: .2, work: .12, oops: .08, curious: -.06, happy: -.06 }[mood] ?? .03; head.rotation.z = { sleepy: .12, curious: -.13, talk: .04, happy: .05 }[mood] ?? 0;
   root.add(body, head); return root;
