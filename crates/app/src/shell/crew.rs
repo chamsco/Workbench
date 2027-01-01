@@ -103,7 +103,7 @@ pub(super) fn bunnies() -> usize {
 }
 
 /// A colour from each coat's outfit, for its name in the reply strip.
-const SCARF: [u32; 8] = [0xff7a66, 0xe8a838, 0x5fb7ff, 0x8ee08a, 0x5fd0d4, 0xd6a071, 0xff9f5a, 0xe6cd45];
+const SCARF: [u32; 8] = [0xe0655c, 0x9dbfa4, 0xe58a5c, 0x7fa3dd, 0xe98aa6, 0xb5c983, 0xe8bd45, 0xb592e0];
 
 pub(super) fn art(coat: usize, face: Face, close: bool) -> Arc<Image> {
     art_of(bunnies(), coat, face, close)
