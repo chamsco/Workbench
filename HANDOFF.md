@@ -1,5 +1,19 @@
 # Handoff: Backspace (ohMyHarness → Workbench), v0
 
+**Session, 1 Jan 2027: the low poly bunnies are paper toys.** Charles, with four references (other
+makers' low poly papercraft cats): make the low poly set closer to those, as the new look of the app.
+Built on `claude/cat-crew`. `tools/crew/model/low.js` is redrawn: a wide flat-chinned head with cut
+cheeks on a tiny body, paper grain, worn folds and stitches, heavy-lidded eyes with a pupil shape per
+coat. The characters are ours, not copies: snow carries a small cauldron, ink is a moth, clay a mended
+flowerpot, latte a parcel, rose a wind-up doll, moss a toadstool, storm a raincoat and headphones, plum
+a fortune teller. Same eight coats, eight moods and file names, so the app only changes in `SCARF`
+(crew.rs). It replaces the old Low poly set, so anyone on it gets the new one; Soft and Pixel stay.
+Shots: `docs/screenshots/paper-crew/`.
+Round 2 (Charles: "different eyes", "other accessories, one with glasses"): each coat has its own eye
+kind (`eyes` in `COATS`, drawn by `STYLE`): heavy lid, huge black, beads, half shut, glossy hearts,
+rings, sharp slant, pale almond. New: round glasses (latte), square white glasses (moss), a monocle
+(plum), a plaster (clay), ear rings (ink, storm).
+
 **Session, 9 Dec 2026: panels as tabs, no rail.** Charles: the right-hand plugin rail is gone; a panel
 comes from a + or when an agent opens one. `chrome` layout has no `rail` rect (TOOLS_W stays 146).
 The support card's header is a tab strip with a + (`panel_add`, menu = `SUPPORT_MENU`, all nine
